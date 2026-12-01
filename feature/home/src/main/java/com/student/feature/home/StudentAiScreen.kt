@@ -437,8 +437,8 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                 }
             }
         }
-        status?.let { Surface(color = Color(0xFFECFDF3), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 0)) { Text(it, color = Color(0xFF16834A), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
-        error?.let { Surface(color = Color(0xFFFFF1F2), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 0)) { Text(it, color = Color(0xFFB42318), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
+        status?.let { Surface(color = Color(0xFFECFDF3), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, end = 14.dp)) { Text(it, color = Color(0xFF16834A), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
+        error?.let { Surface(color = Color(0xFFFFF1F2), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, end = 14.dp)) { Text(it, color = Color(0xFFB42318), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
     }
     if (selectedContextWord != null) {
         AlertDialog(

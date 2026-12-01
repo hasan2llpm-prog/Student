@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -118,7 +120,7 @@ private fun clickableEnglishText(text: String): AnnotatedString = buildAnnotated
     pattern.findAll(text).forEach { match ->
         append(text.substring(cursor, match.range.first))
         val start = length
-        pushStringAnnotation("word", match.value, start, start + match.value.length)
+        addStringAnnotation("word", match.value, start, start + match.value.length)
         withStyle(SpanStyle(color = Color(0xFF126E82), fontWeight = FontWeight.Bold)) { append(match.value) }
         pop()
         cursor = match.range.last + 1
