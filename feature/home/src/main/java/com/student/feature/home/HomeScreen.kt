@@ -28,8 +28,8 @@ import kotlinx.coroutines.withContext
 
 enum class StudentRoute {
     HOME, SEARCH, CREATE, SAVED, MENU,
-    PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, ADMIN, SETTINGS, STORIES,
-    STUDENT_AI, ASK_AI, YOUTUBE_LEARNING, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
+    PROFILE, NOTIFICATIONS, EDUCATION, STORE, ADMIN, SETTINGS, STORIES,
+    STUDENT_AI, ASK_AI, YOUTUBE_LEARNING, FILE_LEARNING, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
 }
 
 @Composable
@@ -52,13 +52,10 @@ fun HomeScreen(
     var unreadCount by remember { mutableIntStateOf(-1) }
     var educationStageSlug by remember { mutableStateOf<String?>(null) }
     var selectedProfileId by remember { mutableStateOf<String?>(null) }
-    var initialConversationId by remember { mutableStateOf<String?>(null) }
     var initialPostId by remember { mutableStateOf<String?>(null) }
-    var initialReelId by remember { mutableStateOf<String?>(null) }
     var initialStoryId by remember { mutableStateOf<String?>(null) }
     var openStoryComposer by remember { mutableStateOf(false) }
     var initialCommentId by remember { mutableStateOf<String?>(null) }
-    var messagesDetail by remember { mutableStateOf(false) }
     var englishSectionKey by remember { mutableStateOf("hub") }
     var initialStoreProductType by remember { mutableStateOf<String?>(null) }
     var remoteActionKey by remember { mutableStateOf<String?>(null) }
@@ -108,10 +105,10 @@ fun HomeScreen(
         return when {
             v.startsWith("action:") -> StudentRoute.REMOTE_ACTION
             v.startsWith("screen:") -> StudentRoute.REMOTE_SCREEN
-            "message" in v || "chat" in v -> StudentRoute.MESSAGES
+            "message" in v || "chat" in v -> StudentRoute.HOME
             v == "saved" || v == "saved/" || v == "bookmarks" || v == "favorites" || v.startsWith("saved/") || v.startsWith("bookmarks/") -> StudentRoute.SAVED
             "store" in v || "order" in v || "wallet" in v -> StudentRoute.STORE
-            "reel" in v -> StudentRoute.REELS
+            "reel" in v -> StudentRoute.HOME
             "education" in v || "lesson" in v || "subject" in v -> StudentRoute.EDUCATION
             "profile" in v || "follow" in v -> StudentRoute.PUBLIC_PROFILE
             "admin" in v || "teacher_request" in v -> StudentRoute.ADMIN
@@ -122,6 +119,7 @@ fun HomeScreen(
             "translate" in v -> StudentRoute.STUDENT_AI
             "rooms" in v || "room" in v -> StudentRoute.ROOMS
             "youtube" in v -> StudentRoute.YOUTUBE_LEARNING
+            "file_learning" in v || "document" in v || "file" in v -> StudentRoute.FILE_LEARNING
             "ai" in v -> StudentRoute.ASK_AI
             else -> null
         }
@@ -141,7 +139,7 @@ fun HomeScreen(
             lower.startsWith("screen:") -> { remoteScreenKey = raw.substringAfter(":").trim(); navigate(StudentRoute.REMOTE_SCREEN) }
             lower == "saved" || lower == "saved/" || lower == "bookmarks" || lower == "favorites" || lower.startsWith("saved/") || lower.startsWith("bookmarks/") -> navigate(StudentRoute.SAVED)
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> runCatching { uriHandler.openUri(raw) }
-            "reel" in lower -> { initialReelId = idAfter("reel", "reels"); navigate(StudentRoute.REELS) }
+            "reel" in lower -> navigate(StudentRoute.HOME)
             "post" in lower || "comment" in lower -> {
                 initialPostId = idAfter("post", "posts")
                 initialCommentId = if ("comment" in lower) idAfter("comment", "comments") else null
@@ -153,7 +151,7 @@ fun HomeScreen(
             }
             "english" in lower || "daily_learning" in lower -> { englishSectionKey = if ("daily" in lower) "daily" else "hub"; navigate(StudentRoute.ENGLISH_ACADEMY) }
             "profile" in lower || "follow" in lower -> idAfter("profile", "user", "follow")?.let(::openProfile) ?: navigate(StudentRoute.SEARCH)
-            "message" in lower || "chat" in lower || "conversation" in lower -> { initialConversationId = idAfter("message", "chat", "conversation"); navigate(StudentRoute.MESSAGES) }
+            "message" in lower || "chat" in lower || "conversation" in lower -> navigate(StudentRoute.HOME)
             "store" in lower || "order" in lower || "wallet" in lower -> navigate(StudentRoute.STORE)
             "education" in lower || "lesson" in lower || "subject" in lower -> navigate(StudentRoute.EDUCATION)
             "admin" in lower || "teacher_request" in lower -> navigate(StudentRoute.ADMIN)
@@ -164,6 +162,7 @@ fun HomeScreen(
                 initialYoutubeUrl = if (id.isNotBlank()) "https://www.youtube.com/watch?v=$id" else null
                 navigate(StudentRoute.YOUTUBE_LEARNING)
             }
+            "file_learning" in lower || "document" in lower || "file" in lower -> navigate(StudentRoute.FILE_LEARNING)
             "translate" in lower -> navigate(StudentRoute.STUDENT_AI)
             else -> navigate(StudentRoute.NOTIFICATIONS)
         }
@@ -210,7 +209,6 @@ fun HomeScreen(
         StudentRoute.SAVED -> "المحفوظات"
         StudentRoute.MENU -> "القائمة"
         StudentRoute.PROFILE -> "الملف الشخصي"
-        StudentRoute.MESSAGES -> "الرسائل"
         StudentRoute.NOTIFICATIONS -> "الإشعارات"
         StudentRoute.EDUCATION -> "التعليم"
         StudentRoute.STORE -> "المتجر"
@@ -220,6 +218,7 @@ fun HomeScreen(
         StudentRoute.STUDENT_AI -> "الترجمة"
         StudentRoute.ASK_AI -> "Ask AI"
         StudentRoute.YOUTUBE_LEARNING -> "تعلم من YouTube"
+        StudentRoute.FILE_LEARNING -> "التعلم من ملف"
         StudentRoute.LEARN_ENGLISH -> "Learn English"
         StudentRoute.ENGLISH_ACADEMY -> "English"
         StudentRoute.ACADEMIC_REPORTS -> "التقارير الأكاديمية"
@@ -229,7 +228,6 @@ fun HomeScreen(
         StudentRoute.SUPPORT -> "دعم Student"
         StudentRoute.COMMUNITY -> "المجتمع"
         StudentRoute.ACTIVITY -> "مركز النشاط"
-        StudentRoute.REELS -> "Reels"
         StudentRoute.ROOMS -> "الغرف"
         StudentRoute.REMOTE_ACTION -> "إجراء"
         StudentRoute.REMOTE_SCREEN -> "شاشة"
@@ -237,11 +235,11 @@ fun HomeScreen(
 
     val routeKey = route.name.lowercase()
     val defaultTopRoutes = listOf("home", "search", "create", "saved", "menu", "profile", "messages", "notifications", "education", "store", "admin", "settings", "student_ai", "ask_ai", "learn_english", "english_academy", "academic_reports", "suggestions", "teacher_portal", "support", "community", "activity")
-    val defaultBottomRoutes = listOf("home", "search", "store", "reels", "messages")
+    val defaultBottomRoutes = listOf("home", "search", "store")
     val topRoutes = nativeConfig.strings("navigation.top_bar_routes", defaultTopRoutes).map { it.lowercase() }
-    val bottomRoutes = (nativeConfig.strings("navigation.bottom_bar_routes", defaultBottomRoutes).map { it.lowercase() } + listOf("home", "search", "store", "reels", "messages")).distinct()
+    val bottomRoutes = (nativeConfig.strings("navigation.bottom_bar_routes", defaultBottomRoutes).map { it.lowercase() } + listOf("home", "search", "store")).distinct()
     val immersiveRoutes = setOf(
-        StudentRoute.MESSAGES, StudentRoute.REELS, StudentRoute.STUDENT_AI,
+        StudentRoute.STUDENT_AI,
         StudentRoute.LEARN_ENGLISH, StudentRoute.ENGLISH_ACADEMY, StudentRoute.ROOMS, StudentRoute.REMOTE_ACTION, StudentRoute.REMOTE_SCREEN
     )
     val showTopBar = nativeConfig.bool("navigation.show_top_bar", true) && routeKey in topRoutes && route !in immersiveRoutes
@@ -279,7 +277,7 @@ fun HomeScreen(
                 title = title,
                 home = route == StudentRoute.HOME,
                 welcomeName = profile?.fullName,
-                canGoBack = backStack.size > 1 && route !in listOf(StudentRoute.SEARCH, StudentRoute.STORE, StudentRoute.MESSAGES),
+                canGoBack = backStack.size > 1 && route !in listOf(StudentRoute.SEARCH, StudentRoute.STORE),
                 unreadCount = unreadCount,
                 onBack = ::goBack,
                 onNotifications = { navigate(StudentRoute.NOTIFICATIONS) },
@@ -291,8 +289,6 @@ fun HomeScreen(
                 StudentBottomItem(Icons.Rounded.Home, "الرئيسية", route == StudentRoute.HOME) { selectRoot(StudentRoute.HOME) }
                 StudentBottomItem(Icons.Rounded.Search, "البحث", route == StudentRoute.SEARCH) { selectRoot(StudentRoute.SEARCH) }
                 StudentBottomItem(Icons.Rounded.Storefront, "المتجر", route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
-                if (featureControls["reels"] != false) StudentBottomItem(Icons.Rounded.SmartDisplay, "Reels", route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
-                if (featureControls["messages"] != false) StudentBottomItem(Icons.Rounded.Send, "الرسائل", route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
             }
         }
     ) { padding ->
@@ -331,11 +327,11 @@ fun HomeScreen(
                         onOpenEnglishSection = { key -> englishSectionKey = key; navigate(StudentRoute.ENGLISH_ACADEMY) },
                         onOpenAcademicReports = { navigate(StudentRoute.ACADEMIC_REPORTS) },
                         onOpenAskAi = { navigate(StudentRoute.ASK_AI) },
-                        onOpenReels = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) },
                         onOpenRooms = { navigate(StudentRoute.ROOMS) },
-                        onOpenRemoteTarget = { target -> openNotificationTarget(target) }
+                        onOpenRemoteTarget = { target -> openNotificationTarget(target) },
+                        showPosts = false
                     )
-                    StudentRoute.SEARCH -> SearchScreen(api, session, onOpenMessages = { conversationId -> initialConversationId = conversationId; navigate(StudentRoute.MESSAGES) }, onOpenProfile = ::openProfile)
+                    StudentRoute.SEARCH -> SearchScreen(api, session, onOpenMessages = { _ -> }, onOpenProfile = ::openProfile)
                     StudentRoute.CREATE -> CreateScreen(api, session, onDone = { initialPostId = null; initialCommentId = null; selectRoot(StudentRoute.COMMUNITY) })
                     StudentRoute.STORIES -> StoriesScreen(
                         api,
@@ -353,10 +349,10 @@ fun HomeScreen(
                     StudentRoute.MENU -> MenuScreen(
                         profile = profile,
                         onProfile = { navigate(StudentRoute.PROFILE) },
-                        onMessages = { navigate(StudentRoute.MESSAGES) },
                         onEducation = { openEducation(null) },
                         onStudentAi = { navigate(StudentRoute.STUDENT_AI) },
                         onYoutubeLearning = { navigate(StudentRoute.YOUTUBE_LEARNING) },
+                        onFileLearning = { navigate(StudentRoute.FILE_LEARNING) },
                         onLearnEnglish = { navigate(StudentRoute.LEARN_ENGLISH) },
                         onTeacherPortal = { navigate(StudentRoute.TEACHER_PORTAL) },
                         onSuggestions = { navigate(StudentRoute.SUGGESTIONS) },
@@ -370,13 +366,11 @@ fun HomeScreen(
                         onLogout = ::logoutSafely
                     )
                     StudentRoute.PROFILE -> ProfileScreen(api, session, profile, loadingProfile, onProfileChanged, onRefreshProfile, onOpenSupport = { navigate(StudentRoute.SUPPORT) }, onCreatePost = { navigate(StudentRoute.CREATE) }, onOpenVerificationPurchase = { initialStoreProductType = "verification"; navigate(StudentRoute.STORE) })
-                    StudentRoute.MESSAGES -> MessagesScreen(api, session, initialConversationId = initialConversationId, onOpenProfile = ::openProfile, onOpenReel = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) }, onConversationStateChanged = { messagesDetail = it })
                     StudentRoute.NOTIFICATIONS -> NotificationsScreen(api, session, isAdmin = profile?.role == "admin", onOpenTarget = { target -> openNotificationTarget(target) }, onUnreadChanged = { unreadCount = it })
                     StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
                     StudentRoute.STORE -> StoreScreen(api, session, initialProductType = initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
                     StudentRoute.ADMIN -> AdminScreen(api, session, profile, onBack = { goBack() })
                     StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely)
-                    StudentRoute.REELS -> ReelsScreen(api, session, initialReelId = initialReelId, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.ROOMS -> RoomsScreen(api, session, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.REMOTE_ACTION -> RemoteActionScreen(api, session, remoteActionKey.orEmpty(), onBack = { goBack() })
                     StudentRoute.REMOTE_SCREEN -> RemoteScreenScreen(
@@ -390,6 +384,7 @@ fun HomeScreen(
                     StudentRoute.STUDENT_AI -> StudentAiScreen(api, session)
                     StudentRoute.ASK_AI -> AskAiScreen(api, session)
                     StudentRoute.YOUTUBE_LEARNING -> YoutubeLearningScreen(api, session, initialUrl = initialYoutubeUrl)
+                    StudentRoute.FILE_LEARNING -> FileLearningScreen(api, session)
                     StudentRoute.LEARN_ENGLISH -> EnglishAcademyScreen(api, session, "hub")
                     StudentRoute.ENGLISH_ACADEMY -> EnglishAcademyScreen(api, session, englishSectionKey)
                     StudentRoute.ACADEMIC_REPORTS -> AcademicReportsScreen(api, session)
@@ -398,7 +393,7 @@ fun HomeScreen(
                     StudentRoute.SUPPORT -> SupportScreen(api, session, profile)
                     StudentRoute.COMMUNITY -> CommunityScreen(api, session, onOpenProfile = ::openProfile, onCreatePost = { navigate(StudentRoute.CREATE) }, initialPostId = initialPostId, initialCommentId = initialCommentId)
                     StudentRoute.ACTIVITY -> ActivityCenterScreen(api, session, onOpenTarget = { openNotificationTarget(it) })
-                    StudentRoute.PUBLIC_PROFILE -> PublicProfileScreen(api, session, selectedProfileId.orEmpty(), onMessage = { conversationId -> initialConversationId = conversationId; navigate(StudentRoute.MESSAGES) })
+                    StudentRoute.PUBLIC_PROFILE -> PublicProfileScreen(api, session, selectedProfileId.orEmpty(), onMessage = { _ -> })
                 }
                 }
                 if (pullRefreshing) {

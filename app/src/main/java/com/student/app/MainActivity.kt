@@ -19,6 +19,7 @@ import com.student.core.data.*
 import com.student.feature.auth.AuthScreen
 import com.student.feature.auth.ResetPasswordScreen
 import com.student.feature.home.HomeScreen
+import com.student.feature.home.ProfileCompletionScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -408,6 +409,27 @@ class MainActivity : ComponentActivity() {
                         }.onFailure { message = it.message ?: "تعذر إرسال رسالة الاستعادة." }
                         busy = false
                     }
+                }
+            )
+        } else if (profile == null) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else if (profile!!.fullName.isBlank() ||
+            profile!!.username.trim().removePrefix("@").length < 4 ||
+            profile!!.avatarUrl.isNullOrBlank() ||
+            profile!!.governorate.isBlank()
+        ) {
+            ProfileCompletionScreen(
+                api = api,
+                session = session!!,
+                profile = profile!!,
+                onCompleted = { fresh ->
+                    profile = fresh
+                    offline.saveProfile(fresh)
                 }
             )
         } else {

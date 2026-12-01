@@ -62,9 +62,9 @@ fun FeedScreen(
     onOpenEnglishSection: (String) -> Unit,
     onOpenAcademicReports: () -> Unit,
     onOpenAskAi: () -> Unit,
-    onOpenReels: (String?) -> Unit,
     onOpenRooms: () -> Unit,
-    onOpenRemoteTarget: (String) -> Unit
+    onOpenRemoteTarget: (String) -> Unit,
+    showPosts: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -89,7 +89,7 @@ fun FeedScreen(
             loading = true
             val loaded = withContext(Dispatchers.IO) {
                 coroutineScope {
-                    val communityJob = async { api.feed(session, 10, 0) }
+                    val communityJob = async { if (showPosts) api.feed(session, 10, 0) else Result.success(emptyList<PostItem>()) }
                     val adsJob = async { api.homeAds(session) }
                     val flagsJob = async { api.featureFlags(session) }
                     val controlsJob = async { api.v14FeatureControls(session) }
@@ -141,7 +141,7 @@ fun FeedScreen(
     LaunchedEffect(session.userId) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { lastIndex ->
-                if (lastIndex >= listState.layoutInfo.totalItemsCount - 2 && hasMore && !loadingMore && !loading) {
+                if (showPosts && lastIndex >= listState.layoutInfo.totalItemsCount - 2 && hasMore && !loadingMore && !loading) {
                     loadingMore = true
                     withContext(Dispatchers.IO) { api.feed(session, 10, feedOffset) }.onSuccess { page ->
                         communityPosts = (communityPosts + page).distinctBy { it.id }
@@ -199,17 +199,19 @@ fun FeedScreen(
                 HomeAdsCarousel(ads)
             }
         }
-        items(communityPosts, key = { "feed-${it.id}" }) { post ->
-            FacebookPostCard(
-                api = api,
-                session = session,
-                post = post,
-                onOpenProfile = onOpenProfile,
-                onOpenComments = { commentsPost = post }
-            )
-        }
-        if (loadingMore) item {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp), color = StudentTeal)
+        if (showPosts) {
+            items(communityPosts, key = { "feed-${it.id}" }) { post ->
+                FacebookPostCard(
+                    api = api,
+                    session = session,
+                    post = post,
+                    onOpenProfile = onOpenProfile,
+                    onOpenComments = { commentsPost = post }
+                )
+            }
+            if (loadingMore) item {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp), color = StudentTeal)
+            }
         }
     }
     commentsPost?.let { post ->

@@ -1,557 +1,222 @@
 package com.student.feature.home
 
 import androidx.compose.foundation.BorderStroke
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.student.core.data.*
+import com.student.core.data.StoreProduct
+import com.student.core.data.StudentSession
+import com.student.core.data.SupabaseApi
+import com.student.core.data.WalletSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: String? = null, onInitialProductConsumed: () -> Unit = {}, onProfileRefresh: () -> Unit = {}) {
-    val cfg = LocalNativeRemoteConfig.current
-    val context = LocalContext.current
-    val offline = remember { OfflineStore(context) }
+fun StoreScreen(
+    api: SupabaseApi,
+    session: StudentSession,
+    initialProductType: String? = null,
+    onInitialProductConsumed: () -> Unit = {},
+    onProfileRefresh: () -> Unit = {}
+) {
     val scope = rememberCoroutineScope()
-    var products by remember { mutableStateOf(offline.loadProducts()) }
+    var products by remember { mutableStateOf<List<StoreProduct>>(emptyList()) }
     var wallet by remember { mutableStateOf(WalletSummary()) }
-    var orders by remember { mutableStateOf<List<StoreOrder>>(emptyList()) }
-    var frames by remember { mutableStateOf<List<OwnedProfileFrame>>(emptyList()) }
-    var roomBackgrounds by remember { mutableStateOf<List<VoiceRoomBackground>>(emptyList()) }
-    var selectedBackground by remember { mutableStateOf<VoiceRoomBackground?>(null) }
-    var tabKey by remember { mutableStateOf("home") }
-    var productQuery by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<StoreProduct?>(null) }
-    var deleteFrame by remember { mutableStateOf<OwnedProfileFrame?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var buying by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(cfg.long("store.status_duration_ms", 3000L, 500L, 10000L)); message = null } }
 
     fun refresh() {
         scope.launch {
-            busy = true
-            message = null
-            val productResult = withContext(Dispatchers.IO) { api.storeProducts(session) }
-            val walletResult = withContext(Dispatchers.IO) { api.walletSummary(session) }
-            val orderResult = withContext(Dispatchers.IO) { api.storeOrders(session) }
-            val frameResult = withContext(Dispatchers.IO) { api.myProfileFrames(session) }
-            val backgroundResult = withContext(Dispatchers.IO) { api.voiceRoomBackgrounds(session) }
-            productResult.onSuccess { products = it; offline.saveProducts(it) }.onFailure { if (products.isEmpty()) message = it.message }
-            walletResult.onSuccess { wallet = it }
-            orderResult.onSuccess { orders = it }
-            frameResult.onSuccess { frames = it }
-            backgroundResult.onSuccess { roomBackgrounds = it }
-            busy = false
+            loading = true
+            val result = withContext(Dispatchers.IO) {
+                api.storeProducts(session) to api.walletSummary(session)
+            }
+            result.first.onSuccess { products = it }
+            result.second.onSuccess { wallet = it }
+                .onFailure { message = it.message ?: "تعذر تحميل رصيد المحفظة." }
+            loading = false
         }
     }
-    LaunchedEffect(Unit) { refresh() }
+
+    LaunchedEffect(session.userId) { refresh() }
     LaunchedEffect(initialProductType, products) {
         val type = initialProductType?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        val product = products.firstOrNull { it.productType.equals(type, true) }
-        if (product != null) {
-            selected = product
-            message = null
-            onInitialProductConsumed()
-        } else if (!busy && products.isNotEmpty()) {
-            message = "هذه الخدمة غير متاحة حاليًا."
-            onInitialProductConsumed()
-        }
+        products.firstOrNull { it.productType.equals(type, true) }?.let { selected = it }
+        if (products.isNotEmpty()) onInitialProductConsumed()
     }
 
-    selected?.let { p ->
-        StorePurchasePage(
-            product = p,
-            wallet = wallet,
-            busy = busy,
-            message = message,
-            onBack = { if (!busy) { selected = null; message = null } },
-            onDiamondPurchase = { requestedUsername ->
-                if (wallet.diamonds < p.priceDiamonds) {
-                    message = "ليس لديك رصيد ألماس كافٍ."
-                } else {
-                    scope.launch {
-                        busy = true
-                        message = null
-                        val r = withContext(Dispatchers.IO) {
-                            runCatching {
-                                if (p.productType.equals("username3", true)) {
-                                    val username = requestedUsername?.trim()?.removePrefix("@").orEmpty()
-                                    if (username.length != 3) error("اسم المستخدم يجب أن يتكون من 3 أحرف بالضبط.")
-                                    api.purchaseShortUsername(session, username).getOrThrow()
-                                } else {
-                                    val orderId = api.createStoreOrder(session, p.id, "diamonds").getOrThrow()
-                                    api.activateDiamondStoreEntitlement(session, orderId, p.id).getOrThrow()
-                                    orderId
+    selected?.let { product ->
+        AlertDialog(
+            onDismissRequest = { if (!buying) selected = null },
+            title = { Text(product.name, fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(product.description.ifBlank { "منتج من متجر Student." }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (product.allowDiamonds) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Diamond, null, tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("${product.priceDiamonds} ألماسة", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (product.allowMoney) Text("${product.priceMoney.toLong()} ${product.currency}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                if (product.allowDiamonds) {
+                    Button(
+                        enabled = !buying && wallet.diamonds >= product.priceDiamonds,
+                        onClick = {
+                            scope.launch {
+                                buying = true
+                                message = null
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val orderId = api.createStoreOrder(session, product.id, "diamonds").getOrThrow()
+                                        api.activateDiamondStoreEntitlement(session, orderId, product.id).getOrThrow()
+                                    }
                                 }
+                                result.onSuccess {
+                                    message = "تم الشراء بنجاح."
+                                    selected = null
+                                    refresh()
+                                    onProfileRefresh()
+                                }.onFailure { message = it.message ?: "تعذر إتمام الشراء." }
+                                buying = false
                             }
                         }
-                        busy = false
-                        r.onSuccess {
-                            message = "تم الشراء بنجاح."
-                            selected = null
-                            refresh()
-                            onProfileRefresh()
-                        }.onFailure { message = it.message ?: "تعذر إتمام الشراء." }
-                    }
+                    ) { Text(if (buying) "جارٍ التنفيذ..." else "شراء بالألماس") }
                 }
             },
-            onMoneyConfirm = { senderName, cardLast4 ->
-                scope.launch {
-                    busy = true
-                    message = null
-                    val r = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val orderId = api.createStoreOrder(session, p.id, "money").getOrThrow()
-                            api.confirmStoreMoneyPayment(session, orderId, senderName, cardLast4).getOrThrow()
-                            orderId
-                        }
-                    }
-                    busy = false
-                    r.onSuccess {
-                        message = "تم إرسال تأكيد التحويل للإدارة."
-                        selected = null
-                        refresh()
-                    }.onFailure { message = it.message ?: "تعذر إرسال تأكيد الدفع." }
-                }
+            dismissButton = {
+                OutlinedButton(onClick = { selected = null }, enabled = !buying) { Text("إغلاق") }
             }
         )
-        return
     }
 
-    selectedBackground?.let { bg ->
-        AlertDialog(
-            onDismissRequest = { if (!busy) selectedBackground = null },
-            title = { Text("شراء خلفية الغرفة؟") },
-            text = { Text("${bg.name} مقابل ${bg.diamonds} ألماسة. إذا كانت مملوكة لديك فلن يتم الخصم مرة ثانية.") },
-            confirmButton = {
-                Button(enabled = !busy, onClick = {
-                    scope.launch {
-                        busy = true
-                        val r = withContext(Dispatchers.IO) { api.purchaseVoiceRoomBackground(session, bg.id) }
-                        busy = false
-                        r.onSuccess { selectedBackground = null; message = "تم شراء الخلفية."; refresh() }
-                            .onFailure { message = it.message ?: "تعذر شراء الخلفية." }
-                    }
-                }) { Text("تأكيد الشراء") }
-            },
-            dismissButton = { TextButton(onClick = { selectedBackground = null }, enabled = !busy) { Text("إلغاء") } }
-        )
-    }
-
-    deleteFrame?.let { frame ->
-        AlertDialog(
-            onDismissRequest = { deleteFrame = null },
-            title = { Text("حذف الإطار؟") },
-            text = { Text("سيُحذف ${frameLabel(frame.frameKey)} من إطاراتك. لا يمكن التراجع عن الحذف.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            val r = withContext(Dispatchers.IO) { api.deleteProfileFrame(session, frame.id) }
-                            busy = false
-                            r.onSuccess {
-                                deleteFrame = null
-                                message = "تم حذف الإطار."
-                                refresh()
-                                onProfileRefresh()
-                            }.onFailure { message = it.message }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828))
-                ) { Text("حذف") }
-            },
-            dismissButton = { TextButton(onClick = { deleteFrame = null }) { Text("إلغاء") } }
-        )
-    }
-
-    val filteredProducts = products.filter { productQuery.isBlank() || it.name.contains(productQuery.trim(), true) || it.description.contains(productQuery.trim(), true) }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (tabKey != "home") {
-                IconButton(onClick = { tabKey = "home" }) {
-                    Icon(Icons.Rounded.ArrowBack, "رجوع")
-                }
-            }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(if (tabKey == "home") "المتجر" else "قسم المتجر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = StudentText)
-                if (tabKey == "home") Text("اختر قسمًا", color = StudentMuted, fontSize = 12.sp)
+                Text("المتجر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text("منتجات ومزايا حسابك", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
-            Icon(Icons.Rounded.ShoppingBag, "المتجر", tint = StudentGold, modifier = Modifier.size(28.dp))
+            IconButton(onClick = { refresh() }, enabled = !loading) { Icon(Icons.Rounded.Refresh, "تحديث") }
         }
-        if (tabKey == "home") {
-            val tiles = listOf(
-                "products" to ("المنتجات" to Icons.Rounded.Storefront),
-                "tasks" to ("المهام" to Icons.Rounded.AutoAwesome),
-                "wallet" to ("المحفظة" to Icons.Rounded.AccountBalanceWallet),
-                "diamonds" to ("الألماس" to Icons.Rounded.Diamond),
-                "orders" to ("الطلبات" to Icons.Rounded.Receipt),
-                "frames" to ("الإطارات" to Icons.Rounded.AutoAwesome),
-                "backgrounds" to ("الخلفيات" to Icons.Rounded.Image),
-                "services" to ("الخدمات" to Icons.Rounded.Build)
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                gridItems(tiles, key = { it.first }) { (key, labelIcon) ->
-                    val (label, icon) = labelIcon
-                    Card(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(0.88f).clickable { tabKey = key },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, StudentBorder),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Column(Modifier.fillMaxSize().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(icon, label, tint = StudentBlue, modifier = Modifier.size(25.dp))
-                            Spacer(Modifier.height(5.dp))
-                            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        } else {
-        if (tabKey == "products") {
-            OutlinedTextField(
-                value = productQuery,
-                onValueChange = { productQuery = it.take(60) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                leadingIcon = { Icon(Icons.Rounded.Search, "بحث") },
-                placeholder = { Text("ابحث عن منتج أو ميزة") }
-            )
-        }
-        message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = if (it.startsWith("تم")) Color(0xFF16803C) else StudentText, fontSize = 12.sp) }
 
-        when (tabKey) {
-            "products" -> LazyVerticalGrid(
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF172554)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("رصيد المحفظة", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+                    Text("${wallet.diamonds}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                    Text("ألماسة متاحة", color = Color.White.copy(alpha = .75f), fontSize = 11.sp)
+                }
+                Icon(Icons.Rounded.Diamond, "الألماس", tint = Color(0xFFFFDF78), modifier = Modifier.size(40.dp))
+            }
+        }
+
+        Text("المنتجات", Modifier.padding(start = 18.dp, top = 22.dp, bottom = 8.dp), fontWeight = FontWeight.Black, fontSize = 18.sp)
+
+        if (loading && products.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (products.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("لا توجد منتجات متاحة حالياً.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                gridItems(filteredProducts, key = { it.id }) { p ->
+                items(products, key = { it.id }) { product ->
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { selected = p },
-                        shape = RoundedCornerShape(15.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3)),
+                        Modifier.fillMaxWidth().clickable { selected = product },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                                when {
-                                    p.productType == "frame" && !p.frameKey.isNullOrBlank() -> StudentAvatar("S", null, "student-frame:${p.frameKey}", 62.dp)
-                                    !p.imageUrl.isNullOrBlank() -> AsyncImage(
-                                        model = p.imageUrl,
-                                        contentDescription = p.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp))
-                                    )
-                                    else -> Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(11.dp), color = Color(0xFFF4F7FB)) {
-                                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Storefront, null, tint = StudentBlue) }
+                        Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.fillMaxWidth().height(122.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                if (!product.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(product.imageUrl, product.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                } else {
+                                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ShoppingBag, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp)) }
                                     }
                                 }
                             }
-                            Text(p.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            if (p.allowDiamonds) Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Diamond, null, Modifier.size(12.dp), tint = StudentBlue)
-                                Spacer(Modifier.width(3.dp)); Text("${p.priceDiamonds}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            } else if (p.allowMoney) {
-                                Text("${p.priceMoney.toLong()} ${p.currency}", color = StudentBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-            "backgrounds" -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                gridItems(roomBackgrounds, key = { it.id }) { bg ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { if (!bg.isOwned) selectedBackground = bg },
-                        shape = RoundedCornerShape(15.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3))
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AsyncImage(bg.imageUrl, bg.name, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(11.dp)), contentScale = ContentScale.Crop)
-                            Text(bg.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            Text(if (bg.isOwned) "مملوكة" else "${bg.diamonds} ♦", color = if (bg.isOwned) Color(0xFF16803C) else StudentBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-            "orders" -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(orders, key = { it.id }) { o ->
-                    StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(o.productName, fontWeight = FontWeight.Bold)
-                            Text("الحالة: ${orderStatusLabel(o.status)}", color = StudentMuted, fontSize = 12.sp)
-                            Text("الدفع: ${paymentLabel(o.paymentMethod)}", color = StudentMuted, fontSize = 12.sp)
-                            Text(prettyTime(o.createdAt), color = Color(0xFF98A2B1), fontSize = 10.sp)
-                        }
-                    }
-                }
-                if (orders.isEmpty() && !busy) item { Text("لا توجد طلبات.", color = StudentMuted, modifier = Modifier.padding(12.dp)) }
-            }
-            "frames" -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                item {
-                    if (frames.any { it.isActive }) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    val r = withContext(Dispatchers.IO) { api.clearProfileFrame(session) }
-                                    busy = false
-                                    r.onSuccess {
-                                        message = "تمت إزالة الإطار مؤقتًا."
-                                        refresh()
-                                        onProfileRefresh()
-                                    }.onFailure { message = it.message }
+                            Text(product.name, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
+                            if (product.allowDiamonds) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Diamond, null, tint = Color(0xFF2563EB), modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("${product.priceDiamonds}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("إزالة الإطار الحالي") }
-                    }
-                }
-                items(frames, key = { it.id }) { frame ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (frame.isActive) Color(0xFFF3FAFF) else Color.White),
-                        border = BorderStroke(1.dp, if (frame.isActive) Color(0xFF9FD8FF) else Color(0xFFE9EDF3))
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            StudentAvatar("S", null, "student-frame:${frame.frameKey}", 58.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(frameLabel(frame.frameKey), fontWeight = FontWeight.Bold)
-                                Text(if (frame.isActive) "مفعّل الآن" else "متاح", color = if (frame.isActive) StudentBlue else StudentMuted, fontSize = 11.sp)
-                                frame.expiresAt?.let { Text("ينتهي: ${prettyTime(it)}", color = StudentMuted, fontSize = 10.sp) }
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                if (!frame.isActive) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            val r = withContext(Dispatchers.IO) { api.equipProfileFrame(session, frame.id) }
-                                            busy = false
-                                            r.onSuccess {
-                                                message = "تم تفعيل الإطار."
-                                                refresh()
-                                                onProfileRefresh()
-                                            }.onFailure { message = it.message }
-                                        }
-                                    }) { Text("تفعيل", color = StudentBlue) }
-                                }
-                                TextButton(onClick = { deleteFrame = frame }) { Text("حذف", color = Color(0xFFC62828), fontSize = 11.sp) }
-                            }
-                        }
-                    }
-                }
-                if (frames.isEmpty() && !busy) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 50.dp), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Rounded.AutoAwesome, null, tint = StudentBlue, modifier = Modifier.size(30.dp))
-                                Text("لا توجد إطارات في حسابك بعد.", color = StudentMuted)
+                            } else if (product.allowMoney) {
+                                Text("${product.priceMoney.toLong()} ${product.currency}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
-            else -> StoreAdvancedSection(
-                api = api,
-                session = session,
-                initialSubTab = when (tabKey) {
-                    "diamonds" -> 1
-                    "wallet" -> 2
-                    else -> 0
-                }
-            ) {
-                refresh()
-                onProfileRefresh()
-            }
-        }
         }
     }
-}
-
-@Composable
-private fun StorePurchasePage(
-    product: StoreProduct,
-    wallet: WalletSummary,
-    busy: Boolean,
-    message: String?,
-    onBack: () -> Unit,
-    onDiamondPurchase: (String?) -> Unit,
-    onMoneyConfirm: (String, String) -> Unit
-) {
-    val masterNumber = "6783943118"
-    val masterName = "JAWAD R SAGBAN"
-    var moneyMode by remember(product.id) { mutableStateOf(false) }
-    var senderName by remember(product.id) { mutableStateOf("") }
-    var cardLast4 by remember(product.id) { mutableStateOf("") }
-    var confirmed by remember(product.id) { mutableStateOf(false) }
-    var requestedUsername by remember(product.id) { mutableStateOf("") }
-    var localMessage by remember(product.id) { mutableStateOf<String?>(null) }
-
-    BackHandler(enabled = true) { if (!busy) { if (moneyMode) moneyMode = false else onBack() } }
-
-    Column(Modifier.fillMaxSize()) {
-        Surface(color = Color.White, shadowElevation = 2.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { if (!busy) { if (moneyMode) moneyMode = false else onBack() } }) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
-                Text(if (moneyMode) "الدفع" else product.name, fontWeight = FontWeight.Black, fontSize = 20.sp)
-            }
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (product.productType == "frame" && !product.frameKey.isNullOrBlank()) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { StudentAvatar("S", null, "student-frame:${product.frameKey}", 76.dp) }
-                        }
-                        Text(product.name, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                        if (product.description.isNotBlank()) Text(product.description, color = StudentMuted)
-                        product.frameDurationDays?.let { Text("المدة: $it يوم", color = StudentMuted, fontSize = 12.sp) }
-                        HorizontalDivider(color = StudentBorder)
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("السعر", color = StudentMuted, modifier = Modifier.weight(1f))
-                            if (product.allowDiamonds) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Diamond, null, tint = StudentGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("${product.priceDiamonds}", fontWeight = FontWeight.Black, color = StudentBlueDark) }
-                            else if (product.allowMoney) Text("${product.priceMoney.toLong()} ${product.currency}", fontWeight = FontWeight.Black, color = StudentBlueDark)
-                        }
-                    }
-                }
-            }
-            if (!moneyMode) {
-                if (product.productType.equals("username3", true)) item {
-                    OutlinedTextField(
-                        value = requestedUsername,
-                        onValueChange = { requestedUsername = it.lowercase().filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(3) },
-                        label = { Text("اسم المستخدم الثلاثي") },
-                        prefix = { Text("@") },
-                        supportingText = { Text("3 أحرف إنجليزية/أرقام أو _ — يتم فحص التوفر عند الشراء") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (product.allowDiamonds) item {
-                    Button(
-                        onClick = {
-                            if (product.productType.equals("username3", true) && requestedUsername.length != 3) {
-                                localMessage = "اكتب اسم مستخدم من 3 أحرف أولًا."
-                            } else {
-                                localMessage = null
-                                onDiamondPurchase(requestedUsername.takeIf { product.productType.equals("username3", true) })
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) {
-                        Icon(Icons.Rounded.Diamond, null)
-                        Spacer(Modifier.width(7.dp))
-                        Text("شراء بـ ${product.priceDiamonds} ألماسة")
-                    }
-                }
-                if (product.allowDiamonds) item { Text("رصيدك: ${wallet.diamonds} ألماسة", color = StudentMuted, fontSize = 12.sp) }
-                if (product.allowMoney && !product.productType.equals("username3", true)) item {
-                    OutlinedButton(
-                        onClick = { localMessage = null; moneyMode = true },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) { Text("الدفع ${product.priceMoney.toLong()} ${product.currency}") }
-                }
-            } else {
-                item {
-                    StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("حوّل المبلغ إلى البطاقة", fontWeight = FontWeight.Black)
-                            Text(masterNumber, color = StudentBlue, fontWeight = FontWeight.Black, fontSize = 20.sp)
-                            Text(masterName, color = StudentMuted)
-                            Text("المبلغ: ${product.priceMoney.toLong()} ${product.currency}", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                item { OutlinedTextField(senderName, { senderName = it.take(80) }, label = { Text("اسم صاحب البطاقة") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                item { OutlinedTextField(cardLast4, { cardLast4 = it.filter(Char::isDigit).take(4) }, label = { Text("آخر 4 أرقام من بطاقة المرسل") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
-                item { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(confirmed, { confirmed = it }); Text("أؤكد أنني أكملت التحويل") } }
-                item {
-                    Button(
-                        onClick = {
-                            if (senderName.trim().length < 2 || cardLast4.length != 4 || !confirmed) {
-                                localMessage = "أكمل بيانات التحويل والتأكيد أولًا."
-                            } else {
-                                localMessage = null
-                                onMoneyConfirm(senderName.trim(), cardLast4)
-                            }
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) { Text(if (busy) "جارٍ الإرسال..." else "تأكيد التحويل") }
-                }
-            }
-            (localMessage ?: message)?.let { msg -> item { Text(msg, color = if (msg.startsWith("تم")) Color(0xFF16803C) else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } }
-            item { Spacer(Modifier.height(24.dp)) }
-        }
-    }
-}
-
-private fun frameLabel(key: String): String = when (key) {
-    "fire" -> "نار مشتعلة"
-    "blue-fire" -> "نار زرقاء"
-    "neon" -> "نيون"
-    "lightning" -> "برق"
-    "royal" -> "ملكي ذهبي"
-    "ember" -> "جمر"
-    else -> "إطار مميز"
-}
-
-private fun orderStatusLabel(value: String): String = when (value.lowercase()) {
-    "pending" -> "قيد المراجعة"
-    "completed", "approved" -> "مكتمل"
-    "rejected", "cancelled" -> "مرفوض"
-    else -> value
-}
-
-private fun paymentLabel(value: String): String = when (value.lowercase()) {
-    "diamonds" -> "ألماس"
-    "money" -> "دفع مالي"
-    else -> value
 }

@@ -189,6 +189,16 @@ fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("@${profile.username}", fontWeight = FontWeight.Black, fontSize = 19.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, "تعديل الملف") }
+                IconButton(onClick = onRefreshProfile) { Icon(Icons.Rounded.Refresh, "تحديث الملف") }
+            }
+        }
+        item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -292,7 +302,6 @@ fun ProfileScreen(
                 HorizontalDivider(color = StudentBorder)
                 Row(Modifier.fillMaxWidth().height(46.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.GridOn, "المنشورات", tint = StudentText)
-                    Icon(Icons.Rounded.SmartDisplay, "Reels", tint = StudentMuted)
                 }
                 HorizontalDivider(color = StudentBorder)
             }

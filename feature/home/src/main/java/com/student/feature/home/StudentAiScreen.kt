@@ -351,143 +351,101 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
         }
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding().navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFFF8FAFC)).imePadding().navigationBarsPadding()
     ) {
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("النص الأصلي", fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-                        Surface(shape = RoundedCornerShape(10.dp), color = StudentSoft) { Text(if (input.isBlank()) "AR / EN" else if (inputHasArabic) "العربية" else "English", color = StudentBlue, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) }
-                        if (input.isNotBlank()) IconButton(onClick = { input = ""; output = "" }) { Icon(Icons.Rounded.Close, "مسح") }
-                    }
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it.take(20000); output = "" },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 190.dp),
-                        minLines = 3,
-                        maxLines = 8,
-                        placeholder = { Text("اكتب أو الصق النص هنا...") },
-                        textStyle = LocalTextStyle.current.copy(textDirection = bidiTextDirection(input), textAlign = if (Regex("[\u0600-\u06FF]").containsMatchIn(input.trim().take(24))) TextAlign.Right else TextAlign.Left),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    if (wordSuggestions.isNotEmpty()) {
-                        Text("اقتراحات سريعة", color = StudentMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
-                            items(wordSuggestions, key = { it }) { suggestion ->
-                                Surface(
-                                    modifier = Modifier.clickable {
-                                        val before = input.dropLast(currentWord.length)
-                                        input = "$before$suggestion "
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = StudentSoft,
-                                    border = BorderStroke(1.dp, StudentBorder)
-                                ) {
-                                    Text(suggestion, color = StudentBlueDark, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                                }
-                            }
+        Text("الترجمة", Modifier.padding(start = 18.dp, top = 14.dp, bottom = 8.dp), fontSize = 23.sp, fontWeight = FontWeight.Black, color = StudentText)
+        Text("اكتب النص أو الصقه ثم اضغط ترجم", Modifier.padding(horizontal = 18.dp), color = StudentMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, StudentBorder)
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (input.isBlank()) "النص الأصلي" else if (inputHasArabic) "العربية" else "English", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (input.isNotBlank()) IconButton(onClick = { input = ""; output = "" }) { Icon(Icons.Rounded.Close, "مسح") }
+                }
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.take(20000); output = "" },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 180.dp),
+                    minLines = 3,
+                    maxLines = 7,
+                    placeholder = { Text("اكتب أو الصق النص هنا...") },
+                    textStyle = LocalTextStyle.current.copy(
+                        textDirection = bidiTextDirection(input),
+                        textAlign = if (Regex("[\\u0600-\\u06FF]").containsMatchIn(input.trim().take(24))) TextAlign.Right else TextAlign.Left
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                if (wordSuggestions.isNotEmpty()) {
+                    Text("اقتراحات", color = StudentMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(wordSuggestions, key = { it }) { suggestion ->
+                            Surface(
+                                Modifier.clickable {
+                                    val before = input.dropLast(currentWord.length)
+                                    input = "$before$suggestion "
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = StudentSoft
+                            ) { Text(suggestion, color = StudentBlueDark, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
                         }
                     }
                 }
             }
         }
-
-        item {
-            Button(
-                onClick = ::translateNow,
-                enabled = input.isNotBlank() && !busy,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudentTeal),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                else { Icon(Icons.Rounded.Translate, null); Spacer(Modifier.width(7.dp)); Text("ترجم", fontWeight = FontWeight.Black) }
-            }
+        Button(
+            onClick = ::translateNow,
+            enabled = input.isNotBlank() && !busy,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).height(46.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = StudentTeal)
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp)
+            else { Icon(Icons.Rounded.Translate, null, Modifier.size(19.dp)); Spacer(Modifier.width(7.dp)); Text("ترجم", fontWeight = FontWeight.Bold) }
         }
-
-
-
         if (output.isNotBlank()) {
-            item {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0xFFEAF8F5),
-                        border = BorderStroke(1.dp, Color(0xFFB9E5DA))
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.width(92.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                IconButton(onClick = { accent = "american"; speechBusy = true; if (!speech.speak(englishForSpeech, "american", speed)) error = "النطق الأمريكي غير متاح على الجهاز." }) {
-                                    Text("🇺🇸", fontSize = 25.sp)
-                                }
-                                IconButton(onClick = { accent = "british"; speechBusy = true; if (!speech.speak(englishForSpeech, "british", speed)) error = "النطق البريطاني غير متاح على الجهاز." }) {
-                                    Text("🇬🇧", fontSize = 25.sp)
-                                }
-                                IconButton(onClick = { speechBusy = true; if (!speech.speak(englishForSpeech, accent, speed)) error = "اكتب نصًا إنجليزيًا أولًا للنطق." }) {
-                                    if (speechBusy) CircularProgressIndicator(Modifier.size(20.dp), color = StudentTeal, strokeWidth = 2.dp)
-                                    else Icon(Icons.Rounded.VolumeUp, "نطق", tint = StudentTeal, modifier = Modifier.size(24.dp))
-                                }
-                            }
-                            Card(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text(
-                                        resultTerm.ifBlank { output.trim() },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textAlign = TextAlign.Center,
-                                        fontSize = 25.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = StudentText
-                                    )
-                                    ClickableText(
-                                        text = annotatedOutput,
-                                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = bidiTextDirection(output), textAlign = TextAlign.Right),
-                                        onClick = { offset ->
-                                            annotatedOutput.getStringAnnotations("word", offset, offset).firstOrNull()?.let { requestContext(it.item) }
-                                        }
-                                    )
-                                    Text("Arabic: ${if (inputHasArabic) input.trim() else output.trim()}", fontSize = 15.sp, color = StudentText)
-                                    resultVocabulary?.let { word ->
-                                        if (word.meaningAr.isNotBlank()) Text("المعنى: ${word.meaningAr}", fontSize = 14.sp, color = StudentText)
-                                        if (word.example.isNotBlank()) Text("American: ${word.example}", fontSize = 14.sp, color = StudentText)
-                                        if (word.exampleAr.isNotBlank()) Text("${word.exampleAr}", fontSize = 14.sp, color = StudentMuted)
-                                    }
-                                    DropdownMenu(
-                                        expanded = selectedContextWord != null,
-                                        onDismissRequest = { selectedContextWord = null },
-                                        modifier = Modifier.widthIn(max = 300.dp)
-                                    ) {
-                                        Text(selectedContextWord.orEmpty(), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                                        if (contextBusy) CircularProgressIndicator(Modifier.padding(14.dp).size(18.dp), strokeWidth = 2.dp)
-                                        else Text(contextText, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontSize = 12.sp)
-                                    }
-                                }
-                            }
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFFEAF8F5),
+                border = BorderStroke(1.dp, Color(0xFFB9E5DA))
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("الترجمة", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { speechBusy = true; if (!speech.speak(englishForSpeech, accent, speed)) error = "النطق غير متاح على الجهاز." }) {
+                            if (speechBusy) CircularProgressIndicator(Modifier.size(19.dp), color = StudentTeal, strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.VolumeUp, "نطق الترجمة", tint = StudentTeal)
                         }
                     }
+                    ClickableText(
+                        text = annotatedOutput,
+                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = bidiTextDirection(output), textAlign = TextAlign.Right, color = StudentText),
+                        onClick = { offset -> annotatedOutput.getStringAnnotations("word", offset, offset).firstOrNull()?.let { requestContext(it.item) } }
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("اللهجة", color = StudentMuted, fontSize = 12.sp)
+                        FilterChip(selected = accent == "american", onClick = { accent = "american" }, label = { Text("🇺🇸 أمريكية", fontSize = 11.sp) })
+                        FilterChip(selected = accent == "british", onClick = { accent = "british" }, label = { Text("🇬🇧 بريطانية", fontSize = 11.sp) })
+                    }
+                    Text("اضغط على أي كلمة لعرض معناها وسياقها", color = StudentMuted, fontSize = 11.sp)
                 }
             }
         }
-
-        status?.let { item { Surface(color = Color(0xFFECFDF3), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text(it, color = Color(0xFF16834A), modifier = Modifier.padding(11.dp)) } } }
-        error?.let { item { Surface(color = Color(0xFFFFF1F2), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text(it, color = Color(0xFFB42318), modifier = Modifier.padding(11.dp)) } } }
-        item { Spacer(Modifier.height(24.dp)) }
+        status?.let { Surface(color = Color(0xFFECFDF3), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 0)) { Text(it, color = Color(0xFF16834A), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
+        error?.let { Surface(color = Color(0xFFFFF1F2), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 0)) { Text(it, color = Color(0xFFB42318), modifier = Modifier.padding(10.dp), fontSize = 12.sp) } }
+    }
+    if (selectedContextWord != null) {
+        AlertDialog(
+            onDismissRequest = { selectedContextWord = null },
+            title = { Text(selectedContextWord.orEmpty(), fontWeight = FontWeight.Black) },
+            text = { if (contextBusy) CircularProgressIndicator() else Text(contextText.ifBlank { "لا توجد معلومات إضافية." }, lineHeight = 21.sp) },
+            confirmButton = { TextButton(onClick = { selectedContextWord = null }) { Text("إغلاق") } }
+        )
     }
 }
