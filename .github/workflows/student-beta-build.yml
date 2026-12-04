@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: student-beta-build
@@ -35,7 +35,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-          cache-provider: basic
 
       - name: Compile Beta Light Kotlin
         run: gradle --no-daemon --stacktrace :app:compileBetaLightKotlin
@@ -61,3 +60,16 @@ jobs:
           path: beta-light-dist/app-beta-light-arm64.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v2.10.3-beta-lite"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" beta-light-dist/app-beta-light-arm64.apk --clobber
+          else
+            gh release create "$TAG" beta-light-dist/app-beta-light-arm64.apk \
+              --title "Student 2.10.3 Beta Light" \
+              --notes "نسخة Beta خفيفة ARM64 مع إبقاء الغرف الصوتية وLiveKit."
+          fi
