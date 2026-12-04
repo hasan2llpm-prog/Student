@@ -47,10 +47,29 @@ android {
     }
 
     buildTypes {
+        light {
+            // Optimized, debug-signed build for direct beta downloads.
+            // The beta flavor suffix keeps it installable beside Stable.
+            initWith debug
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            signingConfig signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
         release {
             signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            // Most current Android phones use ARM64; exclude unused ABIs.
+            include 'arm64-v8a'
+            universalApk false
         }
     }
     compileOptions {

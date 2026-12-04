@@ -37,23 +37,27 @@ jobs:
           gradle-version: '8.13'
           cache-provider: basic
 
-      - name: Compile Beta Kotlin
-        run: gradle --no-daemon --stacktrace :app:compileBetaDebugKotlin
+      - name: Compile Beta Light Kotlin
+        run: gradle --no-daemon --stacktrace :app:compileBetaLightKotlin
 
-      - name: Build Beta APK
-        run: gradle --no-daemon --stacktrace :app:assembleBetaDebug
+      - name: Build Beta Light APK
+        run: gradle --no-daemon --stacktrace :app:assembleBetaLight
 
-      - name: Verify Beta package
+      - name: Locate and verify Beta Light package
         run: |
-          APK="app/build/outputs/apk/beta/debug/app-beta-debug.apk"
-          test -f "$APK"
+          mkdir -p beta-light-dist
+          mapfile -t APKS < <(find app/build/outputs/apk -type f -name '*.apk' | sort)
+          test "${#APKS[@]}" -gt 0
+          printf '%s\n' "${APKS[@]}"
+          APK="${APKS[0]}"
+          cp "$APK" beta-light-dist/app-beta-light-arm64.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename "$APK" || true
           sha256sum "$APK"
 
-      - name: Upload Beta APK
+      - name: Upload Beta Light APK
         uses: actions/upload-artifact@v4
         with:
-          name: Student-Beta-debug
-          path: app/build/outputs/apk/beta/debug/app-beta-debug.apk
+          name: Student-Beta-Light-arm64
+          path: beta-light-dist/app-beta-light-arm64.apk
           if-no-files-found: error
           retention-days: 30
