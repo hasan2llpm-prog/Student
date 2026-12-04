@@ -51,6 +51,7 @@ android {
             // Optimized, debug-signed build for direct beta downloads.
             // The beta flavor suffix keeps it installable beside Stable.
             initWith debug
+            matchingFallbacks = ['debug']
             debuggable false
             minifyEnabled true
             shrinkResources true
