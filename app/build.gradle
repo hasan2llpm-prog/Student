@@ -25,6 +25,7 @@ android {
             dimension "channel"
             // Beta must be installable beside Stable for safe testing.
             applicationIdSuffix ".beta"
+            versionCode 48
             versionNameSuffix "-beta"
             manifestPlaceholders = [appLabel: "Student Beta"]
         }

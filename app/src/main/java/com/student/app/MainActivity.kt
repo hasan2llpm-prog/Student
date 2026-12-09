@@ -157,8 +157,11 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(Unit) {
             val prefs = getSharedPreferences("student_update_gate", MODE_PRIVATE)
-            val runtime = withContext(Dispatchers.IO) { api.runtimeUpdateConfig() }.getOrNull()
-            val remote = if (runtime == null) withContext(Dispatchers.IO) { api.nativeRemoteConfig() }.getOrNull() else null
+            val isBeta = BuildConfig.FLAVOR.equals("beta", ignoreCase = true)
+            val runtime = withContext(Dispatchers.IO) { api.runtimeUpdateConfig(isBeta) }.getOrNull()
+            // Stable must never fall back to a Beta APK URL, and Beta must not
+            // consume the public stable remote-config update block.
+            val remote = if (runtime == null && !isBeta) withContext(Dispatchers.IO) { api.nativeRemoteConfig() }.getOrNull() else null
             val force: Boolean
             val minimum: Int
             val latest: Int

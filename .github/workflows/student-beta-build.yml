@@ -65,11 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v2.10.3-beta-lite-universal"
+          TAG="v2.10.4-beta-internal"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" beta-light-dist/app-beta-light-universal.apk --clobber
           else
             gh release create "$TAG" beta-light-dist/app-beta-light-universal.apk \
-              --title "Student 2.10.3 Beta Light Universal" \
+              --title "Student 2.10.4 Internal Beta Universal" \
               --notes "نسخة Beta خفيفة ومتوافقة مع ARM32 وARM64، مع إبقاء الغرف الصوتية وLiveKit."
           fi

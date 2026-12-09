@@ -85,9 +85,14 @@ class SupabaseApi {
     }
 
 
-    fun runtimeUpdateConfig(): Result<RuntimeUpdateConfig> = runCatching {
+    fun runtimeUpdateConfig(isBeta: Boolean = false): Result<RuntimeUpdateConfig> = runCatching {
+        val fields = if (isBeta) {
+            "beta_force_update,beta_minimum_version_code,beta_latest_version_code,beta_apk_url,beta_update_message"
+        } else {
+            "force_update,minimum_version_code,latest_version_code,apk_url,update_message"
+        }
         val request = Request.Builder()
-            .url("${StudentConfig.SUPABASE_URL}/rest/v1/student_runtime_settings?id=eq.1&select=force_update,minimum_version_code,latest_version_code,apk_url,update_message&limit=1")
+            .url("${StudentConfig.SUPABASE_URL}/rest/v1/student_runtime_settings?id=eq.1&select=$fields&limit=1")
             .header("apikey", StudentConfig.SUPABASE_KEY)
             .header("Authorization", "Bearer ${StudentConfig.SUPABASE_KEY}")
             .get()
@@ -98,12 +103,13 @@ class SupabaseApi {
             val a = if (raw.isBlank()) JSONArray() else JSONArray(raw)
             if (a.length() == 0) return@runCatching RuntimeUpdateConfig()
             val o = a.getJSONObject(0)
+            val prefix = if (isBeta) "beta_" else ""
             RuntimeUpdateConfig(
-                forceUpdate = o.optBoolean("force_update", false),
-                minimumVersionCode = o.optInt("minimum_version_code", 0),
-                latestVersionCode = o.optInt("latest_version_code", 0),
-                apkUrl = o.optString("apk_url", ""),
-                message = o.optString("update_message", "")
+                forceUpdate = o.optBoolean("${prefix}force_update", false),
+                minimumVersionCode = o.optInt("${prefix}minimum_version_code", 0),
+                latestVersionCode = o.optInt("${prefix}latest_version_code", 0),
+                apkUrl = o.optString("${prefix}apk_url", ""),
+                message = o.optString("${prefix}update_message", "")
             )
         }
     }

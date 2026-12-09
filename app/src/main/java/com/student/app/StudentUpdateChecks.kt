@@ -71,7 +71,8 @@ class StudentUpdateWorker(
     }.getOrDefault(0)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val runtime = SupabaseApi().runtimeUpdateConfig().getOrElse {
+        val isBeta = BuildConfig.FLAVOR.equals("beta", ignoreCase = true)
+        val runtime = SupabaseApi().runtimeUpdateConfig(isBeta).getOrElse {
             return@withContext Result.retry()
         }
         val current = installedVersionCode()
