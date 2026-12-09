@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(Unit) {
             val prefs = getSharedPreferences("student_update_gate", MODE_PRIVATE)
-            val isBeta = BuildConfig.FLAVOR.equals("beta", ignoreCase = true)
+            val isBeta = packageName.endsWith(".beta", ignoreCase = true)
             val runtime = withContext(Dispatchers.IO) { api.runtimeUpdateConfig(isBeta) }.getOrNull()
             // Stable must never fall back to a Beta APK URL, and Beta must not
             // consume the public stable remote-config update block.
