@@ -179,6 +179,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     var message by remember { mutableStateOf<String?>(null) }
     var showGifts by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var unlockConfirm by remember { mutableStateOf(false) }
     var manageMember by remember { mutableStateOf<VoiceRoomMember?>(null) }
     var pendingMemberAction by remember { mutableStateOf<String?>(null) }
@@ -192,8 +193,9 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     var speakingUserIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sessionFeedStart by remember(roomInfo.id) { mutableStateOf("") }
     var diamonds by remember { mutableIntStateOf(0) }
+    var isAdmin by remember { mutableStateOf(false) }
     val me = members.firstOrNull { it.userId == session.userId }
-    val canManage = me?.roomRole in setOf("owner","moderator")
+    val canManage = isAdmin || me?.roomRole in setOf("owner","moderator")
     val canSpeak = me?.micState == "speaker" || me?.roomRole in setOf("owner","moderator")
     val isOwner = roomInfo.ownerId == session.userId
 
@@ -249,6 +251,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     }
 
     LaunchedEffect(roomInfo.id) {
+        withContext(Dispatchers.IO) { api.isAdmin(session) }.onSuccess { isAdmin = it }
         enterRoomAndAudio()
         refreshFeed(); refreshBackgrounds(); refreshWallet()
         withContext(Dispatchers.IO){ api.voiceRoomGiftPacks(session) }.onSuccess{gifts=it}
@@ -293,8 +296,11 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                     onClick={ scope.launch { val next=!saved; withContext(Dispatchers.IO){api.toggleSavedVoiceRoom(session,roomInfo.id,next)}.onSuccess{saved=next}.onFailure{message=friendlyRoomError(it.message)} } },
                     colors=ButtonDefaults.outlinedButtonColors(contentColor=Color.White), contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)
                 ){Text(if(saved)"محفوظة" else "انضمام",fontSize=10.sp)}
-                if(isOwner) TextButton(onClick={showSettings=true},contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp)){
+                if(isOwner || isAdmin) TextButton(onClick={showSettings=true},contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp)){
                     Icon(Icons.Rounded.Settings,"إعدادات",tint=Color.White,modifier=Modifier.size(16.dp)); Spacer(Modifier.width(3.dp)); Text("إعدادات",color=Color.White,fontSize=10.sp)
+                }
+                if (isOwner || isAdmin) IconButton(onClick = { showDeleteConfirm = true }) {
+                    Icon(Icons.Rounded.Delete, "حذف الغرفة", tint = Color(0xFFFFB4AB))
                 }
             }
             message?.let { Text(it,color=Color(0xFFFFD0CC),modifier=Modifier.padding(horizontal=14.dp,vertical=2.dp),fontSize=11.sp) }
@@ -434,6 +440,28 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     }
 
     if(showSettings) RoomOwnerSettingsSheet(api,session,roomInfo.id,backgrounds,onDismiss={showSettings=false},onApplied={url->backgroundUrl=url;showSettings=false;refreshBackgrounds()})
+    if (showDeleteConfirm) AlertDialog(
+        onDismissRequest = { if (!busy) showDeleteConfirm = false },
+        title = { Text("حذف الغرفة؟") },
+        text = { Text("سيتم حذف الغرفة ومحتواها نهائياً. لا يمكن التراجع عن هذا الإجراء.") },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        leaveRoomImmediately()
+                        withContext(Dispatchers.IO) { api.deleteVoiceRoom(session, roomInfo.id) }
+                            .onSuccess { showDeleteConfirm = false; onBack() }
+                            .onFailure { message = friendlyRoomError(it.message) }
+                        busy = false
+                    }
+                }
+            ) { Text("حذف نهائياً") }
+        },
+        dismissButton = { TextButton(onClick = { showDeleteConfirm = false }, enabled = !busy) { Text("إلغاء") } }
+    )
     if(unlockConfirm) AlertDialog(onDismissRequest={unlockConfirm=false},title={Text("فتح مايك إضافي؟")},text={Text("سيتم خصم السعر المحدد من الإدارة من رصيد الألماس.")},confirmButton={Button(onClick={unlockConfirm=false;scope.launch{withContext(Dispatchers.IO){api.unlockVoiceMic(session,roomInfo.id)}.onSuccess{unlockedMics=it;message="تم فتح المايك.";refreshWallet()}.onFailure{message=friendlyRoomError(it.message)}}}){Text("تأكيد الشراء")}},dismissButton={TextButton(onClick={unlockConfirm=false}){Text("إلغاء")}})
 }
 

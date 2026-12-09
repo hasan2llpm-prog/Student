@@ -368,7 +368,7 @@ fun HomeScreen(
                     StudentRoute.PROFILE -> ProfileScreen(api, session, profile, loadingProfile, onProfileChanged, onRefreshProfile, onOpenSupport = { navigate(StudentRoute.SUPPORT) }, onCreatePost = { navigate(StudentRoute.CREATE) }, onOpenVerificationPurchase = { initialStoreProductType = "verification"; navigate(StudentRoute.STORE) })
                     StudentRoute.NOTIFICATIONS -> NotificationsScreen(api, session, isAdmin = profile?.role == "admin", onOpenTarget = { target -> openNotificationTarget(target) }, onUnreadChanged = { unreadCount = it })
                     StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
-                    StudentRoute.STORE -> StoreScreen(api, session, initialProductType = initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
+                    StudentRoute.STORE -> StoreHubScreen(api, session, initialProductType = initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
                     StudentRoute.ADMIN -> AdminScreen(api, session, profile, onBack = { goBack() })
                     StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely)
                     StudentRoute.ROOMS -> RoomsScreen(api, session, onBack = { goBack() }, onOpenProfile = ::openProfile)

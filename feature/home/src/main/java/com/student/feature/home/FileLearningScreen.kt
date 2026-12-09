@@ -68,8 +68,9 @@ private suspend fun readTextFile(context: android.content.Context, uri: Uri): St
 
 private suspend fun copyUriToCache(context: android.content.Context, uri: Uri): File = withContext(Dispatchers.IO) {
     val file = File(context.cacheDir, "student-learning-${uri.hashCode()}-${System.currentTimeMillis()}")
-    context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { output -> input.copyTo(output) } }
+    context.contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { output -> input.copyTo(output, 64 * 1024) } }
         ?: error("تعذر قراءة الملف")
+    require(file.length() <= 50L * 1024L * 1024L) { "حجم الملف أكبر من الحد المدعوم (50MB)." }
     file
 }
 
@@ -86,31 +87,41 @@ private suspend fun extractFileText(context: android.content.Context, uri: Uri, 
     val type = context.contentResolver.getType(uri).orEmpty()
     if (!isPdf(context, uri) && (type.startsWith("text/") || type.isBlank())) return readTextFile(context, uri).take(100_000)
     if (!isPdf(context, uri)) {
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            val options = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = 2
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            android.graphics.BitmapFactory.decodeStream(it, null, options)
+        }
             ?: return ""
         return ocrBitmap(recognizer, bitmap).take(100_000)
     }
     val file = copyUriToCache(context, uri)
-    return withContext(Dispatchers.IO) {
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                buildString {
-                    val pages = renderer.pageCount.coerceAtMost(30)
-                    for (index in 0 until pages) {
-                        renderer.openPage(index).use { page ->
-                            val width = 1400.coerceAtMost(page.width * 2)
-                            val height = (width.toFloat() / page.width * page.height).toInt().coerceAtLeast(1)
-                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            bitmap.eraseColor(android.graphics.Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val text = kotlinx.coroutines.runBlocking { ocrBitmap(recognizer, bitmap) }
-                            if (text.isNotBlank()) append("\n\n").append(text)
-                            bitmap.recycle()
+    return try {
+        withContext(Dispatchers.IO) {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    buildString {
+                        val pages = renderer.pageCount.coerceAtMost(30)
+                        for (index in 0 until pages) {
+                            renderer.openPage(index).use { page ->
+                                val width = 1400.coerceAtMost(page.width * 2)
+                                val height = (width.toFloat() / page.width * page.height).toInt().coerceAtLeast(1)
+                                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val text = ocrBitmap(recognizer, bitmap)
+                                if (text.isNotBlank()) append("\n\n").append(text)
+                                bitmap.recycle()
+                            }
                         }
-                    }
-                }.toString().take(100_000)
+                    }.toString().take(100_000)
+                }
             }
         }
+    } finally {
+        file.delete()
     }
 }
 
@@ -158,7 +169,12 @@ fun FileLearningScreen(api: SupabaseApi, session: StudentSession) {
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::load) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            runCatching { context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            load(it)
+        }
+    }
     val annotated = remember(content) { clickableEnglishText(content) }
 
     fun selectWord(word: String) {

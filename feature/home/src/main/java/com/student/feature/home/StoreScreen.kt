@@ -31,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +60,47 @@ import com.student.core.data.WalletSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+fun StoreHubScreen(
+    api: SupabaseApi,
+    session: StudentSession,
+    initialProductType: String? = null,
+    onInitialProductConsumed: () -> Unit = {},
+    onProfileRefresh: () -> Unit = {}
+) {
+    var section by remember(session.userId) { mutableIntStateOf(0) }
+    val labels = listOf("المنتجات", "المهام", "المحفظة", "شراء ألماس")
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Text("المتجر", Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+        Text("اختر القسم الذي تريد استخدامه", Modifier.padding(horizontal = 18.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            items(labels) { label ->
+                val index = labels.indexOf(label)
+                Card(
+                    Modifier.fillMaxWidth().height(66.dp).clickable { section = index },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = if (index == section) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+            }
+        }
+        HorizontalDivider()
+        Box(Modifier.weight(1f)) {
+            when (section) {
+                0 -> StoreScreen(api, session, initialProductType, onInitialProductConsumed, onProfileRefresh)
+                1 -> StoreAdvancedSection(api, session, initialSubTab = 0, onWalletChanged = onProfileRefresh)
+                2 -> StoreAdvancedSection(api, session, initialSubTab = 2, onWalletChanged = onProfileRefresh)
+                else -> StoreAdvancedSection(api, session, initialSubTab = 1, onWalletChanged = onProfileRefresh)
+            }
+        }
+    }
+}
 
 @Composable
 fun StoreScreen(

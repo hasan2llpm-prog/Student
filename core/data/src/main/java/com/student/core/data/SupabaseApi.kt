@@ -3266,6 +3266,11 @@ class SupabaseApi {
         Unit
     }
 
+    fun deleteVoiceRoom(session: StudentSession, roomId: String): Result<Unit> = runCatching {
+        rpcRaw(session, "student_voice_room_delete_v1", JSONObject().put("p_room_id", roomId))
+        Unit
+    }
+
     fun requestVoiceMic(session: StudentSession, roomId: String, slot: Int): Result<Unit> = runCatching {
         rpcRaw(session,"student_voice_room_request_mic_v25",JSONObject().put("p_room_id",roomId).put("p_slot",slot)); Unit
     }
