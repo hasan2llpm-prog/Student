@@ -2166,6 +2166,23 @@ class SupabaseApi {
         }
     }
 
+    // The new admin reads and mutates exclusively through server-authorized RPCs.
+    fun adminV2List(session:StudentSession,section:String,query:String,role:String,governorate:String,offset:Int):Result<List<JSONObject>> = runCatching {
+        val rows=rpcArray(session,"student_admin_v2_list",JSONObject().put("p_section",section).put("p_query",query).put("p_role",role).put("p_governorate",governorate).put("p_offset",offset))
+        List(rows.length()){rows.getJSONObject(it)}
+    }
+    fun adminV2Action(session:StudentSession,operation:String,action:String,target:String,data:JSONObject):Result<JSONObject> = runCatching {
+        JSONObject(rpcRaw(session,"student_admin_v2_action",JSONObject().put("p_operation",operation).put("p_action",action).put("p_target",target).put("p_data",data)))
+    }
+    fun observeAdminV2Refresh(session:StudentSession,scope:String,onChange:()->Unit,onDisconnect:()->Unit):Closeable =
+        observeMessageChanges(session,"student_admin_v2_refresh","scope",scope,onChange,onDisconnect,true)
+    fun reportAdminV2(session:StudentSession,kind:String,target:String,reason:String):Result<Unit> = runCatching {
+        rpcRaw(session,"student_admin_v2_report",JSONObject().put("p_kind",kind).put("p_target",target).put("p_reason",reason)); Unit
+    }
+    fun logAdminV2Error(session:StudentSession,area:String,code:String,version:String):Result<Unit> = runCatching {
+        rpcRaw(session,"student_admin_v2_log_error",JSONObject().put("p_area",area).put("p_code",code).put("p_version",version)); Unit
+    }
+
     fun accountAllowed(session:StudentSession):Result<Boolean> = runCatching {
         val raw=rpcRaw(session,"student_account_allowed_beta",JSONObject()).trim()
         check(raw in setOf("true","false")){"تعذر التحقق من الحساب."}
@@ -4098,6 +4115,22 @@ class SupabaseApi {
     private fun rpcRaw(session: StudentSession, name: String, args: JSONObject): String =
         requestJson(session, "rpc/$name", "POST", args, null)
 
+    private val lastAdminTelemetry = java.util.concurrent.atomic.AtomicLong(0)
+    // Never send raw response text, request paths, stack traces, or user content.
+    private fun sendNetworkTelemetry(session:StudentSession,code:String){
+        val now=System.currentTimeMillis()
+        val previous=lastAdminTelemetry.get()
+        if(now-previous<60_000L || !lastAdminTelemetry.compareAndSet(previous,now))return
+        val body=JSONObject().put("p_area","network").put("p_code",code).put("p_version","android")
+        val r=Request.Builder().url("${StudentConfig.SUPABASE_URL}/rest/v1/rpc/student_admin_v2_log_error")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .post(body.toString().toRequestBody(jsonType)).build()
+        client.newCall(r).enqueue(object:okhttp3.Callback{
+            override fun onFailure(call:okhttp3.Call,e:java.io.IOException){}
+            override fun onResponse(call:okhttp3.Call,response:Response){response.close()}
+        })
+    }
+
     private fun requestJson(
         session: StudentSession,
         path: String,
@@ -4124,7 +4157,10 @@ class SupabaseApi {
         timeoutSeconds?.let { call.timeout().timeout(it,TimeUnit.SECONDS) }
         call.execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException(errorMessage(raw, response.code))
+            if (!response.isSuccessful) {
+                if(response.code>=500 && !path.contains("student_admin_v2_log_error"))sendNetworkTelemetry(session,"HTTP_${response.code}")
+                throw IllegalStateException(errorMessage(raw, response.code))
+            }
             return raw
         }
     }

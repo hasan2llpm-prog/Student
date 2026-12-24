@@ -72,6 +72,8 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
         }
     }
     LaunchedEffect(session.userId) { refresh() }
+    AdminV2RefreshEffect(api,session,"store") { refresh() }
+    AdminV2RefreshEffect(api,session,"account:${session.userId}") { refresh() }
 
     purchase?.let { pack ->
         AlertDialog(

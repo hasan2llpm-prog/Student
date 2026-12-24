@@ -302,7 +302,7 @@ fun HomeScreen(
         )
     }
 
-    val title = when (route) {
+    val defaultTitle = when (route) {
         StudentRoute.HOME -> "Student"
         StudentRoute.SEARCH -> "البحث"
         StudentRoute.CREATE -> "إضافة"
@@ -314,7 +314,7 @@ fun HomeScreen(
         StudentRoute.EDUCATION -> "التعليم"
         StudentRoute.STORE -> "المتجر"
         StudentRoute.WALLET -> "محفظة الألماس"
-        StudentRoute.ADMIN -> "لوحة الأدمن"
+        StudentRoute.ADMIN -> "إدارة Student"
         StudentRoute.SETTINGS -> "الإعدادات"
         StudentRoute.STORIES -> "الستوري"
         StudentRoute.STUDENT_AI -> "الترجمة"
@@ -337,6 +337,7 @@ fun HomeScreen(
         StudentRoute.REMOTE_SCREEN -> "شاشة"
     }
 
+    val title = route.feature()?.let { featureManager.control(it).displayName.takeIf(String::isNotBlank) } ?: defaultTitle
     val routeKey = route.name.lowercase()
     val defaultTopRoutes = listOf("home", "search", "create", "saved", "menu", "profile", "messages", "notifications", "education", "store", "wallet", "admin", "settings", "student_ai", "ask_ai", "learn_english", "english_academy", "academic_reports", "suggestions", "teacher_portal", "support", "community", "activity")
     val defaultBottomRoutes = listOf("home", "search", "store", "reels", "messages")
@@ -427,9 +428,9 @@ fun HomeScreen(
                     ) {
                         StudentBottomItem(Icons.Outlined.Home, Icons.Filled.Home, "الرئيسية", route == StudentRoute.HOME) { selectRoot(StudentRoute.HOME) }
                         StudentBottomItem(Icons.Outlined.Search, Icons.Filled.Search, "البحث", route == StudentRoute.SEARCH) { selectRoot(StudentRoute.SEARCH) }
-                        if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Outlined.Storefront, Icons.Filled.Storefront, "المتجر", route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
-                        if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, "Reels", route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
-                        if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Outlined.Send, Icons.Filled.Send, "الرسائل", route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
+                        if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Outlined.Storefront, Icons.Filled.Storefront, featureManager.control(StudentFeature.STORE).displayName.ifBlank { "المتجر" }, route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
+                        if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, featureManager.control(StudentFeature.REELS).displayName.ifBlank { "Reels" }, route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
+                        if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Outlined.Send, Icons.Filled.Send, featureManager.control(StudentFeature.CHATS).displayName.ifBlank { "الرسائل" }, route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
                     }
                 }
             }
@@ -522,7 +523,7 @@ fun HomeScreen(
                     StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
                     StudentRoute.WALLET -> SmartWalletScreen(api, session)
                     StudentRoute.STORE -> StoreScreen(api, session, initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
-                    StudentRoute.ADMIN -> AdminScreen(api, session, profile, onBack = { goBack() })
+                    StudentRoute.ADMIN -> AdminControlCenter(api, session, onBack = { goBack() })
                     StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely, onOpenSupport = { navigate(StudentRoute.SUPPORT) })
                     StudentRoute.REELS -> ReelsScreen(api, session, initialReelId = initialReelId, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.ROOMS -> RoomsScreen(api, session, onBack = { goBack() }, onOpenProfile = ::openProfile)

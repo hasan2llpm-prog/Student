@@ -153,6 +153,8 @@ private fun CommunityPostCard(
     var imageOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
     var likesOpen by remember(post.id){mutableStateOf(false)}
+    var reportOpen by remember(post.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"post",post.id){reportOpen=false}
     if(likesOpen) PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenProfile)
 
     fun reloadCounts() {
@@ -201,6 +203,7 @@ private fun CommunityPostCard(
                     }
                 }
                 if (post.userId == session.userId) IconButton(onClick = { deleteConfirm = true }) { Icon(Icons.Rounded.DeleteOutline, "حذف") }
+                else TextButton(onClick={reportOpen=true}){Text("إبلاغ")}
             }
             if (post.content.isNotBlank()) Text(post.content, style = MaterialTheme.typography.bodyLarge)
             post.mediaUrl?.takeIf { it.isNotBlank() }?.let { url ->

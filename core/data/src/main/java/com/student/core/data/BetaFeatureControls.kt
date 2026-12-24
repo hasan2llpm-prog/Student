@@ -64,7 +64,9 @@ data class StudentFeatureControl(
     val availability: FeatureAvailability = feature.defaultAvailability,
     val customMessage: String = "",
     val launchAt: Instant? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val displayName: String = "",
+    val description: String = ""
 ) {
     fun effectiveAt(now: Instant): FeatureAvailability =
         if (availability == FeatureAvailability.SCHEDULED && launchAt != null && !now.isBefore(launchAt))
@@ -83,6 +85,8 @@ data class StudentFeatureControl(
         .put("custom_message", customMessage)
         .put("launch_at", launchAt?.toString() ?: JSONObject.NULL)
         .put("updated_at", updatedAt ?: JSONObject.NULL)
+        .put("display_name", displayName)
+        .put("description", description)
 
     companion object {
         fun decode(row: JSONObject): StudentFeatureControl? {
@@ -93,7 +97,9 @@ data class StudentFeatureControl(
                 feature, availability,
                 row.optString("custom_message", "").take(500),
                 featureInstant(row.optString("launch_at", "")),
-                row.optString("updated_at", "").takeUnless { it.isBlank() || it == "null" }
+                row.optString("updated_at", "").takeUnless { it.isBlank() || it == "null" },
+                row.optString("display_name", "").take(80),
+                row.optString("description", "").take(300)
             )
         }
     }

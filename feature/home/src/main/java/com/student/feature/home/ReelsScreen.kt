@@ -106,6 +106,8 @@ fun ReelsScreen(
         StudentFeatureGateDialog(featureManager, StudentFeature.CHATS,
             onDismiss = { shareBlocked = false }, onAvailable = { shareBlocked = false })
     }
+    var reportTarget by remember { mutableStateOf<String?>(null) }
+    reportTarget?.let { StudentContentReportDialog(api,session,"reel",it){reportTarget=null} }
     var uploadOpen by remember { mutableStateOf(false) }
     var uploadCaption by remember { mutableStateOf("") }
     var selectedVideo by remember { mutableStateOf<Uri?>(null) }
@@ -360,6 +362,7 @@ fun ReelsScreen(
                             }
                         },
                         onComments = { commentsFor = reel },
+                        onReport = if(reel.userId!=session.userId) ({reportTarget=reel.id}) else null,
                         showShare = chatsVisible,
                         onShare = {
                             if (featureManager?.isVisible(StudentFeature.CHATS) != false) {
@@ -451,6 +454,7 @@ private fun ReelPage(
     onFollow: () -> Unit,
     onLike: () -> Unit,
     onComments: () -> Unit,
+    onReport: (() -> Unit)?,
     showShare: Boolean,
     onShare: () -> Unit,
     onSave: () -> Unit,
@@ -641,6 +645,7 @@ private fun ReelPage(
             ReelSideButton(Icons.Rounded.ChatBubbleOutline, reel.commentCount.toString(), onComments)
             if (showShare) ReelSideButton(Icons.Rounded.Send, "مشاركة", onShare)
             ReelSideButton(if (reel.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "حفظ", onSave)
+            if(onReport!=null) ReelSideButton(Icons.Rounded.Flag, "إبلاغ", onReport)
             if (cfg.bool("reels.download_enabled", true)) ReelSideButton(Icons.Rounded.Download, "تحميل", onDownload)
         }
 

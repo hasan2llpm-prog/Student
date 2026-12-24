@@ -1079,6 +1079,8 @@ private fun MessagesHomeList(
     var reaction by remember(m.id){mutableStateOf<String?>(null)}
     var reactionCount by remember(m.id){mutableIntStateOf(0)}
     var actionsOpen by remember(m.id){mutableStateOf(false)}
+    var reportOpen by remember(m.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"room_message",m.id){reportOpen=false}
     fun reload(){scope.launch{reaction=withContext(Dispatchers.IO){api.myRoomMessageReaction(session,m.id).getOrNull()};reactionCount=withContext(Dispatchers.IO){api.roomMessageReactionCount(session,m.id).getOrDefault(0)}}}
     LaunchedEffect(m.id){reload()}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
@@ -1116,6 +1118,7 @@ private fun MessagesHomeList(
                 }
             }
             DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}){
+                if(!mine&&!m.id.startsWith("local-")) DropdownMenuItem(text={Text("إبلاغ")},onClick={actionsOpen=false;reportOpen=true})
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false
@@ -1161,6 +1164,8 @@ private fun MessagesHomeList(
     var reaction by remember(m.id){mutableStateOf<String?>(null)}
     var reactionCount by remember(m.id){mutableIntStateOf(0)}
     var actionsOpen by remember(m.id){mutableStateOf(false)}
+    var reportOpen by remember(m.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"direct_message",m.id){reportOpen=false}
     fun reloadReaction(){scope.launch{reaction=withContext(Dispatchers.IO){api.myMessageReaction(session,m.id).getOrNull()};reactionCount=withContext(Dispatchers.IO){api.messageReactionCount(session,m.id).getOrDefault(0)}}}
     LaunchedEffect(m.id){if(!m.id.startsWith("local-"))reloadReaction()}
     if(reelGateOpen&&featureManager!=null)StudentFeatureGateDialog(featureManager,StudentFeature.REELS,onDismiss={reelGateOpen=false},onAvailable={reelGateOpen=false;if(linkedReelId.isNotBlank())onOpenReel(linkedReelId)})
@@ -1226,6 +1231,7 @@ private fun MessagesHomeList(
             }
             }
             DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}){
+                if(!mine&&!m.id.startsWith("local-")) DropdownMenuItem(text={Text("إبلاغ")},onClick={actionsOpen=false;reportOpen=true})
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false

@@ -72,18 +72,18 @@ fun MenuScreen(
                 }
             }
         }
-        if (visible(StudentFeature.EDUCATION)) item { MenuEntry(Icons.Rounded.School, "التعليم", onEducation) }
+        if (visible(StudentFeature.EDUCATION)) item { MenuEntry(Icons.Rounded.School, manager?.control(StudentFeature.EDUCATION)?.displayName?.takeIf(String::isNotBlank) ?: "التعليم", onEducation) }
         if (visible(StudentFeature.FILE_READER)) {
             item { MenuEntry(Icons.Rounded.MenuBook, "قارئ الملفات", onFileReader) }
         }
-        if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, "ساحة التحديات", onGamesHub) }
+        if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, manager?.control(StudentFeature.GAME_HUB)?.displayName?.takeIf(String::isNotBlank) ?: "ساحة التحديات", onGamesHub) }
         item { MenuEntry(Icons.Rounded.PlayCircle, "التعلم من فيديو YouTube", onYoutubeLearning) }
         item { MenuEntry(Icons.Rounded.Badge, "نظام المدرس", onTeacherPortal) }
-        if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, "المتجر", onStore) }
-        if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, "محفظة الألماس", onWallet) }
+        if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, manager?.control(StudentFeature.STORE)?.displayName?.takeIf(String::isNotBlank) ?: "المتجر", onStore) }
+        if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, manager?.control(StudentFeature.DIAMONDS)?.displayName?.takeIf(String::isNotBlank) ?: "محفظة الألماس", onWallet) }
         item { MenuEntry(Icons.Rounded.Bookmark, "المحفوظات", onSaved) }
         item { MenuEntry(Icons.Rounded.Notifications, "الإشعارات", onNotifications) }
-        if (visible(StudentFeature.POSTS)) item { MenuEntry(Icons.Rounded.Groups, "المجتمع", onCommunity) }
+        if (visible(StudentFeature.POSTS)) item { MenuEntry(Icons.Rounded.Groups, manager?.control(StudentFeature.POSTS)?.displayName?.takeIf(String::isNotBlank) ?: "المجتمع", onCommunity) }
         item { MenuEntry(Icons.Rounded.Bolt, "مركز النشاط", onActivity) }
         item { MenuEntry(Icons.Rounded.GroupAdd, "اقتراحات المتابعة", onSuggestions) }
         if (profile?.role.equals("admin", true)) item { MenuEntry(Icons.Rounded.AdminPanelSettings, "لوحة الأدمن", onAdmin) }

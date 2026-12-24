@@ -45,6 +45,8 @@ internal fun FacebookPostCard(
     var optionsOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
     var likesOpen by remember(post.id){mutableStateOf(false)}
+    var reportOpen by remember(post.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"post",post.id){reportOpen=false}
     if(likesOpen)PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenLiker)
 
     LaunchedEffect(post.id) {
@@ -80,6 +82,7 @@ internal fun FacebookPostCard(
                 Box {
                     IconButton(onClick = { optionsOpen = true }) { Icon(Icons.Rounded.MoreHoriz, "خيارات المنشور") }
                     DropdownMenu(expanded = optionsOpen, onDismissRequest = { optionsOpen = false }) {
+                        if(post.userId!=session.userId) DropdownMenuItem(text={Text("إبلاغ")},onClick={optionsOpen=false;reportOpen=true})
                         DropdownMenuItem(text = { Text("مشاركة") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { optionsOpen = false; shareOpen = true })
                     }
                 }

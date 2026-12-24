@@ -379,6 +379,28 @@ class MainActivity : ComponentActivity() {
             onDispose { observer?.close() }
         }
 
+        LaunchedEffect(session?.accessToken) {
+            val active=session ?: return@LaunchedEffect
+            while(true) {
+                val signals=kotlinx.coroutines.channels.Channel<Boolean>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                val watcher=api.observeAdminV2Refresh(active,"account:${active.userId}",{signals.trySend(true)},{signals.trySend(false)})
+                try {
+                    while(true) {
+                        if(!signals.receive())break
+                        withContext(Dispatchers.IO){api.accountAllowed(active)}.onSuccess{allowed ->
+                            if(session?.userId==active.userId)blockedAccount=!allowed
+                        }
+                        if(!blockedAccount && session?.userId==active.userId){
+                            withContext(Dispatchers.IO){api.profile(active)}.onSuccess{fresh->
+                                if(session?.userId==active.userId){profile=fresh;offline.saveProfile(fresh)}
+                            }
+                        }
+                    }
+                }finally{watcher.close();signals.close()}
+                kotlinx.coroutines.delay(2500L)
+            }
+        }
+
         val recoveryToken = pendingRecoveryToken
         if (recoveryToken != null) {
             ResetPasswordScreen(

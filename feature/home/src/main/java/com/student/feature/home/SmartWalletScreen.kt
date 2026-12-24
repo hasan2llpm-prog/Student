@@ -21,6 +21,7 @@ internal fun SmartWalletScreen(api: SupabaseApi,session: StudentSession) {
     var wallet by remember(session.userId) { mutableStateOf<WalletSummary?>(null) }
     var error by remember(session.userId) { mutableStateOf(false) }
     var retry by remember(session.userId) { mutableIntStateOf(0) }
+    AdminV2RefreshEffect(api,session,"account:${session.userId}") { retry++ }
     LaunchedEffect(session.userId,retry) {
         error=false
         withContext(Dispatchers.IO) { api.walletSummary(session) }

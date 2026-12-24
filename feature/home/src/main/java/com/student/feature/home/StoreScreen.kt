@@ -124,6 +124,8 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
         }
     }
     LaunchedEffect(diamondsActive, roomsActive) { refresh() }
+    AdminV2RefreshEffect(api,session,"store") { refresh() }
+    AdminV2RefreshEffect(api,session,"account:${session.userId}") { refresh() }
     LaunchedEffect(initialProductType, products, diamondsVisible, diamondsActive) {
         val type = initialProductType?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val product = products.firstOrNull { it.productType.equals(type, true) }
