@@ -242,8 +242,18 @@ data class SocialRoomItem(
     val username: String? = null,
     val isPublic: Boolean,
     val memberRole: String = "member",
-    val createdAt: String = ""
-)
+    val createdAt: String = "",
+    val membersCanText: Boolean = kind == "group",
+    val membersCanMedia: Boolean = kind == "group",
+    val membersCanFiles: Boolean = kind == "group"
+) {
+    val canManage: Boolean get() = memberRole == "owner" || memberRole == "admin"
+    fun canSend(type: String): Boolean = canManage || when (type) {
+        "text" -> membersCanText
+        "image", "video", "audio" -> membersCanMedia
+        else -> membersCanFiles
+    }
+}
 
 data class SocialRoomMember(
     val userId: String,
@@ -361,7 +371,8 @@ data class AdminRecentUser(
     val email: String,
     val role: String,
     val createdAt: String,
-    val isVerified: Boolean
+    val isVerified: Boolean,
+    val banned: Boolean = false
 )
 
 

@@ -1109,18 +1109,20 @@ class SupabaseApi {
         return Closeable { socket.close(1000, "profile_closed") }
     }
 
-    fun observeConversationMessages(
-        session: StudentSession,
-        conversationId: String,
-        onChange: () -> Unit
-    ): Closeable {
+    fun observeConversationMessages(session: StudentSession, conversationId: String, onChange: () -> Unit): Closeable =
+        observeMessageChanges(session, "chat_messages", "conversation_id", conversationId, onChange)
+
+    fun observeSocialRoomMessages(session: StudentSession, roomId: String, onChange: () -> Unit): Closeable =
+        observeMessageChanges(session, "student_social_room_messages", "room_id", roomId, onChange)
+
+    private fun observeMessageChanges(session: StudentSession, table: String, idColumn: String, conversationId: String, onChange: () -> Unit): Closeable {
         val wsBase = StudentConfig.SUPABASE_URL
             .replaceFirst("https://", "wss://")
             .replaceFirst("http://", "ws://")
         val request = Request.Builder()
             .url("$wsBase/realtime/v1/websocket?apikey=${StudentConfig.SUPABASE_KEY}&vsn=1.0.0")
             .build()
-        val topic = "realtime:student-native-$conversationId"
+        val topic = "realtime:student-native-$table-$conversationId"
         val socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val payload = JSONObject()
@@ -1131,8 +1133,8 @@ class SupabaseApi {
                             JSONObject()
                                 .put("event", "*")
                                 .put("schema", "public")
-                                .put("table", "chat_messages")
-                                .put("filter", "conversation_id=eq.$conversationId")
+                                .put("table", table)
+                                .put("filter", "$idColumn=eq.$conversationId")
                         )))
                     .put("access_token", session.accessToken)
                 val join = JSONObject()
@@ -1310,7 +1312,7 @@ class SupabaseApi {
         if(ids.isEmpty()) return@runCatching emptyList()
         val filter=ids.joinToString(",")
         val arr=getArray(session,"student_social_rooms?select=*&id=in.($filter)&order=updated_at.desc&limit=500")
-        buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); add(SocialRoomItem(o.optString("id"),o.optString("owner_id"),o.optString("kind","group"),o.optString("name","مجموعة"),o.optString("description",""),nullable(o,"avatar_url"),nullable(o,"username"),o.optBoolean("is_public",true),roles[o.optString("id")]?:"member",o.optString("created_at"))) } }
+        buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); add(SocialRoomItem(o.optString("id"),o.optString("owner_id"),o.optString("kind","group"),o.optString("name","مجموعة"),o.optString("description",""),nullable(o,"avatar_url"),nullable(o,"username"),o.optBoolean("is_public",true),roles[o.optString("id")]?:"member",o.optString("created_at"),o.optBoolean("members_can_text",o.optString("kind")=="group"),o.optBoolean("members_can_media",o.optString("kind")=="group"),o.optBoolean("members_can_files",o.optString("kind")=="group"))) } }
     }
 
     fun createSocialRoom(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
@@ -1337,6 +1339,10 @@ class SupabaseApi {
         rpcRaw(session,"student_update_social_room",JSONObject().put("p_room",roomId).put("p_name",name).put("p_username",username).put("p_description",description).put("p_avatar_url",avatarUrl?:JSONObject.NULL).put("p_public",isPublic)); Unit
     }
 
+    fun setSocialRoomPermissions(session: StudentSession, roomId: String, text: Boolean, media: Boolean, files: Boolean): Result<Unit> = runCatching {
+        rpcRaw(session,"student_set_social_room_permissions_beta",JSONObject().put("p_room",roomId).put("p_text",text).put("p_media",media).put("p_files",files)); Unit
+    }
+
     fun setSocialRoomMemberRole(session: StudentSession, roomId: String, username: String, role: String): Result<Unit> = runCatching {
         rpcRaw(session,"student_set_social_room_member_role",JSONObject().put("p_room",roomId).put("p_username",username).put("p_role",role)); Unit
     }
@@ -1350,7 +1356,7 @@ class SupabaseApi {
     }
 
     fun socialRoomMessages(session: StudentSession, roomId: String): Result<List<SocialRoomMessage>> = runCatching {
-        val arr=getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.asc&limit=200")
+        val arr=getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=200")
         val senders=mutableSetOf<String>(); for(i in 0 until arr.length()) senders+=arr.getJSONObject(i).optString("sender_id")
         val profiles=profileMap(session,senders.filter{it.isNotBlank()})
         buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); val sid=o.optString("sender_id"); val p=profiles[sid]; add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"))) } }
@@ -1606,8 +1612,8 @@ class SupabaseApi {
         raw == "true" || raw == "1" || runCatching { parseObjectFromRpc(raw).optBoolean("current_user_is_admin", false) }.getOrDefault(false)
     }
 
-    fun adminRecentUsers(session: StudentSession): Result<List<AdminRecentUser>> = runCatching {
-        val arr = rpcArray(session, "student_admin_recent_users", JSONObject().put("p_limit", 20))
+    fun adminRecentUsers(session: StudentSession, offset: Int = 0, query: String = ""): Result<List<AdminRecentUser>> = runCatching {
+        val arr = rpcArray(session, "student_admin_users_page_beta", JSONObject().put("p_limit", 100).put("p_offset", offset).put("p_query", query))
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -1619,10 +1625,20 @@ class SupabaseApi {
                         email = o.optString("email", ""),
                         role = first(o, "role").ifBlank { "student" },
                         createdAt = first(o, "created_at"),
-                        isVerified = o.optBoolean("is_verified", false)
+                        isVerified = o.optBoolean("is_verified", false),
+                        banned = o.optBoolean("banned",false)
                     )
                 )
             }
+        }
+    }
+
+    fun adminSetAccountBan(session: StudentSession, userId: String, banned: Boolean): Result<Unit> = runCatching {
+        val request = Request.Builder().url("${StudentConfig.SUPABASE_URL}/functions/v1/student-admin-account-beta")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .post(JSONObject().put("userId",userId).put("banned",banned).toString().toRequestBody(jsonType)).build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "تعذر تغيير حالة الحساب (${response.code})." }
         }
     }
 

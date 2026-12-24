@@ -27,9 +27,12 @@ import kotlinx.coroutines.withContext
 fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfile?, onBack: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
-    var allowed by remember { mutableStateOf(profile?.role.equals("admin", true)) }
+    var allowed by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     var users by remember { mutableStateOf<List<AdminRecentUser>>(emptyList()) }
+    var userQuery by remember { mutableStateOf("") }
+    var activeUserQuery by remember { mutableStateOf("") }
+    var hasMoreUsers by remember { mutableStateOf(true) }
     var flags by remember { mutableStateOf<List<FeatureFlag>>(emptyList()) }
     var aiAlerts by remember { mutableStateOf<List<StudentNotification>>(emptyList()) }
     var tabKey by remember { mutableStateOf("dashboard") }
@@ -48,13 +51,14 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
         scope.launch {
             loading = true
             val adminResult = withContext(Dispatchers.IO) { api.isAdmin(session) }
-            allowed = adminResult.getOrDefault(profile?.role.equals("admin", true))
+            allowed = adminResult.getOrDefault(false)
             checked = true
             if (allowed) {
-                val usersResult = withContext(Dispatchers.IO) { api.adminRecentUsers(session) }
+                val query = userQuery.trim()
+                val usersResult = withContext(Dispatchers.IO) { api.adminRecentUsers(session,0,query) }
                 val flagsResult = withContext(Dispatchers.IO) { api.featureFlags(session) }
                 val notificationsResult = withContext(Dispatchers.IO) { api.notifications(session, 100) }
-                usersResult.onSuccess { users = it }.onFailure { message = it.message }
+                usersResult.onSuccess { users = it; activeUserQuery=query; hasMoreUsers = it.size == 100 }.onFailure { message = it.message }
                 flagsResult.onSuccess { flags = it }.onFailure { if (message == null) message = it.message }
                 notificationsResult.onSuccess { rows -> aiAlerts = rows.filter { it.kind == "admin_student_ai_error" } }
                     .onFailure { if (message == null) message = it.message }
@@ -93,6 +97,22 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                         selected = null
                         refresh()
                     }.onFailure { message = it.message }
+                }
+            },
+            onAdjustDiamonds = { amount ->
+                scope.launch {
+                    loading=true
+                    withContext(Dispatchers.IO){api.adminAdjustDiamonds(session,user.username,amount,"Admin gift")}
+                        .onSuccess { message="تم تحديث رصيد الألماس."; selected=null;refresh() }.onFailure{message=it.message}
+                    loading=false
+                }
+            },
+            onAccountBan = { ban ->
+                scope.launch {
+                    loading=true
+                    withContext(Dispatchers.IO){api.adminSetAccountBan(session,user.id,ban)}
+                        .onSuccess{message=if(ban)"تم حظر تسجيل دخول الحساب." else "تم رفع الحظر.";selected=null;refresh()}.onFailure{message=it.message}
+                    loading=false
                 }
             },
             onGiftCustomBadge = { label, color ->
@@ -212,6 +232,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 onOpenEducation = { operationsSection = 3; tabKey = "operations" },
                 onOpenStore = { operationsSection = 4; tabKey = "operations" },
                 onOpenBroadcast = { tabKey = "broadcast" },
+                onOpenAi = { tabKey = "ai" },
                 onOpenSupport = { tabKey = "v14" },
                 onOpenRooms = { tabKey = "rooms" },
                 onOpenUpdate = { tabKey = "update" }
@@ -221,6 +242,11 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item {
+                    OutlinedTextField(userQuery,{userQuery=it.take(100)},label={Text("البحث بالاسم أو اليوزر أو البريد")},singleLine=true,modifier=Modifier.fillMaxWidth(),
+                        trailingIcon={IconButton(onClick={refresh()},enabled=!loading){Icon(Icons.Rounded.Search,"بحث")}})
+                    Text("المستخدمون المعروضون: ${users.size}",color=StudentMuted,fontSize=12.sp,modifier=Modifier.padding(6.dp))
+                }
                 items(users, key = { it.id }) { user ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { selected = user },
@@ -240,12 +266,25 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                                     VerificationBadge(user.isVerified, roleVerificationColor(user.role), size = 16.dp)
                                 }
                                 Text("@${user.username}", color = StudentMuted, fontSize = 11.sp)
+                                if(user.banned) Text("محظور",color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=11.sp)
                                 Text(user.email, color = StudentMuted, fontSize = 10.sp)
                                 Text(prettyTime(user.createdAt), color = Color(0xFF98A2B1), fontSize = 9.sp)
                             }
                             Text("إدارة", color = StudentBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+                if(hasMoreUsers) item {
+                    OutlinedButton(onClick={
+                        scope.launch {
+                            loading=true
+                            val query=activeUserQuery
+                            withContext(Dispatchers.IO){api.adminRecentUsers(session,users.size,query)}
+                                .onSuccess{rows->users=(users+rows).distinctBy{it.id};hasMoreUsers=rows.size==100}
+                                .onFailure{message=it.message}
+                            loading=false
+                        }
+                    },enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("عرض المزيد")}
                 }
                 if (users.isEmpty() && checked && !loading) {
                     item { Text("لا يوجد مستخدمون لعرضهم.", color = StudentMuted, modifier = Modifier.padding(14.dp)) }
@@ -368,7 +407,9 @@ private fun AdminGiftDialog(
     onDismiss: () -> Unit,
     onGiftVerification: (String) -> Unit,
     onGiftFrame: (String, Int?) -> Unit,
-    onGiftCustomBadge: (String, String) -> Unit
+    onGiftCustomBadge: (String, String) -> Unit,
+    onAdjustDiamonds: (Int) -> Unit,
+    onAccountBan: (Boolean) -> Unit
 ) {
     var giftTab by remember(user.id) { mutableIntStateOf(0) }
     var verificationColor by remember(user.id) { mutableStateOf(roleVerificationColor(user.role)) }
@@ -376,6 +417,15 @@ private fun AdminGiftDialog(
     var frameDays by remember(user.id) { mutableStateOf("30") }
     var badgeLabel by remember(user.id) { mutableStateOf("علامة مميزة") }
     var badgeColor by remember(user.id) { mutableStateOf("#7c3aed") }
+    var amount by remember(user.id){mutableStateOf("")}
+    var confirm by remember(user.id){mutableStateOf<(() -> Unit)?>(null)}
+    if(confirm != null) {
+        AlertDialog(onDismissRequest={confirm=null},title={Text("تأكيد الإجراء")},
+            text={Text("هل أنت متأكد من تنفيذ هذا الإجراء على @${user.username}؟")},
+            confirmButton={Button(onClick={val action=confirm;confirm=null;action?.invoke()},enabled=!loading){Text("تأكيد")}},
+            dismissButton={TextButton(onClick={confirm=null}){Text("إلغاء")}})
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -387,11 +437,12 @@ private fun AdminGiftDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("اختر الهدية التي تريد منحها للحساب.", color = StudentMuted, fontSize = 12.sp)
+                Text("إدارة الحساب والهدايا", color = StudentMuted, fontSize = 12.sp)
                 TabRow(selectedTabIndex = giftTab, containerColor = Color.Transparent, contentColor = StudentBlue) {
                     Tab(selected = giftTab == 0, onClick = { giftTab = 0 }, text = { Text("توثيق", fontSize = 11.sp) })
                     Tab(selected = giftTab == 1, onClick = { giftTab = 1 }, text = { Text("إطار", fontSize = 11.sp) })
                     Tab(selected = giftTab == 2, onClick = { giftTab = 2 }, text = { Text("علامة", fontSize = 11.sp) })
+                    Tab(selected = giftTab == 3, onClick = { giftTab = 3 }, text = { Text("ألماس", fontSize = 11.sp) })
                 }
 
                 when (giftTab) {
@@ -436,6 +487,9 @@ private fun AdminGiftDialog(
                             singleLine = true
                         )
                     }
+                    3 -> {
+                        OutlinedTextField(amount,{amount=it.take(9).filter{c->c.isDigit()||c=='-'}},label={Text("العدد (+ لمنح، - للخصم)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    }
                     else -> {
                         OutlinedTextField(
                             value = badgeLabel,
@@ -453,18 +507,27 @@ private fun AdminGiftDialog(
                         )
                     }
                 }
+                if(!user.role.equals("admin",true)) {
+                    HorizontalDivider()
+                    OutlinedButton(onClick={confirm={onAccountBan(!user.banned)}},enabled=!loading,modifier=Modifier.fillMaxWidth()){
+                        Text(if(user.banned)"رفع الحظر" else "حظر تسجيل الدخول",color=MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    when (giftTab) {
-                        0 -> onGiftVerification(verificationColor)
-                        1 -> onGiftFrame(frameKey, frameDays.toIntOrNull()?.takeIf { it > 0 })
-                        else -> onGiftCustomBadge(badgeLabel.trim(), badgeColor.trim())
+                    confirm = {
+                        when (giftTab) {
+                            0 -> onGiftVerification(verificationColor)
+                            1 -> onGiftFrame(frameKey, frameDays.toIntOrNull()?.takeIf { it > 0 })
+                            3 -> amount.toIntOrNull()?.let { onAdjustDiamonds(it) }
+                            else -> onGiftCustomBadge(badgeLabel.trim(), badgeColor.trim())
+                        }
                     }
                 },
-                enabled = !loading && (giftTab != 2 || badgeLabel.isNotBlank()),
+                enabled = !loading && (giftTab != 2 || badgeLabel.isNotBlank()) && (giftTab != 3 || (amount.toIntOrNull() ?: 0) != 0),
                 colors = ButtonDefaults.buttonColors(containerColor = StudentBlue)
             ) { Text(if (loading) "جارٍ الإرسال..." else "إرسال الهدية") }
         },

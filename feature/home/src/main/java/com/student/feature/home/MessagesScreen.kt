@@ -85,14 +85,12 @@ fun MessagesScreen(
     val offline = remember { OfflineStore(context) }
     val listState = rememberLazyListState()
 
-    var profile by remember { mutableStateOf<StudentProfile?>(null) }
     var conversations by remember { mutableStateOf<List<ConversationItem>>(emptyList()) }
     var followers by remember { mutableStateOf<List<MessageContact>>(emptyList()) }
     var deleteConversation by remember { mutableStateOf<ConversationItem?>(null) }
     var current by remember { mutableStateOf<ConversationItem?>(null) }
     var messages by remember { mutableStateOf<List<MessageItem>>(emptyList()) }
     var rooms by remember { mutableStateOf<List<SocialRoomItem>>(emptyList()) }
-    var roomSettings by remember { mutableStateOf(SocialRoomSettings()) }
     var currentRoom by remember { mutableStateOf<SocialRoomItem?>(null) }
     var roomMessages by remember { mutableStateOf<List<SocialRoomMessage>>(emptyList()) }
     var tab by remember { mutableIntStateOf(0) }
@@ -100,6 +98,7 @@ fun MessagesScreen(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var imagePreview by remember { mutableStateOf<String?>(null) }
+    var filePreview by remember { mutableStateOf<ChatAttachment?>(null) }
     var pendingAttachment by remember { mutableStateOf<PendingAttachmentUi?>(null) }
     var replyingMessage by remember { mutableStateOf<MessageItem?>(null) }
     var replyingRoomMessage by remember { mutableStateOf<SocialRoomMessage?>(null) }
@@ -144,7 +143,6 @@ fun MessagesScreen(
             if (!quiet) busy = true
             val result = withContext(Dispatchers.IO) { api.socialRooms(session) }
             result.onSuccess { rooms = it }.onFailure { if (!quiet) error = it.message }
-            roomSettings = withContext(Dispatchers.IO) { api.socialRoomSettings(session).getOrDefault(roomSettings) }
             if (!quiet) busy = false
         }
     }
@@ -169,14 +167,13 @@ fun MessagesScreen(
         scope.launch {
             if (!quiet) busy = true
             withContext(Dispatchers.IO) { api.socialRoomMessages(session, room.id) }
-                .onSuccess { roomMessages = it }
+                .onSuccess { if (currentRoom?.id == room.id) roomMessages = it.sortedBy { row -> row.createdAt } }
                 .onFailure { if (!quiet) error = it.message }
             if (!quiet) busy = false
         }
     }
 
     LaunchedEffect(Unit) {
-        profile = withContext(Dispatchers.IO) { api.profile(session).getOrNull() }
         loadConversations(); loadFollowers(); loadRooms()
     }
     LaunchedEffect(initialConversationId, conversations) {
@@ -198,6 +195,19 @@ fun MessagesScreen(
         val conv = current
         val obs = if (conv != null) api.observeConversationMessages(session, conv.id) { loadMessages(conv, true) } else null
         onDispose { obs?.close() }
+    }
+    DisposableEffect(currentRoom?.id, session.accessToken) {
+        val room = currentRoom
+        val obs = room?.let { api.observeSocialRoomMessages(session,it.id) { loadRoomMessages(it,true) } }
+        onDispose { obs?.close() }
+    }
+    LaunchedEffect(currentRoom?.id) {
+        val id = currentRoom?.id ?: return@LaunchedEffect
+        while (true) {
+            delay(8000)
+            val fresh = withContext(Dispatchers.IO) { api.socialRooms(session) }.getOrNull()?.firstOrNull { it.id==id }
+            if (fresh != null && currentRoom?.id==id) { currentRoom=fresh; loadRoomMessages(fresh,true) }
+        }
     }
     // Keep a conversation anchored to the newest message when it is opened, but do not
     // fight the user if they intentionally scroll up to read older messages.
@@ -231,6 +241,13 @@ fun MessagesScreen(
         previewUri: android.net.Uri? = null, previewBitmap: Bitmap? = null,
         onDone: () -> Unit = {}
     ) {
+        val directTarget = current
+        val roomTarget = currentRoom
+        val replyId = replyingRoomMessage?.id
+        if (roomTarget != null && !roomTarget.canSend(type)) {
+            error = "لا تملك صلاحية إرسال هذا النوع من المرفقات."
+            return
+        }
         pendingAttachment = PendingAttachmentUi(previewUri, previewBitmap, displayName, type)
         scope.launch {
             busy = true
@@ -244,8 +261,8 @@ fun MessagesScreen(
                     try {
                         val url = api.uploadObject(session, "chat-media", path, bytes, mime).getOrThrow()
                         when {
-                            current != null -> api.sendMediaMessage(session, current!!.id, url, type, displayName, bytes.size.toLong()).getOrThrow()
-                            currentRoom != null -> api.sendSocialRoomMessage(session, currentRoom!!.id, "", type, url, displayName, replyingRoomMessage?.id).getOrThrow()
+                            directTarget != null -> api.sendMediaMessage(session, directTarget.id, url, type, displayName, bytes.size.toLong()).getOrThrow()
+                            roomTarget != null -> api.sendSocialRoomMessage(session, roomTarget.id, "", type, url, displayName, replyId).getOrThrow()
                             else -> throw IllegalStateException("لا توجد محادثة مفتوحة.")
                         }
                         committed = true
@@ -281,6 +298,14 @@ fun MessagesScreen(
         deleteAfter: Boolean = true,
         onDone: () -> Unit = {}
     ) {
+        val directTarget = current
+        val roomTarget = currentRoom
+        val replyId = replyingRoomMessage?.id
+        if (roomTarget != null && !roomTarget.canSend(type)) {
+            error = "لا تملك صلاحية إرسال هذا النوع من المرفقات."
+            if (deleteAfter) file.delete()
+            return
+        }
         pendingAttachment = PendingAttachmentUi(previewUri, null, displayName, type)
         scope.launch {
             busy = true
@@ -297,8 +322,8 @@ fun MessagesScreen(
                     try {
                         val url = api.uploadObjectFile(session, "chat-media", path, file, mime).getOrThrow()
                         when {
-                            current != null -> api.sendMediaMessage(session, current!!.id, url, type, displayName, size).getOrThrow()
-                            currentRoom != null -> api.sendSocialRoomMessage(session, currentRoom!!.id, "", type, url, displayName, replyingRoomMessage?.id).getOrThrow()
+                            directTarget != null -> api.sendMediaMessage(session, directTarget.id, url, type, displayName, size).getOrThrow()
+                            roomTarget != null -> api.sendSocialRoomMessage(session, roomTarget.id, "", type, url, displayName, replyId).getOrThrow()
                             else -> throw IllegalStateException("لا توجد محادثة مفتوحة.")
                         }
                         committed = true
@@ -328,6 +353,7 @@ fun MessagesScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { picked ->
         if (picked != null && (current != null || currentRoom != null)) {
+            val pickedTarget = current?.id ?: currentRoom?.id
             scope.launch {
                 val mime = context.contentResolver.getType(picked) ?: "application/octet-stream"
                 val displayName = runCatching {
@@ -348,6 +374,7 @@ fun MessagesScreen(
                     pendingAttachment = null
                     return@launch
                 }
+                if ((current?.id ?: currentRoom?.id) != pickedTarget) { temp.delete(); pendingAttachment=null; return@launch }
                 uploadFile(temp, mime, displayName, type, previewUri = picked)
             }
         }
@@ -363,7 +390,7 @@ fun MessagesScreen(
                         val mime = context.contentResolver.getType(picked) ?: "image/jpeg"
                         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
                         val temp = materializeUriToCacheFile(context, picked, ext, 5L * 1024L * 1024L)
-                        val path = "rooms/${room.id}/${System.currentTimeMillis()}.$ext"
+                        val path = "${session.userId}/rooms/${room.id}/${System.currentTimeMillis()}.$ext"
                         var committed = false
                         try {
                             val url = api.uploadObjectFile(session, "chat-media", path, temp, mime).getOrThrow()
@@ -420,9 +447,10 @@ fun MessagesScreen(
     }
 
     imagePreview?.let { StudentImageViewer(it, "student-image.jpg", { imagePreview = null }) }
+    filePreview?.let { attachment -> ChatAttachmentViewer(attachment, onClose={filePreview=null}, onExternal={runCatching{uriHandler.openUri(attachment.url)}}) }
 
     if (createRoomOpen) {
-        CreateRoomDialog(profile, roomSettings, busy, onDismiss = { createRoomOpen = false }, onCreate = { kind,name,desc ->
+        CreateRoomDialog(busy, onDismiss = { createRoomOpen = false }, onCreate = { kind,name,desc ->
             scope.launch {
                 busy = true
                 val r = withContext(Dispatchers.IO) { api.createSocialRoom(session, kind, name, desc, true) }
@@ -451,6 +479,13 @@ fun MessagesScreen(
             onRefreshMembers={ scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,room.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
             onPickAvatar={roomAvatarPicker.launch("image/*")},
             onSave={name,user,desc,isPublic -> scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.updateSocialRoom(session,room.id,name,user,desc,room.avatarUrl,isPublic)}; busy=false; r.onSuccess{currentRoom=room.copy(name=name,username=user.ifBlank{null},description=desc,isPublic=isPublic);loadRooms(true);error="تم حفظ معلومات القناة/المجموعة."}.onFailure{error=it.message} } },
+            onPermissions={text,media,files -> scope.launch {
+                busy=true
+                withContext(Dispatchers.IO){api.setSocialRoomPermissions(session,room.id,text,media,files)}
+                    .onSuccess { if(currentRoom?.id==room.id) currentRoom=currentRoom?.copy(membersCanText=text,membersCanMedia=media,membersCanFiles=files); loadRooms(true);error="تم حفظ صلاحيات الأعضاء." }
+                    .onFailure { error=it.message }
+                busy=false
+            }},
             onSetRole={username,role -> scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.setSocialRoomMemberRole(session,room.id,username,role)};busy=false;r.onSuccess{withContext(Dispatchers.IO){api.socialRoomMembers(session,room.id)}.onSuccess{roomMembers=it};error="تم تحديث صلاحية العضو."}.onFailure{error=it.message} } },
             onRemove={username -> scope.launch { busy=true;val r=withContext(Dispatchers.IO){api.removeSocialRoomMember(session,room.id,username)};busy=false;r.onSuccess{withContext(Dispatchers.IO){api.socialRoomMembers(session,room.id)}.onSuccess{roomMembers=it};error="تم حذف العضو."}.onFailure{error=it.message} } },
             onTransfer={username -> scope.launch { busy=true;val r=withContext(Dispatchers.IO){api.transferSocialRoomOwnership(session,room.id,username)};busy=false;r.onSuccess{roomManageOpen=false;currentRoom=null;loadRooms();error="تم نقل الملكية."}.onFailure{error=it.message} } }
@@ -553,7 +588,7 @@ fun MessagesScreen(
             api = api, conv = current!!, messages = messages, session = session, input = input, onInput = { input = it }, busy = busy, error = error,
             listState = listState, replying = replyingMessage, editing = editingMessage, recording = recording, pendingAttachment = pendingAttachment,
             onBack = { current=null;messages=emptyList();input="";replyingMessage=null }, onProfile = { current!!.otherUserId?.let(onOpenProfile) }, onOpenReel = onOpenReel,
-            onOpenImage = { imagePreview = it }, onOpenFile = { runCatching { uriHandler.openUri(it) } },
+            onOpenImage = { imagePreview = it }, onOpenFile = { filePreview=it },
             onAttach = { filePicker.launch("*/*") }, onCamera = { camera.launch(null) }, onMic = ::toggleRecording,
             onSticker = { stickerOpen = !stickerOpen }, stickerOpen = stickerOpen,
             onStickerPick = { st -> input += st; stickerOpen = false },
@@ -581,7 +616,7 @@ fun MessagesScreen(
             onManage={ roomManageOpen=true; scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,currentRoom!!.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
             onAttach={filePicker.launch("*/*")}, onCamera={camera.launch(null)},onMic=::toggleRecording,
             onSticker={stickerOpen=!stickerOpen},stickerOpen=stickerOpen,onStickerPick={input+=it;stickerOpen=false},
-            onReply={replyingRoomMessage=it;editingRoomMessage=null},onEdit={editingRoomMessage=it;replyingRoomMessage=null;input=it.body},onDelete={deleteRoomMessage=it},onForward={forwardRoomMessage=it},onCancelReply={replyingRoomMessage=null;editingRoomMessage=null;input=""},onOpenImage={imagePreview=it},onOpenFile={runCatching{uriHandler.openUri(it)}},
+            onReply={replyingRoomMessage=it;editingRoomMessage=null},onEdit={editingRoomMessage=it;replyingRoomMessage=null;input=it.body},onDelete={deleteRoomMessage=it},onForward={forwardRoomMessage=it},onCancelReply={replyingRoomMessage=null;editingRoomMessage=null;input=""},onOpenImage={imagePreview=it},onOpenFile={filePreview=it},
             onSend={ val body=input.trim(); if(body.isBlank()) return@RoomConversationView; input=""; val reply=replyingRoomMessage; val edit=editingRoomMessage; replyingRoomMessage=null;editingRoomMessage=null; scope.launch{ val r=withContext(Dispatchers.IO){ if(edit!=null) api.editSocialRoomMessage(session,edit.id,body) else api.sendSocialRoomMessage(session,currentRoom!!.id,body,"text",replyTo=reply?.id).map{} };r.onSuccess{loadRoomMessages(currentRoom!!,true)}.onFailure{error=it.message}} }
         )
         else -> MessagesHomeList(
@@ -714,7 +749,7 @@ private fun MessagesHomeList(
 
 @Composable private fun DirectConversationView(
     api:SupabaseApi, conv:ConversationItem,messages:List<MessageItem>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,listState:androidx.compose.foundation.lazy.LazyListState,
-    replying:MessageItem?,editing:MessageItem?,recording:Boolean,pendingAttachment:PendingAttachmentUi?,onBack:()->Unit,onProfile:()->Unit,onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(String)->Unit,
+    replying:MessageItem?,editing:MessageItem?,recording:Boolean,pendingAttachment:PendingAttachmentUi?,onBack:()->Unit,onProfile:()->Unit,onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,
     onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,stickerOpen:Boolean,onStickerPick:(String)->Unit,
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit,onCancelAction:()->Unit,onSend:()->Unit
 ) {
@@ -746,7 +781,7 @@ private fun MessagesHomeList(
 @Composable private fun RoomConversationView(
     api:SupabaseApi,room:SocialRoomItem,messages:List<SocialRoomMessage>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,listState:androidx.compose.foundation.lazy.LazyListState,
     replying:SocialRoomMessage?,editing:SocialRoomMessage?,recording:Boolean,pendingAttachment:PendingAttachmentUi?,onBack:()->Unit,onAddMember:()->Unit,onManage:()->Unit,onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,stickerOpen:Boolean,onStickerPick:(String)->Unit,
-    onReply:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit,onForward:(SocialRoomMessage)->Unit,onCancelReply:()->Unit,onOpenImage:(String)->Unit,onOpenFile:(String)->Unit,onSend:()->Unit
+    onReply:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit,onForward:(SocialRoomMessage)->Unit,onCancelReply:()->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onSend:()->Unit
 ) {
     val cfg = LocalNativeRemoteConfig.current
     val roomBg = cfg.color("messages.room_background_color", MsgBg)
@@ -760,14 +795,16 @@ private fun MessagesHomeList(
         editing?.let{ActionPreview("تعديل الرسالة",it.body,onCancelReply)}
         if(stickerOpen)StickerRow(onStickerPick)
         pendingAttachment?.let { PendingAttachmentPreview(it) }
-        val canPost = room.kind != "channel" || room.memberRole == "owner" || room.memberRole == "admin"
-        if(canPost) Composer(input,onInput,onAttach,onCamera,onMic,onSticker,onSend,recording,editing!=null,onFocused={}) else Surface(color=Color.White,shadowElevation=4.dp){Text("هذه قناة. النشر متاح للمالك والمشرفين فقط.",Modifier.fillMaxWidth().padding(13.dp),color=StudentMuted,fontSize=11.sp,textAlign=TextAlign.Center)}
+        val textAllowed = room.canSend("text")
+        val mediaAllowed = room.canSend("image")
+        val filesAllowed = room.canSend("file")
+        if(textAllowed || mediaAllowed || filesAllowed) Composer(input,onInput,onAttach,onCamera,onMic,onSticker,onSend,recording,editing!=null,onFocused={},textAllowed=textAllowed,mediaAllowed=mediaAllowed,filesAllowed=filesAllowed) else Surface(color=Color.White,shadowElevation=4.dp){Text("النشر متاح للمشرفين فقط.",Modifier.fillMaxWidth().padding(13.dp),color=StudentMuted,fontSize=11.sp,textAlign=TextAlign.Center)}
     }
 }
 
 @Composable private fun RoomMessageLine(
     api:SupabaseApi,session:StudentSession,m:SocialRoomMessage,mine:Boolean,
-    onOpenImage:(String)->Unit,onOpenFile:(String)->Unit,onReply:(SocialRoomMessage)->Unit,
+    onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onReply:(SocialRoomMessage)->Unit,
     onForward:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit
 ){
     val scope=rememberCoroutineScope()
@@ -802,7 +839,7 @@ private fun MessagesHomeList(
                         if(m.body.isNotBlank())Text(m.body,fontSize=cfg.int("messages.room_message_font_sp",15,11,22).sp,color=bodyColor)
                         m.mediaUrl?.let{url->
                             if(m.messageType=="image") AsyncImage(url,"صورة",Modifier.widthIn(max=260.dp).heightIn(min=110.dp,max=300.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenImage(url)},contentScale=ContentScale.Crop)
-                            else TextButton(onClick={onOpenFile(url)},contentPadding=PaddingValues(0.dp)){Icon(Icons.Rounded.AttachFile,null,tint=bodyColor);Text(m.fileName?:"فتح الملف",color=bodyColor)}
+                            else TextButton(onClick={onOpenFile(ChatAttachment(url,m.messageType,m.fileName.orEmpty()))},contentPadding=PaddingValues(0.dp)){Icon(Icons.Rounded.AttachFile,null,tint=bodyColor);Text(m.fileName?:"فتح الملف",color=bodyColor)}
                         }
                         Row(verticalAlignment=Alignment.CenterVertically){
                             Text(prettyTime(m.createdAt),fontSize=9.sp,color=metaColor)
@@ -843,7 +880,7 @@ private fun MessagesHomeList(
 
 @Composable private fun MessageBubble(
     api:SupabaseApi,session:StudentSession,m:MessageItem,mine:Boolean,replied:MessageItem?,
-    onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(String)->Unit,
+    onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit
 ){
     val scope=rememberCoroutineScope()
@@ -904,7 +941,7 @@ private fun MessagesHomeList(
                         m.mediaUrl?.let{url->
                             if(m.messageType.lowercase()=="image")
                                 AsyncImage(url,"صورة",Modifier.widthIn(max=270.dp).heightIn(min=100.dp,max=320.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenImage(url)},contentScale=ContentScale.Crop)
-                            else TextButton(onClick={onOpenFile(url)},contentPadding=PaddingValues(0.dp)){
+                            else TextButton(onClick={onOpenFile(ChatAttachment(url,m.messageType,m.fileName.orEmpty()))},contentPadding=PaddingValues(0.dp)){
                                 Icon(if(m.messageType=="audio")Icons.Rounded.PlayCircle else Icons.Rounded.AttachFile,null)
                                 Spacer(Modifier.width(4.dp));Text(m.fileName?:"فتح المرفق")
                             }
@@ -1002,19 +1039,19 @@ private fun MessageDayDivider(createdAt: String) {
     }
 }
 
-@Composable private fun Composer(input:String,onInput:(String)->Unit,onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,onSend:()->Unit,recording:Boolean,editing:Boolean,onFocused:()->Unit={}){
+@Composable private fun Composer(input:String,onInput:(String)->Unit,onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,onSend:()->Unit,recording:Boolean,editing:Boolean,onFocused:()->Unit={},textAllowed:Boolean=true,mediaAllowed:Boolean=true,filesAllowed:Boolean=true){
     Surface(color=Color.White,shadowElevation=5.dp,modifier=Modifier.navigationBarsPadding()){
         Column {
             if(recording) Text("● جارٍ التسجيل... اضغط المايك لإرسال التسجيل",Modifier.fillMaxWidth().background(Color(0xFFFFE6E6)).padding(7.dp),color=Color(0xFFC62828),fontSize=11.sp,fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                IconButton(onClick=onSticker){Icon(Icons.Rounded.EmojiEmotions,"ملصقات",tint=MsgOrange)}
-                IconButton(onClick=onAttach){Icon(Icons.Rounded.AttachFile,"ملف",tint=MsgOrange)}
-                IconButton(onClick=onCamera){Icon(Icons.Rounded.PhotoCamera,"كاميرا",tint=MsgOrange)}
-                OutlinedTextField(input,onInput,placeholder={Text("الرسالة")},modifier=Modifier.weight(1f).onFocusChanged{if(it.isFocused)onFocused()},maxLines=5,shape=RoundedCornerShape(20.dp))
+                IconButton(onClick=onSticker,enabled=textAllowed){Icon(Icons.Rounded.EmojiEmotions,"ملصقات",tint=MsgOrange)}
+                IconButton(onClick=onAttach,enabled=mediaAllowed||filesAllowed){Icon(Icons.Rounded.AttachFile,"ملف",tint=MsgOrange)}
+                IconButton(onClick=onCamera,enabled=mediaAllowed){Icon(Icons.Rounded.PhotoCamera,"كاميرا",tint=MsgOrange)}
+                OutlinedTextField(input,onInput,enabled=textAllowed,placeholder={Text("الرسالة")},modifier=Modifier.weight(1f).onFocusChanged{if(it.isFocused)onFocused()},maxLines=5,shape=RoundedCornerShape(20.dp))
                 if (input.isBlank() && !editing) {
-                    IconButton(onClick=onMic){Icon(if(recording)Icons.Rounded.StopCircle else Icons.Rounded.Mic,"صوت",tint=if(recording)Color.Red else MsgOrange)}
+                    IconButton(onClick=onMic,enabled=mediaAllowed||recording){Icon(if(recording)Icons.Rounded.StopCircle else Icons.Rounded.Mic,"صوت",tint=if(recording)Color.Red else MsgOrange)}
                 } else {
-                    FilledIconButton(onClick=onSend,enabled=input.isNotBlank(),colors=IconButtonDefaults.filledIconButtonColors(containerColor=MsgOrange)){Icon(if(editing)Icons.Rounded.Check else Icons.Rounded.Send,"إرسال",tint=Color.White)}
+                    FilledIconButton(onClick=onSend,enabled=textAllowed&&input.isNotBlank(),colors=IconButtonDefaults.filledIconButtonColors(containerColor=MsgOrange)){Icon(if(editing)Icons.Rounded.Check else Icons.Rounded.Send,"إرسال",tint=Color.White)}
                 }
             }
         }
@@ -1048,15 +1085,33 @@ private fun presenceText(lastActiveAt: String?): String {
 
 @Composable private fun EmptyMessageState(title:String,sub:String){Box(Modifier.fillMaxWidth().padding(vertical=70.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=MsgOrange,modifier=Modifier.size(38.dp));Spacer(Modifier.height(7.dp));Text(title,fontWeight=FontWeight.Bold);Text(sub,color=StudentMuted,fontSize=11.sp)}}}
 
-@Composable private fun CreateRoomDialog(profile:StudentProfile?,settings:SocialRoomSettings,busy:Boolean,onDismiss:()->Unit,onCreate:(String,String,String)->Unit){var kind by remember{mutableStateOf("group")};var name by remember{mutableStateOf("")};var desc by remember{mutableStateOf("")};AlertDialog(onDismissRequest=onDismiss,title={Text("إنشاء مجموعة أو قناة")},text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)){if(profile?.isVerified!=true&&profile?.role!="admin")Surface(color=Color(0xFFFFF0E3),shape=RoundedCornerShape(10.dp)){Text("إنشاء المجموعات والقنوات من مزايا الحساب الموثق.",Modifier.padding(9.dp),color=MsgOrange,fontWeight=FontWeight.Bold)};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(kind=="group",{kind="group"},{Text("مجموعة • ${settings.groupPriceDiamonds} 💎")});FilterChip(kind=="channel",{kind="channel"},{Text("قناة • ${settings.channelPriceDiamonds} 💎")})};OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth());OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2);Text("السعر يحدده الأدمن من لوحة التحكم، ويُخصم من رصيد الألماس عند الإنشاء.",color=StudentMuted,fontSize=11.sp)}},confirmButton={Button(onClick={onCreate(kind,name.trim(),desc.trim())},enabled=!busy&&name.isNotBlank()&&(profile?.isVerified==true||profile?.role=="admin"),colors=ButtonDefaults.buttonColors(containerColor=MsgOrange)){Text("إنشاء")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})}
+@Composable private fun CreateRoomDialog(busy:Boolean,onDismiss:()->Unit,onCreate:(String,String,String)->Unit) {
+    var kind by remember { mutableStateOf("group") }
+    var name by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("إنشاء مجموعة أو قناة")},
+        text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilterChip(kind=="group",{kind="group"},{Text("مجموعة")})
+                FilterChip(kind=="channel",{kind="channel"},{Text("قناة")})
+            }
+            Text("الإنشاء مجاني لجميع الحسابات.",color=StudentMuted)
+            OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)
+        }},confirmButton={Button(onClick={onCreate(kind,name.trim(),desc.trim())},enabled=!busy&&name.trim().length>=2){Text("إنشاء")}},
+        dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+}
 @Composable private fun RoomManageDialog(
     room:SocialRoomItem,members:List<SocialRoomMember>,busy:Boolean,onDismiss:()->Unit,onRefreshMembers:()->Unit,onPickAvatar:()->Unit,
-    onSave:(String,String,String,Boolean)->Unit,onSetRole:(String,String)->Unit,onRemove:(String)->Unit,onTransfer:(String)->Unit
+    onSave:(String,String,String,Boolean)->Unit,onPermissions:(Boolean,Boolean,Boolean)->Unit,onSetRole:(String,String)->Unit,onRemove:(String)->Unit,onTransfer:(String)->Unit
 ){
     var name by remember(room.id){mutableStateOf(room.name)}
     var username by remember(room.id){mutableStateOf(room.username.orEmpty())}
     var desc by remember(room.id){mutableStateOf(room.description)}
     var isPublic by remember(room.id){mutableStateOf(room.isPublic)}
+    var canText by remember(room.id){mutableStateOf(room.membersCanText)}
+    var canMedia by remember(room.id){mutableStateOf(room.membersCanMedia)}
+    var canFiles by remember(room.id){mutableStateOf(room.membersCanFiles)}
     var target by remember{mutableStateOf("")}
     var confirmAction by remember(room.id) { mutableStateOf<String?>(null) }
     var confirmTarget by remember(room.id) { mutableStateOf("") }
@@ -1112,6 +1167,11 @@ private fun presenceText(lastActiveAt: String?): String {
             item{OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)}
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("ظاهرة للعامة",Modifier.weight(1f));Switch(isPublic,{isPublic=it})}}
             item{Button(onClick={onSave(name.trim(),username.trim(),desc.trim(),isPublic)},enabled=name.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=MsgOrange)){Text("حفظ التعديلات")}}
+            item { HorizontalDivider(); Text("صلاحيات النشر للأعضاء",fontWeight=FontWeight.Black) }
+            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الرسائل النصية",Modifier.weight(1f));Switch(canText,{canText=it},enabled=!busy)} }
+            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الصور والفيديو والصوت",Modifier.weight(1f));Switch(canMedia,{canMedia=it},enabled=!busy)} }
+            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)} }
+            item { Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")} }
             item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=StudentMuted,fontSize=11.sp)}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
