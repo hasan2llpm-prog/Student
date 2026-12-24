@@ -1,0 +1,76 @@
+name: Publish approved Student Stable v2.11.1
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-candidate-v2.11.1-chat]
+    paths:
+      - '.github/workflows/publish-approved-stable-v2111.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: student-stable-approved-v2111
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/stable-candidate-v2.11.1-chat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '51666089358'
+      BUILD_SHA: '170228b35f6c6c783c09b3a01ff20269f658d17b'
+      EXPECTED_APK_SHA256: 'f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a'
+      EXPECTED_AAB_SHA256: '592eb9b5cb7ab0fd041572162427a9b5203126e0a2263b5375e437ad4414bec4'
+      EXPECTED_CERT: 'a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115'
+      ARTIFACT: Student-v2.11.1-stable-signed-candidate
+      ARTIFACT_ID: '17800264741'
+      EXPECTED_ARTIFACT_DIGEST: 'sha256:9a59a4335fdb9745b03c83400a3c1b8223f86abc7a41a7b29d9ae76e294a92ce'
+      TAG: v2.11.1
+    steps:
+      - name: Verify exact approved candidate run
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,workflowName |
+            jq -e --arg sha "$BUILD_SHA" '.status == "completed" and .conclusion == "success" and .headSha == $sha and .workflowName == "Verify signed Student Stable candidate"'
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing overwrite."
+            exit 1
+          fi
+      - name: Retrieve and validate immutable signed assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg sha "$BUILD_SHA" --arg name "$ARTIFACT" --arg digest "$EXPECTED_ARTIFACT_DIGEST" --argjson run "$BUILD_RUN" '.expired == false and .digest == $digest and .name == $name and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+          mkdir -p dist
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" dist/Student-v2.11.1.apk | sha256sum -c -
+          printf '%s  %s\n' "$EXPECTED_AAB_SHA256" dist/Student-v2.11.1.aab | sha256sum -c -
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" dist/verified-signing-fingerprints.txt
+          jq -e '.versionCode == 52 and .versionName == "2.11.1" and .apkAsset == "Student-v2.11.1.apk" and .forceUpdate == false and .minimumVersionCode == 0' dist/update.json
+      - name: Publish only the verified APK and release metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.txt <<'NOTES'
+          Student 2.11.1 Stable — optional update. Social messaging, free group/channel creation, private attachment readiness, visual guessing and offline/friend word duel improvements. Private attachments require compatible participant accounts. Android confirms installation; no forced update.
+          NOTES
+          gh release create "$TAG" dist/Student-v2.11.1.apk dist/Student-v2.11.1.aab dist/SHA256SUMS.txt dist/update.json \
+            --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "Student 2.11.1 Stable" --notes-file notes.txt --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets,url |
+            jq -e '.isDraft == false and .isPrerelease == false and .tagName == "v2.11.1" and ([.assets[].name] | contains(["Student-v2.11.1.apk","Student-v2.11.1.aab","SHA256SUMS.txt","update.json"]))'
+      - name: Verify anonymous public download
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Student-v2.11.1.apk"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "$URL" -o "$RUNNER_TEMP/download.apk"
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" "$RUNNER_TEMP/download.apk" | sha256sum -c -
+          printf '%s\n' "$URL"
