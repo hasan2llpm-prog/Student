@@ -1,6 +1,14 @@
 package com.student.feature.home
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -171,54 +179,80 @@ internal fun LegacyNotificationsScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (cfg.bool("notifications.show_header", true)) {
-            Column(Modifier.fillMaxWidth().padding(cfg.int("notifications.header_padding_dp", 12, 4, 24).dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(cfg.string("notifications.header_title", "الإشعارات"), style = MaterialTheme.typography.headlineSmall)
-                    if (cfg.bool("notifications.show_refresh", true)) {
-                        TextButton(onClick = { refresh() }, enabled = !loading) { Text("تحديث") }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (items.any { !it.isRead }) {
-                        OutlinedButton(onClick = ::markAllRead, enabled = !loading) {
-                            Text("تحديد الكل كمقروء")
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(cfg.int("notifications.header_padding_dp", 12, 4, 24).dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(cfg.string("notifications.header_title", "الإشعارات"),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                        if (cfg.bool("notifications.show_refresh", true)) {
+                            TextButton(onClick = { refresh() }, enabled = !loading) {
+                                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("تحديث")
+                            }
                         }
                     }
-                    if (isAdmin) {
-                        Button(onClick = { broadcastOpen = true }, enabled = !loading) {
-                            Text("بث إشعار للجميع")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (items.any { !it.isRead }) {
+                            OutlinedButton(onClick = ::markAllRead, enabled = !loading,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                                Icon(Icons.Rounded.DoneAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("تحديد الكل كمقروء")
+                            }
+                        }
+                        if (isAdmin) {
+                            Button(onClick = { broadcastOpen = true }, enabled = !loading,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                                Icon(Icons.Rounded.Campaign, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("بث إشعار للجميع")
+                            }
                         }
                     }
                 }
             }
         }
 
-        message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        message?.let { NotificationStatusBanner(it) }
 
         LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(cfg.int("notifications.list_padding_dp", 12, 4, 24).dp),
             verticalArrangement = Arrangement.spacedBy(cfg.int("notifications.card_spacing_dp", 8, 2, 20).dp)
         ) {
-            if(requests.isNotEmpty()) item { Text("طلبات المتابعة",style=MaterialTheme.typography.titleMedium) }
+            if(requests.isNotEmpty()) item { NotificationSectionTitle("طلبات المتابعة") }
             items(requests,key={"request-"+it.id}){req->
-                ElevatedCard(Modifier.fillMaxWidth()){
-                    Column(Modifier.padding(12.dp)){
-                        Row(Modifier.clickable{onOpenTarget("profile/${req.sender.id}")},verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                            StudentAvatar(req.sender.fullName,req.sender.avatarUrl,req.sender.profileFrameUrl,42.dp)
-                            Spacer(Modifier.width(10.dp));Text(req.sender.fullName,style=MaterialTheme.typography.titleMedium)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable{onOpenTarget("profile/${req.sender.id}")},verticalAlignment=Alignment.CenterVertically) {
+                            StudentAvatar(req.sender.fullName,req.sender.avatarUrl,req.sender.profileFrameUrl,44.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(req.sender.fullName, style=MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("@${req.sender.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            Button(onClick={decision=req to true},enabled=!loading){Text("قبول")}
-                            OutlinedButton(onClick={decision=req to false},enabled=!loading){Text("رفض")}
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={decision=req to true},enabled=!loading, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)){Text("قبول")}
+                            OutlinedButton(onClick={decision=req to false},enabled=!loading, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)){Text("رفض")}
                         }
                     }
                 }
             }
             items(items, key = { it.id }) { n ->
-                ElevatedCard(
-                    Modifier.fillMaxWidth().clickable {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
                         if (!n.isRead) {
                             // The user's tap may immediately leave this screen. Start the
                             // receipt request before navigation and finish that bounded write.
@@ -240,25 +274,38 @@ internal fun LegacyNotificationsScreen(
                         } else {
                             onOpenTarget(target)
                         }
-                    }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = notificationRowColor(n.isRead),
+                    border = BorderStroke(1.dp, if (n.isRead) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = .42f))
                 ) {
-                    Column(Modifier.padding(cfg.int("notifications.card_padding_dp", 14, 8, 24).dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(n.title, style = MaterialTheme.typography.titleMedium)
-                            if (cfg.bool("notifications.show_new_badge", true) && !n.isRead) {
-                                Badge { Text(cfg.string("notifications.new_badge_text", "جديد")) }
+                    Row(Modifier.padding(cfg.int("notifications.card_padding_dp", 14, 8, 24).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NotificationEventAvatar(n.kind)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(n.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                if (cfg.bool("notifications.show_new_badge", true) && !n.isRead) {
+                                    Badge(containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                                        Text(cfg.string("notifications.new_badge_text", "جديد"))
+                                    }
+                                }
                             }
-                        }
-                        if (cfg.bool("notifications.show_body", true) && n.body.isNotBlank()) {
-                            Text(n.body, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (cfg.bool("notifications.show_time", true)) {
-                            Text(prettyTime(n.createdAt), style = MaterialTheme.typography.labelSmall)
+                            if (cfg.bool("notifications.show_body", true) && n.body.isNotBlank()) {
+                                Text(n.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            if (cfg.bool("notifications.show_time", true)) {
+                                Text(prettyTime(n.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
             }
-            if (items.isEmpty() && requests.isEmpty() && !loading) item { Text("لا توجد إشعارات.") }
+            if (items.isEmpty() && requests.isEmpty() && !loading) item { NotificationEmptyState() }
         }
     }
 }

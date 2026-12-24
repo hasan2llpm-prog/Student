@@ -338,12 +338,12 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)) {
+            Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface), border = BorderStroke(1.dp, StudentBorder)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("النص الأصلي", fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
@@ -373,7 +373,7 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                                     color = StudentSoft,
                                     border = BorderStroke(1.dp, StudentBorder)
                                 ) {
-                                    Text(suggestion, color = StudentBlueDark, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                    Text(suggestion, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                             }
                         }
@@ -387,10 +387,10 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                 onClick = ::translateNow,
                 enabled = input.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth().height(44.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudentTeal),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onTertiary, strokeWidth = 2.dp)
                 else { Icon(Icons.Rounded.Translate, null); Spacer(Modifier.width(7.dp)); Text("ترجم", fontWeight = FontWeight.Black) }
             }
         }
@@ -402,14 +402,15 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFEAF8F5),
-                    border = BorderStroke(1.dp, Color(0xFFB9E5DA))
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    border = BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         Box(Modifier.weight(1f)) {
                             ClickableText(
                                 text = annotatedOutput,
-                                style = MaterialTheme.typography.bodyMedium.copy(textDirection = bidiTextDirection(output), textAlign = if (Regex("[\u0600-\u06FF]").containsMatchIn(output.trim().take(24))) TextAlign.Right else TextAlign.Left),
+                                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onTertiaryContainer, textDirection = bidiTextDirection(output), textAlign = if (Regex("[\u0600-\u06FF]").containsMatchIn(output.trim().take(24))) TextAlign.Right else TextAlign.Left),
                                 onClick = { offset ->
                                     annotatedOutput.getStringAnnotations("word", offset, offset).firstOrNull()?.let { requestContext(it.item) }
                                 }
@@ -437,8 +438,8 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
             }
         }
 
-        status?.let { item { Surface(color = Color(0xFFECFDF3), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text(it, color = Color(0xFF16834A), modifier = Modifier.padding(11.dp)) } } }
-        error?.let { item { Surface(color = Color(0xFFFFF1F2), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text(it, color = Color(0xFFB42318), modifier = Modifier.padding(11.dp)) } } }
+        status?.let { item { Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) { Text(it, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.padding(11.dp)) } } }
+        error?.let { item { Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) { Text(it, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(11.dp)) } } }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }

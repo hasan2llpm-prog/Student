@@ -5,11 +5,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.student.core.data.SessionStore
 import com.student.core.data.SupabaseApi
+import com.student.core.data.StudentLegacyNotifications
 import org.json.JSONObject
 
 class StudentMessagingService : FirebaseMessagingService() {
@@ -35,6 +37,10 @@ class StudentMessagingService : FirebaseMessagingService() {
 
         val title = message.notification?.title ?: message.data["title"] ?: "Student"
         val body = message.notification?.body ?: message.data["body"] ?: "لديك إشعار جديد"
+        val metadata = runCatching { JSONObject(message.data["metadata"].orEmpty()) }.getOrNull()
+        if (StudentLegacyNotifications.fromMetadata(
+                message.data["kind"], metadata, title, body, message.data["link"], actorId
+            )) return
         val manager = getSystemService(NotificationManager::class.java)
         val channelId = "student_main"
 
@@ -50,7 +56,6 @@ class StudentMessagingService : FirebaseMessagingService() {
             manager.createNotificationChannel(channel)
         }
 
-        val metadata = runCatching { JSONObject(message.data["metadata"].orEmpty()) }.getOrNull()
         val targetType = message.data["target_type"]?.takeIf { it.isNotBlank() }
             ?: metadata?.optString("target_type")?.takeIf { it.isNotBlank() }
             ?: when {
@@ -119,6 +124,12 @@ class StudentMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setNumber(incomingCount)
             .setContentIntent(pending)
+            .addExtras(Bundle().apply {
+                putString("student_kind", kind)
+                putString("student_campaign", metadata?.optString("campaign"))
+                putString("student_version_code", metadata?.optString("version_code"))
+                putString("student_notification_id", message.data["notification_id"])
+            })
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build()
 

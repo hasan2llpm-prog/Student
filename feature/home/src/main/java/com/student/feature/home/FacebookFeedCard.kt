@@ -64,8 +64,8 @@ internal fun FacebookPostCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE7EAF0))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface),
+        border = BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +100,7 @@ internal fun FacebookPostCard(
                 if (likeCount > 0) Text("👍 ❤️  $likeCount", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).clickable{likesOpen=true}) else Spacer(Modifier.weight(1f))
                 Text("$commentCount تعليق", color = StudentMuted, fontSize = 12.sp)
             }
-            HorizontalDivider(color = Color(0xFFE9ECF1))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Box(
@@ -117,7 +117,7 @@ internal fun FacebookPostCard(
                     TextButton(onClick = { shareOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Rounded.Share, null, tint = StudentMuted); Spacer(Modifier.width(4.dp)); Text("مشاركة", color = StudentMuted) }
                 }
                 if (reactionsOpen) {
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color.White, shadowElevation = 5.dp, modifier = Modifier.padding(start = 12.dp, bottom = 42.dp)) {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 3.dp, modifier = Modifier.padding(start = 12.dp, bottom = 42.dp)) {
                         LazyRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(listOf("👍", "❤️", "😂", "😮", "😢", "😡")) { emoji ->
                                 TextButton(onClick = { reactionsOpen = false; if (!liked) toggleLike() }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text(emoji, fontSize = 22.sp) }

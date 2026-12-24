@@ -168,7 +168,7 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
         Triple("daily","Daily Challenge","اختبار يومي مختلط")
     ).filter { (key,_,_) -> featureControls[key] != false && (canSeeSpeech || key !in speechRequiredSections) }
     val visibleCards = cards.filter { query.isBlank() || it.second.contains(query, true) || it.third.contains(query, true) }
-    LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF111827), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -311,7 +311,7 @@ private fun LearningProgressBanner(state: LearningProgressUi, onComplete: () -> 
                     }
                 )
             }
-            state.message?.let { Text(it, color = Color(0xFF16834A), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            state.message?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -376,7 +376,7 @@ private fun VocabularySection(api: SupabaseApi, session: StudentSession) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)) {
                 Text("مفرداتك — 20 كلمة", fontSize = 22.sp, fontWeight = FontWeight.Black)
                 Text("تبقى نفس الكلمات حتى تكملها. بعد الإكمال تفتح لك 20 كلمة جديدة مباشرة.", color = StudentMuted, fontSize = 12.sp)
-                message?.let { Text(it, color = Color(0xFF16834A), fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
             }
         }
         if (loadingWords) {
@@ -394,7 +394,7 @@ private fun VocabularySection(api: SupabaseApi, session: StudentSession) {
         }
         items(today, key = { it.id.ifBlank { it.word } }) { w ->
             val saved = isSaved(w)
-            Card(Modifier.fillMaxWidth().heightIn(min = 178.dp), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)) {
+            Card(Modifier.fillMaxWidth().heightIn(min = 178.dp), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface), border = BorderStroke(1.dp, StudentBorder)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                         Surface(shape = androidx.compose.foundation.shape.CircleShape, color = StudentSoft, modifier = Modifier.size(58.dp)) {
@@ -415,15 +415,15 @@ private fun VocabularySection(api: SupabaseApi, session: StudentSession) {
                         }) { Icon(if (saved) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive, null); Spacer(Modifier.width(3.dp)); Text(if (saved) "تم" else "ذكّرني", fontSize = 11.sp) }
                     }
                     if (speech.isVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(Modifier.weight(1f).clickable { speech.speak(w.word, "american", "normal") }, shape = RoundedCornerShape(14.dp), color = Color(0xFFEAF8F5)) {
-                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("American", color = StudentTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp); Text("اضغط للنطق", color = StudentMuted, fontSize = 10.sp) }
+                            Surface(Modifier.weight(1f).clickable { speech.speak(w.word, "american", "normal") }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("American", color = MaterialTheme.colorScheme.onTertiaryContainer, fontWeight = FontWeight.Bold, fontSize = 12.sp); Text("اضغط للنطق", color = StudentMuted, fontSize = 10.sp) }
                             }
-                            Surface(Modifier.weight(1f).clickable { speech.speak(w.word, "british", "normal") }, shape = RoundedCornerShape(14.dp), color = Color(0xFFEAF0FA)) {
-                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("British", color = StudentBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp); Text("اضغط للنطق", color = StudentMuted, fontSize = 10.sp) }
+                            Surface(Modifier.weight(1f).clickable { speech.speak(w.word, "british", "normal") }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("British", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 12.sp); Text("اضغط للنطق", color = StudentMuted, fontSize = 10.sp) }
                             }
                     }
                     if (saved) {
-                        Text("محفوظة للمراجعة اليومية", color = Color(0xFF16834A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("محفوظة للمراجعة اليومية", color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -480,7 +480,7 @@ private fun VocabularyQuiz(words: List<EnglishWord>, onClose: () -> Unit, onNext
                     ) { Text(option) }
                 }
                 feedback?.let {
-                    Text(it, color = if (it.startsWith("إجابة صحيحة")) Color(0xFF16834A) else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(it, color = if (it.startsWith("إجابة صحيحة")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                     Button(onClick = { index++; feedback = null }, modifier = Modifier.fillMaxWidth()) { Text("التالي") }
                 }
                 TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("إنهاء الاختبار") }
@@ -698,7 +698,7 @@ private fun GrammarLibrarySection(api: SupabaseApi, session: StudentSession) {
                         answer?.let { choice ->
                             Text(
                                 if (choice == lesson.correctIndex) "✓ Correct • صحيح" else "✗ Try again • حاول مرة أخرى",
-                                color = if (choice == lesson.correctIndex) Color(0xFF16834A) else MaterialTheme.colorScheme.error,
+                                color = if (choice == lesson.correctIndex) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -799,7 +799,7 @@ private fun LessonSection(api: SupabaseApi, session: StudentSession, sectionKey:
                         selected?.let { choice ->
                             Text(
                                 if (choice == current.correctIndex) "✓ صحيح" else "✗ حاول مرة أخرى",
-                                color = if (choice == current.correctIndex) Color(0xFF16834A) else MaterialTheme.colorScheme.error,
+                                color = if (choice == current.correctIndex) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -928,7 +928,7 @@ private fun ReadingSection(api: SupabaseApi, session: StudentSession) {
                     selected[i]?.let { choice ->
                         Text(
                             if (choice == question.correctIndex) "✓ صحيح" else "✗ راجع القطعة وحاول مرة أخرى",
-                            color = if (choice == question.correctIndex) Color(0xFF16834A) else MaterialTheme.colorScheme.error,
+                            color = if (choice == question.correctIndex) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -977,7 +977,7 @@ private fun ListeningSection(api: SupabaseApi, session: StudentSession) {
         answer?.let {
             Text(
                 if (it == item.question.correctIndex) "✓ صحيح — أعد الاستماع بسرعة طبيعية." else "✗ أعد الاستماع وركز على الكلمات الأساسية.",
-                color = if (it == item.question.correctIndex) Color(0xFF16834A) else MaterialTheme.colorScheme.error,
+                color = if (it == item.question.correctIndex) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -1063,7 +1063,7 @@ private fun SpellingSection(api: SupabaseApi, session: StudentSession) {
         }
         OutlinedTextField(input, { input = it.lowercase().filter(Char::isLetter) }, label = { Text("اكتب الكلمة") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = { result = if (input.equals(word.word, true)) "✓ صحيح" else "✗ الصحيح: ${word.word}" }, modifier = Modifier.fillMaxWidth()) { Text("تحقق") }
-        result?.let { Text(it, color = if (it.startsWith("✓")) Color(0xFF16834A) else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
+        result?.let { Text(it, color = if (it.startsWith("✓")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -1076,7 +1076,7 @@ private fun DailyChallenge() {
     var done by remember(day){mutableStateOf(setOf<String>())}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{Text("تحدي اليوم",fontSize=24.sp,fontWeight=FontWeight.Black);Text("الأسئلة تتغير يومياً وتعود لاحقاً للمراجعة. اقرأ المطلوب بالإنجليزية والعربية.",color=StudentMuted);Text("النتيجة: $score / ${questions.size}",color=StudentBlue,fontWeight=FontWeight.Bold)}
-        items(questions){q->StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(q.question,fontWeight=FontWeight.Black);Text("اختر الإجابة الأنسب، ثم اقرأ التصحيح فوراً.",color=StudentMuted,fontSize=12.sp);q.options.forEachIndexed{i,opt->OutlinedButton(onClick={if(q.id !in done){done=done+q.id;if(i==q.correctIndex)score++}},modifier=Modifier.fillMaxWidth()){Text(opt)}};if(q.id in done)Text("الإجابة الصحيحة: ${q.options[q.correctIndex]} — راجع القاعدة وحاول تكوين مثال جديد بنفسك.",color=Color(0xFF16834A),fontWeight=FontWeight.Bold)}}}
+        items(questions){q->StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(q.question,fontWeight=FontWeight.Black);Text("اختر الإجابة الأنسب، ثم اقرأ التصحيح فوراً.",color=StudentMuted,fontSize=12.sp);q.options.forEachIndexed{i,opt->OutlinedButton(onClick={if(q.id !in done){done=done+q.id;if(i==q.correctIndex)score++}},modifier=Modifier.fillMaxWidth()){Text(opt)}};if(q.id in done)Text("الإجابة الصحيحة: ${q.options[q.correctIndex]} — راجع القاعدة وحاول تكوين مثال جديد بنفسك.",color=MaterialTheme.colorScheme.tertiary,fontWeight=FontWeight.Bold)}}}
     }
 }
 

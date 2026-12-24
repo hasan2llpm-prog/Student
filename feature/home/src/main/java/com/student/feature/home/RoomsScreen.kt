@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +55,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// Immersive stage contrast is intentionally independent from light/dark app surfaces.
+private val RoomStageBackground = Color(0xFF101827)
+private val RoomStagePanel = Color(0xFF1C2940)
+private val RoomStageInk = Color(0xFFF2F6FF)
+private val RoomStageMuted = Color(0xFFD1DBEA)
+private val RoomStageAccent = Color(0xFFA6BBFF)
+private val RoomStageLine = Color(0xFF526581)
+private val RoomStagePositive = Color(0xFF76E0A6)
+private val RoomStageWarning = Color(0xFFFFD5D2)
 
 @Composable
 fun RoomsScreen(
@@ -100,25 +112,25 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
         loading=false
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF8F9FC)).imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
-            Text("غرف الدراسة المباشرة", fontSize = 21.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+            Text("غرف الدراسة المباشرة", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.onBackground, modifier=Modifier.weight(1f))
             FilledTonalIconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "إنشاء غرفة") }
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it.take(80) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             placeholder = { Text("بحث") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+            shape=RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
         )
         Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-            FilterChip(selected=tab=="discover",onClick={tab="discover"},label={Text("اكتشاف")})
-            FilterChip(selected=tab=="popular",onClick={tab="popular"},label={Text("شائعة")})
-            FilterChip(selected=tab=="saved",onClick={tab="saved"},label={Text("غرفي")})
+            FilterChip(selected=tab=="discover",onClick={tab="discover"},label={Text("اكتشاف")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
+            FilterChip(selected=tab=="popular",onClick={tab="popular"},label={Text("شائعة")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
+            FilterChip(selected=tab=="saved",onClick={tab="saved"},label={Text("غرفي")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(14.dp)); TextButton(onClick={invalidation++}){Text("إعادة المحاولة")} }
+        error?.let { Surface(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),color=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer,shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(12.dp)){Text(it,style=MaterialTheme.typography.bodyMedium);TextButton(onClick={invalidation++},modifier=Modifier.heightIn(min=48.dp)){Text("إعادة المحاولة",color=MaterialTheme.colorScheme.onErrorContainer)}}} }
         val visibleRooms = when(tab){
             "saved" -> rooms.filter{it.isSaved}
             "popular" -> rooms.sortedByDescending{it.memberCount}
@@ -131,30 +143,30 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
                         if(room.isLocked && room.ownerId!=session.userId){lockedRoom=room;password=""}
                         else onOpenRoom(room,null)
                     },
-                    shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)
+                    shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),elevation=CardDefaults.cardElevation(defaultElevation=0.dp)
                 ) {
                     Box(Modifier.fillMaxWidth()) {
                         room.backgroundUrl?.let { AsyncImage(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                        if (room.backgroundUrl != null) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .42f)))
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (room.backgroundUrl != null) Box(Modifier.matchParentSize().background(Color(0xFF101827).copy(alpha = .66f)))
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             StudentAvatar(room.ownerName,room.ownerAvatarUrl,null,52.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(room.title, fontWeight = FontWeight.Black, fontSize = 18.sp, color = if(room.backgroundUrl==null) StudentText else Color.White)
-                                if (room.description.isNotBlank()) Text(room.description, color = if(room.backgroundUrl==null) StudentMuted else Color.White.copy(.82f), maxLines = 1)
-                                Text("مباشر • ${room.memberCount}/${room.capacity} • ${if(room.isLocked) "محمية" else "عامة"}", color = if(room.backgroundUrl==null) StudentBlue else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(room.title, style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold, color=if(room.backgroundUrl==null) MaterialTheme.colorScheme.onSurface else RoomStageInk,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                if (room.description.isNotBlank()) Text(room.description, style=MaterialTheme.typography.bodyMedium,color=if(room.backgroundUrl==null)MaterialTheme.colorScheme.onSurfaceVariant else RoomStageMuted,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Surface(shape=RoundedCornerShape(14.dp),color=if(room.backgroundUrl==null)MaterialTheme.colorScheme.primaryContainer else RoomStagePanel,contentColor=if(room.backgroundUrl==null)MaterialTheme.colorScheme.onPrimaryContainer else RoomStageInk){Text("مباشر • ${room.memberCount}/${room.capacity} • ${if(room.isLocked) "محمية" else "عامة"}",style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(horizontal=8.dp,vertical=5.dp))}
                             }
-                            Icon(if(room.isLocked) Icons.Rounded.Lock else Icons.Rounded.GraphicEq, null, tint = if(room.backgroundUrl==null) StudentBlue else Color.White)
+                            Surface(shape=RoundedCornerShape(14.dp),color=if(room.backgroundUrl==null) MaterialTheme.colorScheme.surfaceVariant else RoomStagePanel){Box(Modifier.size(44.dp),contentAlignment=Alignment.Center){Icon(if(room.isLocked)Icons.Rounded.Lock else Icons.Rounded.GraphicEq,if(room.isLocked)"غرفة محمية" else "غرفة صوتية",tint=if(room.backgroundUrl==null)MaterialTheme.colorScheme.primary else RoomStageAccent)}}
                         }
                     }
                 }
             }
-            if (!loading && visibleRooms.isEmpty()) item { Text(if(tab=="saved") "لم تحفظ أي غرفة بعد." else "لا توجد غرف.", color = StudentMuted, modifier = Modifier.padding(20.dp)) }
+            if (!loading && visibleRooms.isEmpty()) item { Text(if(tab=="saved") "لم تحفظ أي غرفة بعد." else "لا توجد غرف.", color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.padding(20.dp)) }
         }
     }
     lockedRoom?.let { room ->
-        AlertDialog(modifier=Modifier.imePadding(),onDismissRequest={lockedRoom=null;password=""},title={Text("غرفة محمية")},
-            text={OutlinedTextField(password,{password=it.take(64)},label={Text("كلمة مرور الغرفة")},singleLine=true,visualTransformation=PasswordVisualTransformation())},
+        AlertDialog(shape=RoundedCornerShape(16.dp),modifier=Modifier.imePadding(),onDismissRequest={lockedRoom=null;password=""},title={Text("غرفة محمية")},
+            text={OutlinedTextField(password,{password=it.take(64)},label={Text("كلمة مرور الغرفة")},singleLine=true,visualTransformation=PasswordVisualTransformation(),shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Rounded.Lock,null)})},
             confirmButton={Button(enabled=password.isNotEmpty(),onClick={val secret=password;password="";lockedRoom=null;onOpenRoom(room,secret)}){Text("انضمام")}},
             dismissButton={TextButton(onClick={lockedRoom=null;password=""}){Text("إلغاء")}})
     }
@@ -192,21 +204,21 @@ private fun CreateRoomDialog(api: SupabaseApi, session: StudentSession, onDismis
         } }
         result.onSuccess{price=it}.onFailure{message=friendlyRoomError(it.message)}
     }
-    ModalBottomSheet(onDismissRequest={if(!busy)onDismiss()}) {
+    ModalBottomSheet(onDismissRequest={if(!busy)onDismiss()},shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),containerColor=MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text("إنشاء غرفة دراسة",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primaryContainer){Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Icon(Icons.Rounded.GraphicEq,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)}};Text("إنشاء غرفة دراسة",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
             if(confirm) {
                 Text("الغرفة تُغلق بعد 4 ساعات كحد أقصى أو عند مغادرة آخر عضو.")
                 Text(if(price==0)"الإنشاء مجاني." else "تكلفة الإنشاء: $price ألماسة.")
             } else {
-                OutlinedTextField(title,{title=it.take(60)},label={Text("عنوان الغرفة")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                OutlinedTextField(topic,{topic=it.take(240)},label={Text("الموضوع الدراسي")},minLines=2,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(title,{title=it.take(60)},label={Text("عنوان الغرفة")},singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp))
+                OutlinedTextField(topic,{topic=it.take(240)},label={Text("الموضوع الدراسي")},minLines=2,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp))
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    FilterChip(!privateRoom,{privateRoom=false;password=""},{Text("عامة")})
-                    FilterChip(privateRoom,{privateRoom=true},{Text("محمية بكلمة مرور")})
+                    FilterChip(!privateRoom,{privateRoom=false;password=""},{Text("عامة")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
+                    FilterChip(privateRoom,{privateRoom=true},{Text("محمية بكلمة مرور")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
                 }
                 if(privateRoom)OutlinedTextField(password,{password=it.take(64)},label={Text("كلمة المرور (8 أحرف على الأقل)")},
-                    singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                    singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),leadingIcon={Icon(Icons.Rounded.Lock,null)})
                 Text(price?.let{if(it==0)"الإنشاء مجاني" else if(featureManager?.isVisible(StudentFeature.DIAMONDS)==false)"إنشاء غرفة مدفوعة غير متاح حاليًا." else "تكلفة الإنشاء: $it ألماسة"} ?: "جارٍ تحميل تكلفة الإنشاء...")
             }
             message?.let{Text(it,color=MaterialTheme.colorScheme.error)}
@@ -224,7 +236,7 @@ private fun CreateRoomDialog(api: SupabaseApi, session: StudentSession, onDismis
                         .onSuccess{password="";onCreated(it)}.onFailure{message=friendlyRoomError(it.message);confirm=false}
                     busy=false
                 }
-            },modifier=Modifier.fillMaxWidth()){Text(if(busy)"جارٍ الإنشاء..." else if(confirm)"تأكيد الإنشاء" else "متابعة")}
+            },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(if(busy)"جارٍ الإنشاء..." else if(confirm)"تأكيد الإنشاء" else "متابعة")}
             TextButton(onClick={if(confirm)confirm=false else onDismiss()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("إلغاء")}
             Spacer(Modifier.height(10.dp))
         }
@@ -470,35 +482,32 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
         return
     }
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    Box(Modifier.fillMaxSize().background(Color(0xFF11131A)).imePadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(RoomStageBackground).imePadding().navigationBarsPadding()) {
         backgroundUrl?.let { AsyncImage(it,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop) }
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=if(backgroundUrl==null).05f else .48f)))
+        Box(Modifier.matchParentSize().background(RoomStageBackground.copy(alpha=if(backgroundUrl==null).05f else .72f)))
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp), verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp).background(RoomStagePanel.copy(alpha=.94f),RoundedCornerShape(16.dp)).padding(horizontal=4.dp,vertical=4.dp), verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={requestExit()}){Icon(Icons.Rounded.ArrowBack,"مغادرة الغرفة",tint=Color.White)}
-                Column(Modifier.weight(1f)){ Text(roomInfo.title,color=Color.White,fontWeight=FontWeight.Black,fontSize=18.sp); Text("مباشر • ${status?.memberCount ?: members.size}/${roomInfo.capacity}",color=Color.White.copy(.72f),fontSize=11.sp) }
+                Column(Modifier.weight(1f)){ Text(roomInfo.title,color=RoomStageInk,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis); Text("مباشر • ${status?.memberCount ?: members.size}/${roomInfo.capacity}",color=RoomStageMuted,style=MaterialTheme.typography.labelMedium) }
                 if(diamondsVisible) Row(verticalAlignment=Alignment.CenterVertically){
-                    Icon(Icons.Rounded.Diamond,null,tint=StudentBlue,modifier=Modifier.size(17.dp)); Spacer(Modifier.width(3.dp)); Text("$diamonds",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                    Icon(Icons.Rounded.Diamond,"الألماس",tint=RoomStageAccent,modifier=Modifier.size(18.dp)); Spacer(Modifier.width(3.dp)); Text("$diamonds",color=RoomStageInk,fontSize=12.sp,fontWeight=FontWeight.Bold)
                 }
                 Spacer(Modifier.width(6.dp))
-                OutlinedButton(
-                    onClick={ scope.launch { val next=!saved; withContext(Dispatchers.IO){api.toggleSavedVoiceRoom(session,roomInfo.id,next)}.onSuccess{saved=next}.onFailure{message=friendlyRoomError(it.message)} } },
-                    colors=ButtonDefaults.outlinedButtonColors(contentColor=Color.White), contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)
-                ){Text(if(saved)"محفوظة" else "حفظ",fontSize=10.sp)}
-                if(isOwner) TextButton(onClick={showSettings=true},contentPadding=PaddingValues(horizontal=7.dp,vertical=3.dp)){
-                    Icon(Icons.Rounded.Settings,"إعدادات",tint=Color.White,modifier=Modifier.size(16.dp)); Spacer(Modifier.width(3.dp)); Text("إعدادات",color=Color.White,fontSize=10.sp)
-                }
+                IconButton(
+                    onClick={ scope.launch { val next=!saved; withContext(Dispatchers.IO){api.toggleSavedVoiceRoom(session,roomInfo.id,next)}.onSuccess{saved=next}.onFailure{message=friendlyRoomError(it.message)} } }
+                ){Icon(if(saved)Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,if(saved)"إزالة من المحفوظات" else "حفظ الغرفة",tint=RoomStageAccent)}
+                if(isOwner)IconButton(onClick={showSettings=true}){Icon(Icons.Rounded.Settings,"إعدادات الغرفة",tint=RoomStageInk)}
             }
             if(!keyboardVisible) Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                if(roomInfo.isStudyRoom) OutlinedButton(onClick={showFiles=true},modifier=Modifier.weight(1f)){Text("الملفات (${sharedFiles.size})",color=Color.White,fontSize=12.sp)}
-                if(isOwner&&roomInfo.isStudyRoom) Button(onClick={confirmEnd=true},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E)),modifier=Modifier.weight(1f)){Text("إنهاء الغرفة",fontSize=12.sp)}
+                if(roomInfo.isStudyRoom) OutlinedButton(onClick={showFiles=true},modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,RoomStageLine),colors=ButtonDefaults.outlinedButtonColors(contentColor=RoomStageInk),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Icon(Icons.Rounded.Description,null,modifier=Modifier.size(16.dp));Spacer(Modifier.width(4.dp));Text("الملفات (${sharedFiles.size})",style=MaterialTheme.typography.labelMedium)}
+                if(isOwner&&roomInfo.isStudyRoom) Button(onClick={confirmEnd=true},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFFFB4AB),contentColor=Color(0xFF690005)),modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Text("إنهاء الغرفة",style=MaterialTheme.typography.labelMedium)}
                 if(!canSpeak) OutlinedButton(onClick={
                     val slot=(1..unlockedMics).firstOrNull{n->members.none{it.micSlot==n&&it.micState in setOf("speaker","requested")}}
                     if(slot==null)message="لا توجد مقاعد متاحة الآن."
                     else scope.launch{withContext(Dispatchers.IO){api.requestVoiceMic(session,roomInfo.id,slot)}.onSuccess{message="تم إرسال طلب التحدث.";refreshMembers()}.onFailure{message=friendlyRoomError(it.message)}}
-                },enabled=me?.micState!="requested",modifier=Modifier.weight(1f)){Text(if(me?.micState=="requested")"الطلب قيد المراجعة" else "رفع اليد",color=Color.White,fontSize=12.sp)}
+                },enabled=me?.micState!="requested",modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,RoomStageLine),colors=ButtonDefaults.outlinedButtonColors(contentColor=RoomStageInk,disabledContentColor=RoomStageMuted),contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)){Text(if(me?.micState=="requested")"الطلب قيد المراجعة" else "رفع اليد",style=MaterialTheme.typography.labelMedium)}
             }
-            message?.let { Text(it,color=Color(0xFFFFD0CC),modifier=Modifier.padding(horizontal=14.dp,vertical=2.dp),fontSize=11.sp) }
+            message?.let { Surface(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),shape=RoundedCornerShape(14.dp),color=RoomStagePanel,border=BorderStroke(1.dp,RoomStageLine)){Text(it,color=RoomStageWarning,modifier=Modifier.padding(10.dp),style=MaterialTheme.typography.bodySmall)} }
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -542,9 +551,9 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                             }
 
                             replyTarget?.let { target ->
-                                Surface(color=Color.Black.copy(.35f),modifier=Modifier.fillMaxWidth()){
+                                Surface(color=RoomStagePanel,shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,RoomStageLine),modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=2.dp)){
                                     Row(Modifier.padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-                                        Icon(Icons.Rounded.Reply,null,tint=Color.White.copy(.8f),modifier=Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text("رد على ${target.userName}: ${target.message}",color=Color.White.copy(.8f),fontSize=10.sp,maxLines=1,modifier=Modifier.weight(1f)); IconButton(onClick={replyTarget=null},modifier=Modifier.size(28.dp)){Icon(Icons.Rounded.Close,"إلغاء الرد",tint=Color.White,modifier=Modifier.size(16.dp))}
+                                        Icon(Icons.Rounded.Reply,null,tint=RoomStageAccent,modifier=Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("رد على ${target.userName}: ${target.message}",color=RoomStageMuted,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f)); IconButton(onClick={replyTarget=null}){Icon(Icons.Rounded.Close,"إلغاء الرد",tint=RoomStageInk,modifier=Modifier.size(20.dp))}
                                     }
                                 }
                             }
@@ -554,17 +563,19 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)
                             ){
                                 OutlinedTextField(
-                                    value=chatText,onValueChange={chatText=it.take(500)},placeholder={Text("اكتب رسالة",color=Color.White.copy(.65f))},singleLine=true,
-                                    textStyle=LocalTextStyle.current.copy(color=Color.White),
-                                    colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Color.White.copy(.5f),unfocusedBorderColor=Color.White.copy(.25f)),
-                                    modifier=Modifier.weight(1f),trailingIcon={IconButton(enabled=chatText.isNotBlank()&&!busy,onClick={ val text=chatText.trim(); val replyId=replyTarget?.id;busy=true;scope.launch{withContext(Dispatchers.IO){api.sendVoiceRoomMessage(session,roomInfo.id,text,replyId)}.onSuccess{if(chatText.trim()==text){chatText="";replyTarget=null};refreshFeed()}.onFailure{message=friendlyRoomError(it.message)};busy=false}}){Icon(Icons.Rounded.Send,"إرسال",tint=Color.White)}}
+                                    value=chatText,onValueChange={chatText=it.take(500)},placeholder={Text("اكتب رسالة",color=RoomStageMuted)},singleLine=true,shape=RoundedCornerShape(16.dp),
+                                    textStyle=MaterialTheme.typography.bodyMedium.copy(color=RoomStageInk),
+                                    colors=OutlinedTextFieldDefaults.colors(focusedTextColor=RoomStageInk,unfocusedTextColor=RoomStageInk,cursorColor=RoomStageAccent,focusedBorderColor=RoomStageAccent,unfocusedBorderColor=RoomStageLine,focusedContainerColor=RoomStagePanel,unfocusedContainerColor=RoomStagePanel),
+                                    modifier=Modifier.weight(1f),trailingIcon={IconButton(enabled=chatText.isNotBlank()&&!busy,onClick={ val text=chatText.trim(); val replyId=replyTarget?.id;busy=true;scope.launch{withContext(Dispatchers.IO){api.sendVoiceRoomMessage(session,roomInfo.id,text,replyId)}.onSuccess{if(chatText.trim()==text){chatText="";replyTarget=null};refreshFeed()}.onFailure{message=friendlyRoomError(it.message)};busy=false}}){Icon(Icons.Rounded.Send,"إرسال",tint=RoomStageAccent)}}
                                 )
-                                if(diamondsVisible)FilledTonalIconButton(onClick={gate(StudentFeature.DIAMONDS){showGifts=true}}){Icon(Icons.Rounded.CardGiftcard,"هدايا")}
-                                FilledTonalIconButton(onClick={ scope.launch { if(!connected) connectVoice() else disconnectAudio() } }){Icon(if(connected)Icons.Rounded.WifiOff else Icons.Rounded.GraphicEq,"الصوت")}
-                                FilledIconButton(enabled=canSpeak,onClick={
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp,Alignment.CenterHorizontally)){
+                                if(diamondsVisible)FilledTonalIconButton(onClick={gate(StudentFeature.DIAMONDS){showGifts=true}},colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=RoomStagePanel,contentColor=RoomStageAccent),modifier=Modifier.size(48.dp)){Icon(Icons.Rounded.CardGiftcard,"هدايا")}
+                                FilledTonalIconButton(onClick={ scope.launch { if(!connected) connectVoice() else disconnectAudio() } },colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=RoomStagePanel,contentColor=RoomStageInk),modifier=Modifier.size(48.dp)){Icon(if(connected)Icons.Rounded.WifiOff else Icons.Rounded.GraphicEq,if(connected)"قطع الصوت" else "الاتصال بالصوت")}
+                                FilledIconButton(enabled=canSpeak,colors=IconButtonDefaults.filledIconButtonColors(containerColor=RoomStageAccent,contentColor=RoomStageBackground),modifier=Modifier.size(48.dp),onClick={
                                     if(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     else scope.launch { val next=!micOn; if(next&&!connected)connectVoice();runCatching{check(connected&&voiceRoom!=null);voiceRoom!!.localParticipant.setMicrophoneEnabled(next)}.onSuccess{micOn=next}.onFailure{message=friendlyRoomError(it.message)} }
-                                }){Icon(if(micOn)Icons.Rounded.Mic else Icons.Rounded.MicOff,"مايك")}
+                                }){Icon(if(micOn)Icons.Rounded.Mic else Icons.Rounded.MicOff,if(micOn)"كتم المايك" else "تشغيل المايك")}
                             }
                         }
                     }
@@ -573,11 +584,11 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
         }
     }
 
-    if(confirmExit) AlertDialog(onDismissRequest={confirmExit=false},title={Text("مغادرة الغرفة")},
+    if(confirmExit) AlertDialog(shape=RoundedCornerShape(16.dp),onDismissRequest={confirmExit=false},title={Text("مغادرة الغرفة")},
         text={Text("إذا غادرت الآن تنتقل الاستضافة إلى عضو متصل، أو تُغلق الغرفة إن لم يبق أحد.")},
         confirmButton={Button(onClick={confirmExit=false;leaveRoomImmediately()}){Text("مغادرة")}},
         dismissButton={TextButton(onClick={confirmExit=false}){Text("إلغاء")}})
-    if(confirmEnd) AlertDialog(onDismissRequest={if(!leaving)confirmEnd=false},title={Text("إنهاء الغرفة للجميع؟")},
+    if(confirmEnd) AlertDialog(shape=RoundedCornerShape(16.dp),onDismissRequest={if(!leaving)confirmEnd=false},title={Text("إنهاء الغرفة للجميع؟")},
         text={Text("سيُغلق الوصول إلى الغرفة والصوت والملفات. لن تُحذف سجلات الدراسة في هذه العملية.")},
         confirmButton={Button(enabled=!leaving,onClick={leaving=true;scope.launch{
             val result=withContext(Dispatchers.IO){api.endStudyRoom(session,roomInfo.id)}
@@ -585,7 +596,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                 joined=false;disconnectAudio();reader?.second?.delete();reader=null;confirmEnd=false
                 if(audioClosed)onBack() else {message="أُغلقت الغرفة في الخادم. لم يتأكد إيقاف الصوت لكل المشاركين.";leaving=false}
             }.onFailure{message=friendlyRoomError(it.message);leaving=false;confirmEnd=false}
-        }},colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB3261E))){Text("تأكيد الإنهاء")}},
+        }},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text("تأكيد الإنهاء")}},
         dismissButton={TextButton(onClick={confirmEnd=false},enabled=!leaving){Text("إلغاء")}})
     var downloadTarget by remember{mutableStateOf<StudyRoomFile?>(null)}
     val destinationPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
@@ -623,8 +634,8 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                             OutlinedButton(onClick = { pendingMemberAction = "remove_mic" }, modifier = Modifier.fillMaxWidth()) { Text("إزالة من المايك") }
                         }
                         OutlinedButton(onClick = { onOpenProfile(member.userId); manageMember = null }, modifier = Modifier.fillMaxWidth()) { Text("فتح الملف الشخصي") }
-                        OutlinedButton(onClick = { pendingMemberAction = "kick" }, modifier = Modifier.fillMaxWidth()) { Text("طرد من الغرفة", color = Color(0xFFC62828)) }
-                        if (isOwner) OutlinedButton(onClick = { pendingMemberAction = "ban" }, modifier = Modifier.fillMaxWidth()) { Text("حظر من الغرفة", color = Color(0xFFC62828)) }
+                        OutlinedButton(onClick = { pendingMemberAction = "kick" }, modifier = Modifier.fillMaxWidth()) { Text("طرد من الغرفة", color = MaterialTheme.colorScheme.error) }
+                        if (isOwner) OutlinedButton(onClick = { pendingMemberAction = "ban" }, modifier = Modifier.fillMaxWidth()) { Text("حظر من الغرفة", color = MaterialTheme.colorScheme.error) }
                     }
                 },
                 confirmButton = {},
@@ -665,7 +676,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                         }
                     },
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (memberAction == "remove_mic") StudentBlue else Color(0xFFC62828))
+                    colors = ButtonDefaults.buttonColors(containerColor=if(memberAction=="remove_mic")MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,contentColor=if(memberAction=="remove_mic")MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError)
                 ) { Text("تأكيد") }
             },
             dismissButton = { TextButton(onClick = { pendingMemberAction = null }) { Text("إلغاء") } }
@@ -673,26 +684,28 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     }
 
     if(showSettings) RoomOwnerSettingsSheet(api,session,roomInfo.id,backgrounds,onDismiss={showSettings=false},onApplied={url->backgroundUrl=url;showSettings=false;refreshBackgrounds()})
-    if(unlockConfirm && diamondsActive) AlertDialog(onDismissRequest={unlockConfirm=false},title={Text("فتح مايك إضافي؟")},text={Text("سيتم خصم السعر المحدد من الإدارة من رصيد الألماس.")},confirmButton={Button(onClick={unlockConfirm=false;scope.launch{withContext(Dispatchers.IO){api.unlockVoiceMic(session,roomInfo.id)}.onSuccess{unlockedMics=it;message="تم فتح المايك.";refreshWallet()}.onFailure{message=friendlyRoomError(it.message)}}}){Text("تأكيد الشراء")}},dismissButton={TextButton(onClick={unlockConfirm=false}){Text("إلغاء")}})
+    if(unlockConfirm && diamondsActive) AlertDialog(shape=RoundedCornerShape(16.dp),onDismissRequest={unlockConfirm=false},title={Text("فتح مايك إضافي؟")},text={Text("سيتم خصم السعر المحدد من الإدارة من رصيد الألماس.")},confirmButton={Button(onClick={unlockConfirm=false;scope.launch{withContext(Dispatchers.IO){api.unlockVoiceMic(session,roomInfo.id)}.onSuccess{unlockedMics=it;message="تم فتح المايك.";refreshWallet()}.onFailure{message=friendlyRoomError(it.message)}}}){Text("تأكيد الشراء")}},dismissButton={TextButton(onClick={unlockConfirm=false}){Text("إلغاء")}})
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudyRoomFilesSheet(files:List<StudyRoomFile>,busy:Boolean,readerVisible:Boolean,onDismiss:()->Unit,onShare:()->Unit,onOpen:(StudyRoomFile)->Unit,onDownload:(StudyRoomFile)->Unit) {
-    ModalBottomSheet(onDismissRequest=onDismiss){
+    ModalBottomSheet(onDismissRequest=onDismiss,shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),containerColor=MaterialTheme.colorScheme.surface){
         Column(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("ملفات الدراسة",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            Text("ملفات خاصة بالأعضاء المتصلين: PDF وDOCX وTXT.")
-            Button(onClick=onShare,enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("مشاركة ملف")}
+            Text("ملفات خاصة بالأعضاء المتصلين: PDF وDOCX وTXT.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick=onShare,enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("مشاركة ملف")}
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.heightIn(max=360.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 items(files,key={it.id}){file->
-                    Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
-                        Icon(Icons.Rounded.Description,"ملف")
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)){Text(file.fileName,fontWeight=FontWeight.SemiBold);Text("${file.fileSize/1024} KB",fontSize=11.sp)}
-                        if(readerVisible)TextButton(onClick={onOpen(file)},enabled=!busy){Text("قراءة")}
-                        IconButton(onClick={onDownload(file)},enabled=!busy){Icon(Icons.Rounded.FileDownload,"تنزيل الملف")}
+                    Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
+                        Row(Modifier.padding(horizontal=10.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+                            Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primaryContainer){Box(Modifier.size(44.dp),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Description,"ملف",tint=MaterialTheme.colorScheme.onPrimaryContainer)}}
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)){Text(file.fileName,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text("${file.fileSize/1024} KB",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                            if(readerVisible)TextButton(onClick={onOpen(file)},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text("قراءة")}
+                            IconButton(onClick={onDownload(file)},enabled=!busy){Icon(Icons.Rounded.FileDownload,"تنزيل الملف",tint=MaterialTheme.colorScheme.primary)}
+                        }
                     }
                 }
                 if(files.isEmpty())item{Text("لم يشارك أحد ملفًا بعد.",modifier=Modifier.padding(vertical=12.dp))}
@@ -704,14 +717,14 @@ private fun StudyRoomFilesSheet(files:List<StudyRoomFile>,busy:Boolean,readerVis
 
 @Composable
 private fun MembersSidebar(members:List<VoiceRoomMember>,session:StudentSession,onOpenProfile:(String)->Unit,onFollow:(VoiceRoomMember)->Unit){
-    Surface(color=Color.Black.copy(.28f),modifier=Modifier.width(78.dp).fillMaxHeight()){
+    Surface(color=RoomStagePanel.copy(alpha=.94f),shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),border=BorderStroke(1.dp,RoomStageLine.copy(alpha=.65f)),modifier=Modifier.width(78.dp).fillMaxHeight()){
         LazyColumn(contentPadding=PaddingValues(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
-            item{Text("المستمعون",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)}
+            item{Text("المستمعون",color=RoomStageMuted,style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.Bold)}
             items(members,key={it.userId}){m->
                 Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.width(72.dp)){
-                    Box(Modifier.clickable{onOpenProfile(m.userId)}){StudentAvatar(m.fullName,m.avatarUrl,null,42.dp)}
-                    Text(m.fullName,color=Color.White,fontSize=9.sp,maxLines=1,textAlign=TextAlign.Center)
-                    if(m.userId!=session.userId) TextButton(onClick={onFollow(m)},contentPadding=PaddingValues(0.dp),modifier=Modifier.height(24.dp)){Text(if(m.isFollowing)"متابَع" else "متابعة",fontSize=8.sp,color=if(m.isFollowing)Color.LightGray else Color(0xFFB7A5FF))}
+                    Box(Modifier.size(48.dp).clickable{onOpenProfile(m.userId)},contentAlignment=Alignment.Center){StudentAvatar(m.fullName,m.avatarUrl,null,42.dp)}
+                    Text(m.fullName,color=RoomStageInk,style=MaterialTheme.typography.labelMedium,maxLines=1,textAlign=TextAlign.Center,overflow=TextOverflow.Ellipsis)
+                    if(m.userId!=session.userId) TextButton(onClick={onFollow(m)},contentPadding=PaddingValues(0.dp),modifier=Modifier.heightIn(min=48.dp)){Text(if(m.isFollowing)"متابَع" else "متابعة",style=MaterialTheme.typography.labelSmall,color=if(m.isFollowing)RoomStageMuted else RoomStageAccent)}
                 }
             }
         }
@@ -721,20 +734,20 @@ private fun MembersSidebar(members:List<VoiceRoomMember>,session:StudentSession,
 @Composable
 private fun RoomFeedRow(item:VoiceRoomFeedItem,onReply:()->Unit,onReact:(String)->Unit){
     when(item.kind){
-        "gift" -> Surface(color=Color(0x55251700),shape=RoundedCornerShape(10.dp)){
-            Text("${item.userName} أرسل ${item.giftEmoji ?: "🎁"} ${if(item.targetUserId==null)"للجميع" else "إلى ${item.targetName}"}",color=Color(0xFFFFD76A),fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=9.dp,vertical=6.dp))
+        "gift" -> Surface(color=RoomStagePanel,shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,Color(0xFFDAB86A))){
+            Text("${item.userName} أرسل ${item.giftEmoji ?: "🎁"} ${if(item.targetUserId==null)"للجميع" else "إلى ${item.targetName}"}",color=Color(0xFFFFDD95),style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=12.dp,vertical=10.dp))
         }
-        "message" -> Surface(color=Color.Black.copy(.22f),shape=RoundedCornerShape(10.dp)){
-            Column(Modifier.padding(horizontal=9.dp,vertical=6.dp)){
-                item.replyToMessage?.let{ Text("↪ ${item.replyToName ?: "مستخدم"}: $it",color=Color.White.copy(.62f),fontSize=9.sp,maxLines=1) }
-                Text("${item.userName}: ${item.message}",color=Color.White,fontSize=12.sp)
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-                    TextButton(onClick=onReply,contentPadding=PaddingValues(horizontal=2.dp,vertical=0.dp),modifier=Modifier.height(24.dp)){Icon(Icons.Rounded.Reply,null,modifier=Modifier.size(13.dp));Spacer(Modifier.width(2.dp));Text("رد",fontSize=9.sp)}
-                    listOf("❤️","👍","😂").forEach{r-> TextButton(onClick={onReact(r)},contentPadding=PaddingValues(horizontal=2.dp,vertical=0.dp),modifier=Modifier.height(24.dp)){Text(r,fontSize=11.sp);item.reactions[r]?.takeIf{it>0}?.let{Text(" $it",fontSize=8.sp)}} }
+        "message" -> Surface(color=RoomStagePanel.copy(alpha=.95f),shape=RoundedCornerShape(14.dp),border=BorderStroke(1.dp,RoomStageLine.copy(alpha=.7f))){
+            Column(Modifier.padding(horizontal=10.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                item.replyToMessage?.let{ Text("↪ ${item.replyToName ?: "مستخدم"}: $it",color=RoomStageMuted,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                Text("${item.userName}: ${item.message}",color=RoomStageInk,style=MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                    TextButton(onClick=onReply,colors=ButtonDefaults.textButtonColors(contentColor=RoomStageAccent),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).heightIn(min=48.dp)){Icon(Icons.Rounded.Reply,"رد",modifier=Modifier.size(20.dp))}
+                    listOf("❤️","👍","😂").forEach{r-> TextButton(onClick={onReact(r)},colors=ButtonDefaults.textButtonColors(contentColor=RoomStageInk),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text(r,fontSize=15.sp);item.reactions[r]?.takeIf{it>0}?.let{Text(" $it",style=MaterialTheme.typography.labelSmall)}} }
                 }
             }
         }
-        else -> Text(item.message,color=Color.White.copy(.68f),fontSize=10.sp)
+        else -> Text(item.message,color=RoomStageMuted,style=MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -748,7 +761,7 @@ private fun MicSeats(members:List<VoiceRoomMember>,unlockedMics:Int,isOwner:Bool
         label = "speakerPulseAlpha"
     )
     Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-        Text("المتحدثون",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)
+        Text("المتحدثون",color=RoomStageInk,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold)
         repeat(2){row->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                 repeat(5){col->
@@ -756,18 +769,18 @@ private fun MicSeats(members:List<VoiceRoomMember>,unlockedMics:Int,isOwner:Bool
                     val speaking = occupant?.userId?.let { uid ->
                         uid in speakingUserIds || ("u_" + uid.replace("-", "")) in speakingUserIds
                     } == true
-                    Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.weight(1f).clickable{onSeatClick(slot,occupant,locked)}){
+                    Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.weight(1f).heightIn(min=60.dp).clickable{onSeatClick(slot,occupant,locked)}){
                         Surface(
-                            Modifier.size(40.dp).then(if(speaking) Modifier.border(3.dp,Color(0xFF6FE38A).copy(alpha=pulse),CircleShape) else Modifier),
+                            Modifier.size(40.dp).then(if(speaking) Modifier.border(3.dp,RoomStagePositive.copy(alpha=pulse),CircleShape) else Modifier.border(1.dp,RoomStageLine,CircleShape)),
                             shape=CircleShape,
-                            color=when{locked->Color.Black.copy(.38f);occupant?.micState=="speaker"->Color(0xFF315C42);occupant?.micState=="requested"->Color(0xFF604B26);else->Color.White.copy(.16f)}
+                            color=when{locked->RoomStageBackground;occupant?.micState=="speaker"->Color(0xFF235341);occupant?.micState=="requested"->Color(0xFF68502F);else->RoomStagePanel}
                         ){
                             Box(contentAlignment=Alignment.Center){
-                                when{locked->Icon(Icons.Rounded.Lock,"مقفل",tint=Color.White.copy(.72f));occupant!=null->StudentAvatar(occupant.fullName,occupant.avatarUrl,null,40.dp);else->Icon(Icons.Rounded.MicNone,"مايك $slot",tint=Color.White)}
+                                when{locked->Icon(Icons.Rounded.Lock,"مقفل",tint=RoomStageMuted);occupant!=null->StudentAvatar(occupant.fullName,occupant.avatarUrl,null,40.dp);else->Icon(Icons.Rounded.MicNone,"مايك $slot",tint=Color.White)}
                             }
                         }
-                        Text(if(locked)"مقفل" else occupant?.fullName ?: "مايك $slot",color=Color.White,fontSize=8.sp,maxLines=1,textAlign=TextAlign.Center)
-                        if(canManage&&occupant?.micState=="requested") TextButton(onClick={onAccept(occupant)},contentPadding=PaddingValues(0.dp),modifier=Modifier.height(22.dp)){Text("قبول",fontSize=8.sp,color=Color(0xFF6FE38A))}
+                        Text(if(locked)"مقفل" else occupant?.fullName ?: "مايك $slot",color=RoomStageInk,style=MaterialTheme.typography.labelSmall,maxLines=1,textAlign=TextAlign.Center,overflow=TextOverflow.Ellipsis)
+                        if(canManage&&occupant?.micState=="requested") TextButton(onClick={onAccept(occupant)},contentPadding=PaddingValues(0.dp),modifier=Modifier.heightIn(min=48.dp)){Text("قبول",style=MaterialTheme.typography.labelMedium,color=RoomStagePositive)}
                     }
                 }
             }
@@ -780,11 +793,11 @@ private fun MicSeats(members:List<VoiceRoomMember>,unlockedMics:Int,isOwner:Bool
 @Composable
 private fun GiftSheet(api:SupabaseApi,session:StudentSession,roomId:String,gifts:List<VoiceRoomGiftPack>,members:List<VoiceRoomMember>,diamondBalance:Int,onDismiss:()->Unit,onSent:()->Unit){
     val scope=rememberCoroutineScope();var selected by remember{mutableStateOf<VoiceRoomGiftPack?>(null)};var recipient by remember{mutableStateOf<String?>(null)};var confirm by remember{mutableStateOf(false)};var msg by remember{mutableStateOf<String?>(null)};var busy by remember{mutableStateOf(false)}
-    ModalBottomSheet(onDismissRequest=onDismiss){
+    ModalBottomSheet(onDismissRequest=onDismiss,shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),containerColor=MaterialTheme.colorScheme.surface){
         Column(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){Text("الهدايا",fontWeight=FontWeight.Black,fontSize=19.sp,modifier=Modifier.weight(1f));Icon(Icons.Rounded.Diamond,null,tint=StudentBlue,modifier=Modifier.size(18.dp));Spacer(Modifier.width(4.dp));Text("$diamondBalance",fontWeight=FontWeight.Bold)}
+            Row(verticalAlignment=Alignment.CenterVertically){Text("الهدايا",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f));Icon(Icons.Rounded.Diamond,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(18.dp));Spacer(Modifier.width(4.dp));Text("$diamondBalance",fontWeight=FontWeight.Bold)}
             LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){items(gifts,key={it.id}){g->
-                FilterChip(selected=selected?.id==g.id,onClick={selected=g;confirm=false},label={Column(horizontalAlignment=Alignment.CenterHorizontally){Text(g.iconKey.ifBlank{"🎁"},fontSize=28.sp);Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.Diamond,null,tint=StudentBlue,modifier=Modifier.size(12.dp));Spacer(Modifier.width(2.dp));Text("${g.diamonds}",fontSize=10.sp)}}})
+                FilterChip(selected=selected?.id==g.id,onClick={selected=g;confirm=false},label={Column(horizontalAlignment=Alignment.CenterHorizontally){Text(g.iconKey.ifBlank{"🎁"},fontSize=28.sp);Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.Diamond,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(12.dp));Spacer(Modifier.width(2.dp));Text("${g.diamonds}",fontSize=10.sp)}}})
             }}
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(selected=recipient==null,onClick={recipient=null},label={Text("الجميع")})}
             LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(members.filter{it.userId!=session.userId},key={it.userId}){m->FilterChip(selected=recipient==m.userId,onClick={recipient=m.userId},label={Text(m.fullName)})}}
@@ -829,9 +842,9 @@ private fun RoomOwnerSettingsSheet(api:SupabaseApi,session:StudentSession,roomId
             r.onSuccess{onApplied(it)}.onFailure{msg=friendlyRoomError(it.message)}
         }
     }
-    ModalBottomSheet(onDismissRequest=onDismiss){
+    ModalBottomSheet(onDismissRequest=onDismiss,shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),containerColor=MaterialTheme.colorScheme.surface){
         Column(Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("إعدادات الغرفة",fontWeight=FontWeight.Black,fontSize=20.sp)
+            Text("إعدادات الغرفة",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.headlineSmall)
             Text("الخلفية",fontWeight=FontWeight.Bold)
             OutlinedButton(onClick={picker.launch("image/*")},enabled=!uploadBusy,modifier=Modifier.fillMaxWidth()){
                 Icon(Icons.Rounded.PhotoLibrary,null);Spacer(Modifier.width(6.dp));Text(if(uploadBusy)"جارٍ الرفع..." else "اختيار من الاستوديو")
@@ -841,15 +854,15 @@ private fun RoomOwnerSettingsSheet(api:SupabaseApi,session:StudentSession,roomId
             LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){items(backgrounds.filter{it.isOwned||it.diamonds==0||diamondVisible},key={it.id}){bg->
                 Card(Modifier.width(130.dp).clickable{
                     if(bg.isOwned) scope.launch{withContext(Dispatchers.IO){api.applyVoiceRoomBackground(session,roomId,bg.id)}.onSuccess{onApplied(bg.imageUrl)}.onFailure{msg=friendlyRoomError(it.message)}} else if(bg.diamonds==0||diamondActive)pendingBuy=bg else diamondGate=true
-                },shape=RoundedCornerShape(14.dp)){
-                    Column{AsyncImage(bg.imageUrl,bg.name,Modifier.fillMaxWidth().height(105.dp),contentScale=ContentScale.Crop);Text(bg.name,Modifier.padding(7.dp),fontWeight=FontWeight.Bold,fontSize=11.sp);Row(Modifier.padding(horizontal=7.dp),verticalAlignment=Alignment.CenterVertically){if(bg.isOwned)Text("استخدام",fontSize=10.sp,color=Color(0xFF16803C))else{Icon(Icons.Rounded.Diamond,null,tint=StudentBlue,modifier=Modifier.size(12.dp));Spacer(Modifier.width(2.dp));Text("${bg.diamonds}",fontSize=10.sp,color=StudentBlue)}};Spacer(Modifier.height(7.dp))}
+                },shape=RoundedCornerShape(16.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
+                    Column{AsyncImage(bg.imageUrl,bg.name,Modifier.fillMaxWidth().height(105.dp),contentScale=ContentScale.Crop);Text(bg.name,Modifier.padding(7.dp),fontWeight=FontWeight.Bold,fontSize=11.sp);Row(Modifier.padding(horizontal=7.dp),verticalAlignment=Alignment.CenterVertically){if(bg.isOwned)Text("استخدام",fontSize=10.sp,color=MaterialTheme.colorScheme.primary)else{Icon(Icons.Rounded.Diamond,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(12.dp));Spacer(Modifier.width(2.dp));Text("${bg.diamonds}",fontSize=10.sp,color=MaterialTheme.colorScheme.primary)}};Spacer(Modifier.height(7.dp))}
                 }
             }}
             msg?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         }
     }
     if(diamondGate&&featureManager!=null) StudentFeatureGateDialog(featureManager,StudentFeature.DIAMONDS,onDismiss={diamondGate=false},onAvailable={diamondGate=false})
-    pendingBuy?.takeIf{it.diamonds==0||diamondActive}?.let{bg->AlertDialog(onDismissRequest={pendingBuy=null},title={Text("شراء الخلفية؟")},text={Text("${bg.name} مقابل ${bg.diamonds} ألماسة.")},confirmButton={Button(onClick={pendingBuy=null;scope.launch{withContext(Dispatchers.IO){api.purchaseVoiceRoomBackground(session,bg.id)}.onSuccess{withContext(Dispatchers.IO){api.applyVoiceRoomBackground(session,roomId,bg.id)};onApplied(bg.imageUrl)}.onFailure{msg=friendlyRoomError(it.message)}}}){Text("تأكيد الشراء")}},dismissButton={TextButton(onClick={pendingBuy=null}){Text("إلغاء")}})}
+    pendingBuy?.takeIf{it.diamonds==0||diamondActive}?.let{bg->AlertDialog(shape=RoundedCornerShape(16.dp),onDismissRequest={pendingBuy=null},title={Text("شراء الخلفية؟")},text={Text("${bg.name} مقابل ${bg.diamonds} ألماسة.")},confirmButton={Button(onClick={pendingBuy=null;scope.launch{withContext(Dispatchers.IO){api.purchaseVoiceRoomBackground(session,bg.id)}.onSuccess{withContext(Dispatchers.IO){api.applyVoiceRoomBackground(session,roomId,bg.id)};onApplied(bg.imageUrl)}.onFailure{msg=friendlyRoomError(it.message)}}}){Text("تأكيد الشراء")}},dismissButton={TextButton(onClick={pendingBuy=null}){Text("إلغاء")}})}
 }
 
 private fun friendlyRoomError(raw:String?):String{

@@ -146,7 +146,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
         ) {
             Row(
                 Modifier.fillMaxWidth().background(
-                    Brush.horizontalGradient(listOf(Color(0xFF172554), Color(0xFF6D28D9), Color(0xFFB7791F))),
+                    Brush.horizontalGradient(listOf(Color(0xFF172554), Color(0xFF6D28D9), Color(0xFF4338CA))),
                     RoundedCornerShape(22.dp)
                 ).padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -159,12 +159,12 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                 Icon(Icons.Rounded.Diamond, "الألماس", tint = Color(0xFFFFE08A), modifier = Modifier.size(42.dp))
             }
         }
-        ScrollableTabRow(selectedTabIndex = subTab, edgePadding = 8.dp, containerColor = Color.White, contentColor = StudentBlue) {
+        ScrollableTabRow(selectedTabIndex = subTab, edgePadding = 8.dp, containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary) {
             listOf("المهام", "شراء ألماس", "السجل", "الوكالة").forEachIndexed { index, label ->
                 Tab(selected = subTab == index, onClick = { subTab = index }, text = { Text(label) })
             }
         }
-        message?.let { Text(it, Modifier.padding(12.dp), color = if (it.startsWith("تم")) Color(0xFF16803C) else MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, Modifier.padding(12.dp), color = if (it.startsWith("تم")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
         when (subTab) {
             0 -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tasks, key = { it.id }) { task ->
@@ -216,7 +216,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                     ) {
                         Row(
                             Modifier.fillMaxWidth().background(
-                                Brush.linearGradient(listOf(Color(0xFF24104F), Color(0xFF6D28D9), Color(0xFFB7791F))),
+                                Brush.linearGradient(listOf(Color(0xFF24104F), Color(0xFF6D28D9), Color(0xFF4338CA))),
                                 RoundedCornerShape(20.dp)
                             ).padding(16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,7 +242,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                         Column(Modifier.padding(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(tx.description.ifBlank { tx.transactionType }, fontWeight = FontWeight.Bold)
-                                Text(if (tx.amount >= 0) "+${tx.amount.toLong()}" else tx.amount.toLong().toString(), color = if (tx.amount >= 0) Color(0xFF16803C) else Color(0xFFC62828))
+                                Text(if (tx.amount >= 0) "+${tx.amount.toLong()}" else tx.amount.toLong().toString(), color = if (tx.amount >= 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                             }
                             Text("الرصيد بعد العملية: ${tx.balanceAfter.toLong()}", color = StudentMuted, style = MaterialTheme.typography.labelSmall)
                             Text(prettyTime(tx.createdAt), color = StudentMuted, style = MaterialTheme.typography.labelSmall)

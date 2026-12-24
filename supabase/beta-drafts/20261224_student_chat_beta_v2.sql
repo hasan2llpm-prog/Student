@@ -87,7 +87,7 @@ create index if not exists student_beta_room_msg_cursor on public.student_social
 create index if not exists student_beta_chat_msg_cursor on public.chat_messages(conversation_id,created_at desc,id desc);
 
 create or replace function public.student_mark_room_read_beta(p_room uuid,p_message uuid)
-returns void language plpgsql security definer set search_path=public,pg_temp as $
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
 declare stamp timestamptz;
 begin
  if auth.uid() is null or not public.student_is_social_room_member(p_room) then raise exception 'not_room_member' using errcode='42501'; end if;
@@ -96,12 +96,12 @@ begin
  insert into public.student_social_room_beta_reads(room_id,user_id,last_read_at,last_read_id) values(p_room,auth.uid(),stamp,p_message)
  on conflict(room_id,user_id) do update set last_read_at=excluded.last_read_at,last_read_id=excluded.last_read_id
  where (student_social_room_beta_reads.last_read_at,student_social_room_beta_reads.last_read_id)<(excluded.last_read_at,excluded.last_read_id);
-end $;
+end $$;
 revoke all on function public.student_mark_room_read_beta(uuid,uuid) from public,anon;
 grant execute on function public.student_mark_room_read_beta(uuid,uuid) to authenticated;
 
 create or replace function public.student_pin_chat_beta(p_kind text,p_thread uuid,p_message uuid)
-returns void language plpgsql security definer set search_path=public,pg_temp as $
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  if auth.uid() is null then raise exception 'unauthorized' using errcode='42501'; end if;
  if p_kind='room' then
@@ -114,7 +114,7 @@ begin
    if p_message is not null and not exists(select 1 from public.chat_messages where conversation_id=p_thread and id=p_message and deleted_at is null) then raise exception 'message_not_found'; end if;
    update public.chat_conversations set pinned_message_id=p_message where id=p_thread;
  else raise exception 'invalid_chat_kind'; end if;
-end $;
+end $$;
 revoke all on function public.student_pin_chat_beta(text,uuid,uuid) from public,anon;
 grant execute on function public.student_pin_chat_beta(text,uuid,uuid) to authenticated;
 
@@ -122,7 +122,7 @@ create or replace function public.student_social_rooms_beta_v2()
 returns table(id uuid,owner_id uuid,kind text,name text,description text,avatar_url text,username text,is_public boolean,member_role text,created_at timestamptz,
  members_can_text boolean,members_can_media boolean,members_can_files boolean,last_message text,last_message_at timestamptz,unread_count bigint,
  last_sender_id uuid,last_read_count bigint,pinned_message_id uuid,pinned_body text,pinned_media_url text,pinned_message_type text,pinned_file_name text)
-language sql stable security definer set search_path=public,pg_temp as $
+language sql stable security definer set search_path=public,pg_temp as $$
  select r.id,r.owner_id,r.kind,r.name,r.description,r.avatar_url,r.username,r.is_public,me.member_role,r.created_at,
  coalesce((to_jsonb(r)->>'members_can_text')::boolean,r.kind='group'),
  coalesce((to_jsonb(r)->>'members_can_media')::boolean,r.kind='group'),
@@ -140,13 +140,13 @@ language sql stable security definer set search_path=public,pg_temp as $
  left join public.student_social_room_messages pm on pm.id=pin.message_id and pm.room_id=r.id and pm.deleted_at is null
  where me.user_id=auth.uid()
  order by coalesce(lm.created_at,r.updated_at) desc,r.id
-$;
+$$;
 revoke all on function public.student_social_rooms_beta_v2() from public,anon;
 grant execute on function public.student_social_rooms_beta_v2() to authenticated;
 
 create or replace function public.student_get_room_messages_beta_v2(p_room uuid,p_before timestamptz default null,p_before_id uuid default null,p_limit int default 20)
 returns table(id uuid,room_id uuid,sender_id uuid,body text,message_type text,media_url text,file_name text,file_size bigint,reply_to uuid,reply_body text,created_at timestamptz,read_count bigint)
-language sql stable security definer set search_path=public,pg_temp as $
+language sql stable security definer set search_path=public,pg_temp as $$
  select m.id,m.room_id,m.sender_id,m.body,m.message_type,m.media_url,m.file_name,m.file_size,m.reply_to,
  case when replied.deleted_at is null then coalesce(nullif(replied.body,''),replied.file_name) else null end,m.created_at,
  (select count(*) from public.student_social_room_beta_reads rr where rr.room_id=m.room_id and rr.user_id<>m.sender_id and (rr.last_read_at,rr.last_read_id)>=(m.created_at,m.id))
@@ -155,13 +155,13 @@ language sql stable security definer set search_path=public,pg_temp as $
  where m.room_id=p_room and m.deleted_at is null and auth.uid() is not null and public.student_is_social_room_member(p_room)
    and (p_before is null or m.created_at<p_before or (m.created_at=p_before and p_before_id is not null and m.id<p_before_id))
  order by m.created_at desc,m.id desc limit greatest(1,least(coalesce(p_limit,20),100))
-$;
+$$;
 revoke all on function public.student_get_room_messages_beta_v2(uuid,timestamptz,uuid,int) from public,anon;
 grant execute on function public.student_get_room_messages_beta_v2(uuid,timestamptz,uuid,int) to authenticated;
 
 create or replace function public.student_send_room_message_beta_v2(
  p_room uuid,p_body text,p_type text default 'text',p_media_url text default null,p_file_name text default null,p_reply_to uuid default null,p_file_size bigint default null)
-returns uuid language plpgsql security definer set search_path=public,pg_temp as $
+returns uuid language plpgsql security definer set search_path=public,pg_temp as $$
 declare uid uuid:=auth.uid(); rid uuid; member_role_value text; room_data jsonb; typ text:=lower(coalesce(nullif(p_type,''),'text')); permitted boolean;
 begin
  select me.member_role,to_jsonb(r) into member_role_value,room_data from public.student_social_room_members me join public.student_social_rooms r on r.id=me.room_id where me.room_id=p_room and me.user_id=uid;
@@ -177,7 +177,7 @@ begin
  values(p_room,uid,left(coalesce(p_body,''),8000),typ,p_media_url,p_file_name,p_reply_to,p_file_size) returning id into rid;
  update public.student_social_rooms set updated_at=now() where id=p_room;
  return rid;
-end $;
+end $$;
 revoke all on function public.student_send_room_message_beta_v2(uuid,text,text,text,text,uuid,bigint) from public,anon;
 grant execute on function public.student_send_room_message_beta_v2(uuid,text,text,text,text,uuid,bigint) to authenticated;
 
@@ -198,7 +198,7 @@ create policy beta_typing_member_select on public.student_chat_typing_beta for s
 );
 create index if not exists student_beta_typing_user_expiry on public.student_chat_typing_beta(user_id,expires_at);
 create or replace function public.student_set_chat_typing_beta(p_kind text,p_thread uuid,p_typing boolean)
-returns void language plpgsql security definer set search_path=public,pg_temp as $
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
 declare uid uuid:=auth.uid();
 begin
  if uid is null or not coalesce((p_kind='direct' and public.student_is_chat_member(p_thread,uid)) or (p_kind='room' and public.student_is_social_room_member(p_thread)),false) then raise exception 'not_chat_member' using errcode='42501'; end if;
@@ -207,23 +207,23 @@ begin
   insert into public.student_chat_typing_beta(thread_kind,thread_id,user_id,expires_at) values(p_kind,p_thread,uid,now()+interval '8 seconds')
   on conflict(thread_kind,thread_id,user_id) do update set expires_at=excluded.expires_at;
  else delete from public.student_chat_typing_beta where thread_kind=p_kind and thread_id=p_thread and user_id=uid; end if;
-end $;
+end $$;
 revoke all on function public.student_set_chat_typing_beta(text,uuid,boolean) from public,anon;
 grant execute on function public.student_set_chat_typing_beta(text,uuid,boolean) to authenticated;
 create or replace function public.student_get_chat_typing_beta(p_kind text,p_thread uuid)
-returns table(user_id uuid,full_name text,expires_at timestamptz) language sql stable security definer set search_path=public,pg_temp as $
+returns table(user_id uuid,full_name text,expires_at timestamptz) language sql stable security definer set search_path=public,pg_temp as $$
  select t.user_id,p.full_name,t.expires_at from public.student_chat_typing_beta t join public.profiles p on p.id=t.user_id
  where t.thread_kind=p_kind and t.thread_id=p_thread and t.user_id<>auth.uid() and t.expires_at>now()
  and auth.uid() is not null
  and ((p_kind='direct' and public.student_is_chat_member(p_thread,auth.uid())) or (p_kind='room' and public.student_is_social_room_member(p_thread)))
  order by t.expires_at desc,t.user_id limit 10
-$;
+$$;
 revoke all on function public.student_get_chat_typing_beta(text,uuid) from public,anon;
 grant execute on function public.student_get_chat_typing_beta(text,uuid) to authenticated;
-do $ begin
+do $$ begin
  if exists(select 1 from pg_publication where pubname='supabase_realtime') and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='student_chat_typing_beta') then
   alter publication supabase_realtime add table public.student_chat_typing_beta;
  end if;
-end $;
+end $$;
 
 commit;

@@ -285,7 +285,7 @@ fun ProfileScreen(
                             usernameAvailable == false -> "اسم المستخدم غير متاح"
                             else -> "يجب التحقق من توفر اسم المستخدم"
                         }
-                        Text(checkText, color = if (usernameAvailable == true) Color(0xFF16803C) else StudentMuted, fontSize = 12.sp)
+                        Text(checkText, color = if (usernameAvailable == true) MaterialTheme.colorScheme.tertiary else StudentMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -327,11 +327,12 @@ fun ProfileScreen(
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = 20.dp)
     ) {
         item {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StudentOutlinedCard(Modifier.fillMaxWidth().padding(horizontal = StudentDimens.ScreenPadding, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(StudentDimens.ContentGap)) {
                 ProfileHeader(profile, stats, showPostsStat = postsVisible) { profile.avatarUrl?.let { avatarPreview = it } }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { editor = ProfileEditorState(profile); message = null }, modifier = Modifier.weight(1f)) {
@@ -349,6 +350,7 @@ fun ProfileScreen(
                 }
                 if (locked) Text("تعديل البيانات الأساسية بعد: " + profileLockTime(remaining), color = StudentMuted, fontSize = 11.sp)
                 message?.let { Text(it, color = StudentMuted) }
+            }
             }
         }
         if (visibleTab >= 0) {
@@ -423,7 +425,7 @@ private fun ProfileStat(value: Int?, label: String) {
 internal fun ProfileTabStrip(tab: Int, postsVisible: Boolean, reelsVisible: Boolean, onSelect: (Int) -> Unit) {
     val tabs = listOfNotNull(0.takeIf { postsVisible }, 1.takeIf { reelsVisible })
     if (tabs.isEmpty()) return
-    TabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0)) {
+    TabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary) {
         tabs.forEach { key ->
             Tab(selected = tab == key, onClick = { onSelect(key) },
                 icon = { Icon(if (key == 0) Icons.Rounded.GridOn else Icons.Rounded.SmartDisplay, null) },

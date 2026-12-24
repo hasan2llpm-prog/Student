@@ -8,6 +8,10 @@ import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -122,18 +126,20 @@ internal fun ChatAttachmentCard(session:StudentSession,attachment:ChatAttachment
             }
         }
     }
-    Row(Modifier.widthIn(min=170.dp,max=280.dp).clickable(enabled=!downloading,onClick=open).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        Surface(Modifier.size(44.dp),shape=CircleShape,color=Color(0xFF2A8DCD)) {
+    Row(Modifier.widthIn(min=170.dp,max=280.dp).clip(RoundedCornerShape(StudentDimens.ControlRadius))
+        .background(textColor.copy(alpha=.08f)).border(.5.dp,textColor.copy(alpha=.18f),RoundedCornerShape(StudentDimens.ControlRadius))
+        .clickable(enabled=!downloading,onClick=open).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
+        Surface(Modifier.size(44.dp),shape=CircleShape,color=textColor.copy(alpha=.13f),contentColor=textColor) {
             Box(contentAlignment=Alignment.Center) {
-                if(downloading) { val value=progress;if(value==null)CircularProgressIndicator(Modifier.size(30.dp),color=Color.White,strokeWidth=2.dp) else CircularProgressIndicator(progress=value,modifier=Modifier.size(30.dp),color=Color.White,strokeWidth=2.dp) }
-                else Icon(if(cached?.exists()==true) Icons.Rounded.OpenInNew else if(attachment.type in setOf("video","audio"))Icons.Rounded.PlayArrow else Icons.Rounded.Download,"فتح أو تحميل",tint=Color.White)
+                if(downloading) { val value=progress;if(value==null)CircularProgressIndicator(Modifier.size(30.dp),color=textColor,strokeWidth=2.dp) else CircularProgressIndicator(progress=value,modifier=Modifier.size(30.dp),color=textColor,strokeWidth=2.dp) }
+                else Icon(if(cached?.exists()==true) Icons.Rounded.OpenInNew else if(attachment.type in setOf("video","audio"))Icons.Rounded.PlayArrow else Icons.Rounded.Download,"فتح أو تحميل",tint=textColor)
             }
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(attachment.filename,maxLines=3,overflow=TextOverflow.Ellipsis,color=textColor,fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(attachment.filename,maxLines=3,overflow=TextOverflow.Ellipsis,color=textColor,fontSize=14.sp,fontWeight=FontWeight.Medium)
             val size=attachment.sizeBytes ?: cached?.length()
-            Text(when{failure->"تعذر التحميل، اضغط للمحاولة";downloading->"جارٍ التحميل";else->listOfNotNull(attachment.extension.uppercase().takeIf{it.isNotBlank()},size?.let(::readableFileSize)).joinToString(" • ").ifBlank{"مرفق"}},color=textColor.copy(alpha=.75f),fontSize=11.sp)
+            Text(when{failure->"تعذر التحميل، اضغط للمحاولة";downloading->"جارٍ التحميل";else->listOfNotNull(attachment.extension.uppercase().takeIf{it.isNotBlank()},size?.let(::readableFileSize)).joinToString(" • ").ifBlank{"مرفق"}},color=textColor.copy(alpha=.90f),fontSize=12.sp)
         }
     }
 }
@@ -173,37 +179,42 @@ internal fun ChatAttachmentViewer(api:SupabaseApi,session:StudentSession,attachm
     if(readerGateOpen && manager!=null)StudentFeatureGateDialog(manager,StudentFeature.FILE_READER,onDismiss={readerGateOpen=false},onAvailable={readerGateOpen=false;readerOpen=true})
     LaunchedEffect(readerActive){if(!readerActive)readerOpen=false}
     Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.surface) {
+        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground) {
             val local=file
             if(readerOpen && local!=null && readerActive) {
                 // The shared Reader renders PDF pages continuously and text using tappable words.
                 Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text(saveStatus ?: attachment.filename,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                        IconButton(onClick={save.launch(attachment.filename)}){Icon(Icons.Rounded.Download,"حفظ في الهاتف")}
+                    Surface(color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=StudentDimens.ScreenPadding,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(saveStatus ?: attachment.filename,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            IconButton(onClick={save.launch(attachment.filename)}){Icon(Icons.Rounded.Download,"حفظ في الهاتف",tint=MaterialTheme.colorScheme.primary)}
+                        }
                     }
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                     Box(Modifier.weight(1f)) { InteractiveFileReaderScreen(api=api,session=session,onBack=onClose,initialFile=local,initialFileName=attachment.filename) }
                 }
-            } else Column(Modifier.fillMaxSize().padding(14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(attachment.filename,Modifier.weight(1f),maxLines=2,fontWeight=FontWeight.Bold)
-                    IconButton(onClick={save.launch(attachment.filename)},enabled=local!=null){Icon(Icons.Rounded.Download,"حفظ في الهاتف")}
-                    IconButton(onClick=onClose){Icon(Icons.Rounded.Close,"إغلاق")}
+            } else Column(Modifier.fillMaxSize().padding(StudentDimens.ScreenPadding),horizontalAlignment=Alignment.CenterHorizontally) {
+                Surface(shape=RoundedCornerShape(StudentDimens.CardRadius),color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface,border=androidx.compose.foundation.BorderStroke(.5.dp,MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(attachment.filename,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                        IconButton(onClick={save.launch(attachment.filename)},enabled=local!=null){Icon(Icons.Rounded.Download,"حفظ في الهاتف")}
+                        IconButton(onClick=onClose){Icon(Icons.Rounded.Close,"إغلاق")}
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
                     when {
-                        error!=null -> Column(horizontalAlignment=Alignment.CenterHorizontally){Text(error.orEmpty(),color=MaterialTheme.colorScheme.error);TextButton(onClick={retry++}){Text("إعادة المحاولة")}}
-                        local==null -> Column(horizontalAlignment=Alignment.CenterHorizontally){val value=progress;if(value==null)CircularProgressIndicator()else CircularProgressIndicator(progress=value);Text("جارٍ تحميل المرفق",Modifier.padding(12.dp))}
+                        error!=null -> Surface(shape=RoundedCornerShape(StudentDimens.CardRadius),color=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer) { Column(Modifier.padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){Icon(Icons.Rounded.ErrorOutline,null,Modifier.size(28.dp));Text(error.orEmpty(),style=MaterialTheme.typography.bodyMedium);OutlinedButton(onClick={retry++}){Text("إعادة المحاولة")}} }
+                        local==null -> Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){val value=progress;if(value==null)CircularProgressIndicator(Modifier.size(36.dp),strokeWidth=3.dp)else CircularProgressIndicator(progress=value,modifier=Modifier.size(36.dp),strokeWidth=3.dp);Text("جارٍ تحميل المرفق",style=MaterialTheme.typography.bodyMedium);if(value!=null)Text("${(value*100).toInt()}%",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                         image -> AsyncImage(local,attachment.filename,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                         playable -> AndroidView(modifier=Modifier.fillMaxSize(),factory={ctx->
                             VideoView(ctx).apply{val controller=MediaController(ctx);controller.setAnchorView(this);setMediaController(controller);setOnErrorListener{_,_,_->error="تعذر تشغيل المرفق.";true};setVideoURI(Uri.fromFile(local));setOnPreparedListener{start()};video=this}
                         })
                         readable && readerVisible -> Button(onClick={if(readerActive)readerOpen=true else readerGateOpen=true}){Text("فتح القارئ")}
-                        readable -> Text("الملف متاح للحفظ")
+                        readable -> Text("الملف متاح للحفظ",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         else -> Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.InsertDriveFile,null,Modifier.size(56.dp),tint=MaterialTheme.colorScheme.primary);Text("هذا النوع متاح للحفظ، ولا يدعم القارئ معاينته.")}
                     }
                 }
-                saveStatus?.let{Text(it)}
+                saveStatus?.let{status->Text(status,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.labelLarge,color=if(status.startsWith("تم"))MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)}
                 if(local!=null&&!readable&&!image&&!playable)OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
             }
         }

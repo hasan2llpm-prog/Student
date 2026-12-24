@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,7 +46,8 @@ data class StoryEditDraft(
     val textScale: Float = 1f,
     val textOffset: Offset = Offset.Zero,
     val sticker: String? = null,
-    val cropRatio: Float = 9f / 16f
+    val cropRatio: Float = 9f / 16f,
+    val textColorArgb: Int = 0xFFFFFFFF.toInt()
 )
 
 @Composable
@@ -56,6 +60,8 @@ fun StoryComposerScreen(
     onPickAnother: () -> Unit,
     onPublish: (StoryEditDraft) -> Unit
 ) {
+    val foreground = rememberStoryForeground()
+    val isImage = mediaType == "image"
     var caption by remember(uri) { mutableStateOf(initialCaption) }
     var textMode by remember(uri) { mutableStateOf(false) }
     var drawMode by remember(uri) { mutableStateOf(false) }
@@ -71,17 +77,28 @@ fun StoryComposerScreen(
     var currentStroke by remember(uri) { mutableStateOf<List<Offset>>(emptyList()) }
     val colors = listOf(Color.White, Color.Black, Color(0xFFE76F51), Color(0xFFD69E2E), Color(0xFF0F766E), Color(0xFF4F46E5))
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AsyncImage(uri, "معاينة القصة", Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation; scaleX = scale; scaleY = scale }, contentScale = ContentScale.Crop)
+    Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }) {
+        if (isImage) {
+            AsyncImage(uri, "معاينة القصة",
+                Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation; scaleX = scale; scaleY = scale },
+                contentScale = ContentScale.Crop)
+        } else if (!busy && foreground) {
+            // An actual local video preview rather than trying to decode the video as an image.
+            StudentLocalVideoPreview(uri, Modifier.fillMaxSize())
+        }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.08f)))
 
-        if (drawMode) {
+        if (isImage && drawMode && !busy) {
             Canvas(
                 Modifier.fillMaxSize().onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }.pointerInput(uri, drawMode) {
                     detectDragGestures(
                         onDragStart = { currentStroke = listOf(it) },
-                        onDrag = { change, _ -> currentStroke = currentStroke + change.position },
-                        onDragEnd = { if (currentStroke.isNotEmpty()) strokes.add(currentStroke); currentStroke = emptyList() }
+                        onDrag = { change, _ ->
+                            change.consume()
+                            if (currentStroke.size < 2000) currentStroke = currentStroke + change.position
+                        },
+                        onDragEnd = { if (currentStroke.isNotEmpty() && strokes.size < 80) strokes.add(currentStroke); currentStroke = emptyList() },
+                        onDragCancel = { currentStroke = emptyList() }
                     )
                 }
             ) {
@@ -102,7 +119,7 @@ fun StoryComposerScreen(
                 fontSize = (26f * textScale).sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center).offset { androidx.compose.ui.unit.IntOffset(textOffset.x.toInt(), textOffset.y.toInt()) }.pointerInput(caption) {
-                    detectDragGestures { change, dragAmount -> change.consume(); textOffset += dragAmount }
+                    detectDragGestures { change, dragAmount -> if (isImage && !busy) { change.consume(); textOffset += dragAmount } }
                 }.padding(28.dp)
             )
         }
@@ -112,14 +129,14 @@ fun StoryComposerScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose, enabled = !busy) { Icon(Icons.Rounded.Close, "إلغاء", tint = Color.White) }
                 Text(if (mediaType == "video") "تحرير الفيديو" else "تحرير الصورة", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onPublish(StoryEditDraft(caption.trim(), rotation, scale, strokes.toList(), canvasSize, textScale, textOffset, sticker, cropRatio)) }, enabled = !busy) {
+                TextButton(onClick = { onPublish(StoryEditDraft(caption.trim(), rotation, scale, strokes.toList(), canvasSize, textScale, textOffset, sticker, cropRatio, textColor.toArgb())) }, enabled = !busy) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                     else { Text("مشاركة", color = Color.White, fontWeight = FontWeight.Bold); Spacer(Modifier.width(4.dp)); Icon(Icons.Rounded.Check, null, tint = Color.White) }
                 }
             }
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().navigationBarsPadding().heightIn(max = 310.dp).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (textMode) {
                 OutlinedTextField(
                     value = caption,
@@ -127,10 +144,12 @@ fun StoryComposerScreen(
                     placeholder = { Text("اكتب شيئًا...") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
+                    maxLines = 3,
+                    enabled = !busy,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.Black.copy(alpha = .5f), focusedContainerColor = Color.Black.copy(alpha = .5f), unfocusedTextColor = Color.White, focusedTextColor = Color.White, unfocusedLabelColor = Color.White, focusedLabelColor = Color.White)
                 )
             }
-                if (mediaType == "image") {
+                if (isImage && !busy) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EditorTool(Icons.Rounded.RotateRight, "تدوير") { rotation = (rotation + 90f) % 360f }
                     Text("تكبير", color = Color.White, fontSize = 11.sp)
@@ -143,22 +162,40 @@ fun StoryComposerScreen(
                     }
                 }
                 }
-            if (textMode && caption.isNotBlank()) {
+            if (isImage && !busy && textMode && caption.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("حجم النص", color = Color.White, fontSize = 11.sp)
                     Slider(value = textScale, onValueChange = { textScale = it }, valueRange = .7f..2f, modifier = Modifier.weight(1f))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                EditorTool(Icons.Rounded.Refresh, "استبدال") { onPickAnother() }
-                EditorTool(Icons.Rounded.FormatColorText, "نص") { textMode = !textMode; drawMode = false }
-                EditorTool(Icons.Rounded.Gesture, "رسم") { drawMode = !drawMode; textMode = false }
-                EditorTool(Icons.Rounded.EmojiEmotions, "ملصق") { sticker = if (sticker == null) "✨" else null }
-                colors.forEach { color ->
-                    Surface(Modifier.size(27.dp).clickable { textColor = color }, shape = CircleShape, color = color, border = androidx.compose.foundation.BorderStroke(if (textColor == color) 3.dp else 1.dp, Color.White)) { Box(Modifier.fillMaxSize()) }
+            if (!busy) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    EditorTool(Icons.Rounded.Refresh, "استبدال") { onPickAnother() }
+                    EditorTool(Icons.Rounded.FormatColorText, if (isImage) "نص" else "وصف") {
+                        textMode = !textMode; drawMode = false
+                    }
+                    if (isImage) {
+                        EditorTool(Icons.Rounded.Gesture, "رسم") { drawMode = !drawMode; textMode = false }
+                        EditorTool(Icons.Rounded.EmojiEmotions, "ملصق") { sticker = if (sticker == null) "✨" else null }
+                    }
+                }
+                if (isImage) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        colors.forEach { color ->
+                            Surface(
+                                Modifier.size(27.dp).clickable { textColor = color }, shape = CircleShape,
+                                color = color,
+                                border = androidx.compose.foundation.BorderStroke(if (textColor == color) 3.dp else 1.dp, Color.White)
+                            ) { Box(Modifier.fillMaxSize()) }
+                        }
+                    }
                 }
             }
-            Text("اسحب للرسم، أضف نصًا، ثم شارك قصتك", color = Color.White.copy(alpha = .8f), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text(
+                if (isImage) "اسحب للرسم، أضف نصًا، ثم شارك قصتك" else "اكتب وصف الفيديو ثم شاركه",
+                color = Color.White.copy(alpha = .8f), fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
     }
 }

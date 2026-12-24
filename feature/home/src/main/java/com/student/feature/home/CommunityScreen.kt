@@ -97,8 +97,8 @@ fun CommunityScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA))) {
-        Surface(color = Color(0xFFF5F7FA), shadowElevation = 0.dp) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 0.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("المجتمع", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = StudentText)
@@ -112,7 +112,7 @@ fun CommunityScreen(
         Card(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clickable(onClick = onCreatePost),
             shape = RoundedCornerShape(10.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
         ) {
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Edit, null, tint = StudentTeal)
@@ -188,7 +188,7 @@ private fun CommunityPostCard(
 
     Card(
         Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface), border = BorderStroke(1.dp, StudentBorder)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +234,7 @@ private fun CommunityPostCard(
     LaunchedEffect(postId){refresh()}
     LaunchedEffect(focusCommentId,comments){val id=focusCommentId?:return@LaunchedEffect;val flat=comments.filter{it.parentId==null}.flatMap{c->listOf(c)+comments.filter{it.parentId==c.id}};val idx=flat.indexOfFirst{it.id==id};if(idx>=0)state.scrollToItem(idx)}
     deleting?.let{c->AlertDialog(onDismissRequest={deleting=null},title={Text("حذف التعليق؟")},text={Text("سيتم حذف التعليق من المنشور.")},confirmButton={Button(onClick={scope.launch{busy=true;withContext(Dispatchers.IO){api.deleteComment(session,c.id)}.onSuccess{deleting=null;refresh()};busy=false}}){Text("حذف")}},dismissButton={TextButton(onClick={deleting=null}){Text("إلغاء")}})}
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).imePadding()){
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()){
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onClose){Icon(Icons.Rounded.ArrowBack,"رجوع")};Text("التعليقات والردود",fontWeight=FontWeight.Black,style=MaterialTheme.typography.titleLarge)};HorizontalDivider()
         LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             items(comments.filter{it.parentId==null},key={it.id}){c->CommentLine(api,session,c,{replyTo=c;editing=null},{editing=c;replyTo=null;text=c.content},{deleting=c});comments.filter{it.parentId==c.id}.forEach{r->Box(Modifier.padding(start=28.dp)){CommentLine(api,session,r,{replyTo=c;editing=null},{editing=r;replyTo=null;text=r.content},{deleting=r})}}}
@@ -249,6 +249,6 @@ private fun CommunityPostCard(
     fun refresh(){scope.launch{reactions=withContext(Dispatchers.IO){api.commentReactionCount(session,c.id).getOrDefault(0)};mine=withContext(Dispatchers.IO){api.myCommentReaction(session,c.id).getOrNull()}}}
     LaunchedEffect(c.id){refresh()}
     Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
-        Text(c.authorName,fontWeight=FontWeight.Bold);Text(c.content);Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)){Text(prettyTime(c.createdAt)+(if(c.editedAt!=null)" • معدّل" else ""),Modifier.weight(1f),color=StudentMuted,fontSize=10.sp);TextButton(onClick=onReply,contentPadding=PaddingValues(horizontal=5.dp)){Text("رد",fontSize=10.sp)};TextButton(onClick={scope.launch{val next=if(mine=="❤️")null else "❤️";withContext(Dispatchers.IO){api.setCommentReaction(session,c.id,next)}.onSuccess{mine=next;refresh()}}},contentPadding=PaddingValues(horizontal=5.dp)){Text("${if(mine!=null)mine else "♡"} $reactions",fontSize=10.sp)};if(c.userId==session.userId){TextButton(onClick=onEdit,contentPadding=PaddingValues(horizontal=5.dp)){Text("تعديل",fontSize=10.sp)};TextButton(onClick=onDelete,contentPadding=PaddingValues(horizontal=5.dp)){Text("حذف",fontSize=10.sp,color=Color(0xFFC62828))}}}
+        Text(c.authorName,fontWeight=FontWeight.Bold);Text(c.content);Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)){Text(prettyTime(c.createdAt)+(if(c.editedAt!=null)" • معدّل" else ""),Modifier.weight(1f),color=StudentMuted,fontSize=10.sp);TextButton(onClick=onReply,contentPadding=PaddingValues(horizontal=5.dp)){Text("رد",fontSize=10.sp)};TextButton(onClick={scope.launch{val next=if(mine=="❤️")null else "❤️";withContext(Dispatchers.IO){api.setCommentReaction(session,c.id,next)}.onSuccess{mine=next;refresh()}}},contentPadding=PaddingValues(horizontal=5.dp)){Text("${if(mine!=null)mine else "♡"} $reactions",fontSize=10.sp)};if(c.userId==session.userId){TextButton(onClick=onEdit,contentPadding=PaddingValues(horizontal=5.dp)){Text("تعديل",fontSize=10.sp)};TextButton(onClick=onDelete,contentPadding=PaddingValues(horizontal=5.dp)){Text("حذف",fontSize=10.sp,color=MaterialTheme.colorScheme.error)}}}
     }
 }

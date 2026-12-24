@@ -654,7 +654,7 @@ private fun ReelPage(
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.clickable(onClick = onProfile)) {
-                    StudentName(reel.authorName, reel.authorVerified, reel.authorVerificationColor)
+                    StudentName(reel.authorName, reel.authorVerified, reel.authorVerificationColor, color = Color.White)
                     Text("@${reel.authorUsername}", color = Color.White.copy(alpha = .82f), fontSize = 10.sp)
                 }
                 if (!reel.following) {
@@ -972,8 +972,8 @@ private fun ReelShareSheet(
                         Surface(
                             modifier = Modifier.fillMaxWidth().clickable(enabled = !sending) { selectedPerson = user },
                             shape = RoundedCornerShape(18.dp),
-                            color = Color.White,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, StudentBorder.copy(alpha = .65f))
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 StudentAvatar(user.fullName, user.avatarUrl, user.profileFrameUrl, 44.dp)

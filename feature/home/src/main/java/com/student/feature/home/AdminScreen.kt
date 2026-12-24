@@ -2,6 +2,7 @@ package com.student.feature.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -169,7 +170,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
     }.ifEmpty { listOf("dashboard") }
     LaunchedEffect(allowedTabs) { if (tabKey !in allowedTabs) tabKey = allowedTabs.first() }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = cfg.int("admin.horizontal_padding_dp", 10, 4, 24).dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = cfg.int("admin.horizontal_padding_dp", 10, 4, 24).dp)) {
 
         if (checked && !allowed) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -186,19 +187,31 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
 
         Surface(
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 2.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.primary,
-            shadowElevation = StudentDimens.SoftElevation
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("STUDENT ADMIN", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .72f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(cfg.string("admin.header_title", "لوحة الإدارة"), fontWeight = FontWeight.Black, fontSize = 24.sp, color = MaterialTheme.colorScheme.onPrimary)
-                        Text("إدارة واضحة ومقسمة لكل أجزاء التطبيق", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .72f), fontSize = 11.sp)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(Modifier.size(46.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("STUDENT ADMIN", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(cfg.string("admin.header_title", "لوحة الإدارة"), fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text("إدارة واضحة ومقسمة لكل أجزاء التطبيق", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     if (cfg.bool("admin.show_refresh", true)) {
-                        FilledTonalButton(onClick = { refresh() }, enabled = !loading) { Text("تحديث") }
+                        FilledTonalButton(onClick = { refresh() }, enabled = !loading,
+                            shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp)); Text("تحديث")
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,12 +223,17 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
         }
 
         message?.let {
-                Surface(
+            Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Text(it, Modifier.padding(10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 12.sp)
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                    Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
@@ -237,7 +255,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                         "update" -> "التحديث الإجباري"
                         else -> "الإدارة"
                     },
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
             }
@@ -267,15 +285,15 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 item {
                     OutlinedTextField(userQuery,{userQuery=it.take(100)},label={Text("البحث بالاسم أو اليوزر أو البريد")},singleLine=true,modifier=Modifier.fillMaxWidth(),
                         trailingIcon={IconButton(onClick={refresh()},enabled=!loading){Icon(Icons.Rounded.Search,"بحث")}})
-                    Text("المستخدمون المعروضون: ${users.size}",color=StudentMuted,fontSize=12.sp,modifier=Modifier.padding(6.dp))
+                    Text("المستخدمون المعروضون: ${users.size}",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp,modifier=Modifier.padding(6.dp))
                     OutlinedButton(onClick={bulkGiftOpen=true},enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("هدية ألماس عامة")}
                 }
                 items(users, key = { it.id }) { user ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { selected = user },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3))
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(13.dp),
@@ -285,15 +303,15 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(user.fullName, fontWeight = FontWeight.Bold, color = StudentText)
+                                    Text(user.fullName, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     VerificationBadge(user.isVerified, roleVerificationColor(user.role), size = 16.dp)
                                 }
-                                Text("@${user.username}", color = StudentMuted, fontSize = 11.sp)
+                                Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 if(user.banned) Text("محظور",color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=11.sp)
-                                Text(user.email, color = StudentMuted, fontSize = 10.sp)
-                                Text(prettyTime(user.createdAt), color = Color(0xFF98A2B1), fontSize = 9.sp)
+                                Text(user.email, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                Text(prettyTime(user.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             }
-                            Text("إدارة", color = StudentBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("إدارة", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -310,7 +328,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                     },enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("عرض المزيد")}
                 }
                 if (users.isEmpty() && checked && !loading) {
-                    item { Text("لا يوجد مستخدمون لعرضهم.", color = StudentMuted, modifier = Modifier.padding(14.dp)) }
+                    item { Text("لا يوجد مستخدمون لعرضهم.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(14.dp)) }
                 }
             }
 
@@ -329,7 +347,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("نشر إشعار للجميع", fontWeight = FontWeight.Black, fontSize = 19.sp, color = StudentText)
+                Text("نشر إشعار للجميع", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = MaterialTheme.colorScheme.onSurface)
                 OutlinedTextField(
                     value = broadcastTitle,
                     onValueChange = { broadcastTitle = it },
@@ -362,7 +380,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                     },
                     enabled = !loading && broadcastTitle.isNotBlank() && broadcastBody.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = StudentBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text("نشر الآن") }
             }
             "operations" -> AdminOperationsPane(api, session, { message = it }, initialSection = operationsSection, showTabs = false)
@@ -387,10 +405,13 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
 
 @Composable
 private fun AdminMetricChip(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = Color(0xFF1F2937)) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
-            Text(label, color = Color(0xFF9CA3AF), fontSize = 9.sp)
+    val color = MaterialTheme.colorScheme
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = color.surfaceVariant,
+        border = BorderStroke(1.dp, color.outlineVariant)) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(value, color = color.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(label, color = color.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -427,14 +448,14 @@ private fun AdminGiftDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text(user.fullName, fontWeight = FontWeight.Black)
-                Text("@${user.username}", color = StudentMuted, fontSize = 11.sp)
+                Text(user.fullName, fontWeight = FontWeight.Bold)
+                Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("إدارة الحساب والهدايا", color = StudentMuted, fontSize = 12.sp)
-                TabRow(selectedTabIndex = giftTab, containerColor = Color.Transparent, contentColor = StudentBlue) {
+                Text("إدارة الحساب والهدايا", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                TabRow(selectedTabIndex = giftTab, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary) {
                     Tab(selected = giftTab == 0, onClick = { giftTab = 0 }, text = { Text("توثيق", fontSize = 11.sp) })
                     Tab(selected = giftTab == 1, onClick = { giftTab = 1 }, text = { Text("إطار", fontSize = 11.sp) })
                     Tab(selected = giftTab == 2, onClick = { giftTab = 2 }, text = { Text("علامة", fontSize = 11.sp) })
@@ -524,7 +545,7 @@ private fun AdminGiftDialog(
                     }
                 },
                 enabled = !loading && (giftTab != 2 || badgeLabel.isNotBlank()) && (giftTab != 3 || (amount.toIntOrNull() ?: 0) != 0),
-                colors = ButtonDefaults.buttonColors(containerColor = StudentBlue)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text(if (loading) "جارٍ الإرسال..." else "إرسال الهدية") }
         },
         dismissButton = {
@@ -580,7 +601,7 @@ private fun AdminDashboard(
     ) {
         groups.forEach { (groupTitle, groupItems) ->
             item(key = "header-$groupTitle") {
-                Text(groupTitle, fontWeight = FontWeight.Black, fontSize = 15.sp, color = StudentMuted, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                Text(groupTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
             }
             items(groupItems.size, key = { index -> "$groupTitle-${groupItems[index].first}" }) { index ->
                 val item = groupItems[index]
@@ -594,18 +615,18 @@ private fun AdminDashboard(
 @Composable
 private fun AdminDashboardItem(title:String, icon:ImageVector, onClick:()->Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick=onClick),
-        shape = MaterialTheme.shapes.medium,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = StudentDimens.SoftElevation
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Surface(Modifier.size(44.dp),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.secondaryContainer) {
-                Box(contentAlignment=Alignment.Center){Icon(icon,null,tint=MaterialTheme.colorScheme.onSecondaryContainer)}
+            Surface(Modifier.size(44.dp),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                Box(contentAlignment=Alignment.Center){Icon(icon,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)}
             }
             Spacer(Modifier.width(12.dp))
-            Text(title,Modifier.weight(1f),fontWeight=FontWeight.Black,color=MaterialTheme.colorScheme.onSurface)
+            Text(title,Modifier.weight(1f),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface)
             Icon(Icons.Rounded.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -624,16 +645,16 @@ private fun AdminRoomsControl(api: SupabaseApi, session: StudentSession, onMessa
     LaunchedEffect(Unit){reload()}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
         item{StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-            Text("إعدادات الغرف",fontWeight=FontWeight.Black,fontSize=19.sp)
+            Text("إعدادات الغرف",fontWeight=FontWeight.Bold,fontSize=19.sp)
             OutlinedTextField(price,{price=it.filter(Char::isDigit).take(7)},label={Text("سعر إنشاء الغرفة بالماس")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(micPrice,{micPrice=it.filter(Char::isDigit).take(7)},label={Text("سعر فتح مايك إضافي")},modifier=Modifier.fillMaxWidth())
             Row(verticalAlignment=Alignment.CenterVertically){Text("تفعيل الغرف",Modifier.weight(1f));Switch(settings.roomsEnabled,{settings=settings.copy(roomsEnabled=it)})}
             Row(verticalAlignment=Alignment.CenterVertically){Text("تفعيل الهدايا",Modifier.weight(1f));Switch(settings.giftsEnabled,{settings=settings.copy(giftsEnabled=it)})}
             Button(onClick={ if(!confirmSave){confirmSave=true;onMessage("اضغط حفظ مرة ثانية لتأكيد تغيير إعدادات الغرف.")} else scope.launch{loading=true;val next=settings.copy(creationPriceDiamonds=price.toIntOrNull()?:0,extraMicPriceDiamonds=micPrice.toIntOrNull()?:0,maxSpeakers=10);withContext(Dispatchers.IO){api.adminSetVoiceRoomSettingsV25(session,next)}.onSuccess{onMessage("تم تحديث إعدادات الغرف.");settings=next;confirmSave=false}.onFailure{onMessage(it.message?:"تعذر الحفظ")};loading=false}},enabled=!loading,modifier=Modifier.fillMaxWidth()){Text(if(confirmSave)"تأكيد الحفظ" else "حفظ الإعدادات")}
         }}}
-        item{Text("توسعة السعة",fontWeight=FontWeight.Black,fontSize=18.sp)}
-        items(tiers,key={it.capacity}){tier->StudentOutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Text("${tier.capacity} عضو",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text("${tier.diamonds} ♦",color=StudentBlue)}}}
-        item{Text("10 مايكات ثابتة: 5 أساسية و5 إضافية مدفوعة.",color=StudentMuted,fontSize=12.sp)}
+        item{Text("توسعة السعة",fontWeight=FontWeight.Bold,fontSize=18.sp)}
+        items(tiers,key={it.capacity}){tier->StudentOutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Text("${tier.capacity} عضو",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text("${tier.diamonds} ♦",color=MaterialTheme.colorScheme.primary)}}}
+        item{Text("10 مايكات ثابتة: 5 أساسية و5 إضافية مدفوعة.",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
     }
 }
 
@@ -665,8 +686,13 @@ private fun AdminUpdateControl(api:SupabaseApi, session:StudentSession, onMessag
         verticalArrangement=Arrangement.spacedBy(10.dp)
     ){
         item{
-            Surface(color=Color(0xFFFFF7E8),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){
-                Text("عند تفعيل التحديث الإجباري، أي نسخة أقل من أقل Version Code مسموح لن تدخل التطبيق حتى تتحدث.",Modifier.padding(13.dp),fontSize=12.sp,color=Color(0xFF7A4A00))
+            Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(16.dp),
+                modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("عند تفعيل التحديث الإجباري، أي نسخة أقل من أقل Version Code مسموح لن تدخل التطبيق حتى تتحدث.",
+                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSecondaryContainer)
+                }
             }
         }
         item{

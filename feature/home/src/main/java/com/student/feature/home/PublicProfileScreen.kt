@@ -148,12 +148,13 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            StudentOutlinedCard(Modifier.fillMaxWidth().padding(horizontal = StudentDimens.ScreenPadding, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(StudentDimens.ContentGap)) {
                 ProfileHeader(p, stats, showPostsStat = postsVisible) { p.avatarUrl?.let { avatarPreview = it } }
                 if (p.id != session.userId) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,9 +194,10 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { reportOpen = true }, modifier = Modifier.weight(1f)) { Text("إبلاغ") }
-                        TextButton(onClick = { blockConfirm = true }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFC62828))) { Text("حظر") }
+                        TextButton(onClick = { blockConfirm = true }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("حظر") }
                     }
                 }
+            }
             }
         }
         if (visibleTab >= 0) {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -149,31 +150,42 @@ fun SettingsScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(StudentDimens.ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(StudentDimens.ContentGap)
     ) {
         Text("إعدادات Student", style = MaterialTheme.typography.headlineSmall)
-        Text("الحساب: ${profile?.email.orEmpty()}")
-        Text(if (offlineMode) "الحالة: Offline" else "الحالة: متصل")
-        HorizontalDivider()
+        StudentOutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الحساب", style = MaterialTheme.typography.titleMedium)
+                Text(profile?.email.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium)
+                Text(if (offlineMode) "الحالة: غير متصل" else "الحالة: متصل",
+                    color = if (offlineMode) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        StudentAppearanceSection()
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+        StudentOutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("التفضيلات", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("توفير البيانات")
                 Text("تقليل التحميل غير الضروري", style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = dataSaver, onCheckedChange = { dataSaver = it })
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("التحديث التلقائي")
                 Text("تحديث المحتوى عند فتح الشاشة", style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = autoRefresh, onCheckedChange = { autoRefresh = it })
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("تذكير التعلم اليومي")
                 Text("إشعار يومي واحد لمتابعة الدرس أو المراجعة", style = MaterialTheme.typography.bodySmall)
@@ -189,7 +201,12 @@ fun SettingsScreen(
         }
 
         Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("مزامنة الحساب الآن") }
+        }
+        }
 
+        StudentOutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("الأمان والحساب", style = MaterialTheme.typography.titleMedium)
         OutlinedButton(
             onClick = { newEmail = profile?.email.orEmpty(); emailDialog = true },
             modifier = Modifier.fillMaxWidth()
@@ -215,13 +232,17 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         ) { Text("إرسال رابط استعادة كلمة المرور للبريد") }
 
+        }
+        }
+
         SettingsInfoSection(
             canOpenInternalSupport = profile?.isVerified == true || profile?.role == "admin",
             onOpenSupport = onOpenSupport,
             onError = { message = it }
         )
 
-        OutlinedButton(onClick = { logoutConfirm = true }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { logoutConfirm = true }, modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
             Text("تسجيل الخروج")
         }
 

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private fun destinationFromIntent(intent: Intent?): String? {
         if (intent == null) return null
+        if (StudentLegacyNotificationCleanup.shouldIgnoreIntent(intent)) return null
         if (intent.getStringExtra("student_destination") in setOf("update_ready", "update_downloading")) return null
         val data = intent.data
         if (data?.scheme == "student") {
@@ -125,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StudentLegacyNotificationCleanup.run(this)
         store = SessionStore(this)
         offline = OfflineStore(this)
         pendingDestination = destinationFromIntent(intent)
@@ -136,7 +138,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             StudentTheme {
                 // Reserve the IME inset at the app root; scrollable forms can keep focused fields visible.
-                Surface(Modifier.fillMaxSize().imePadding()) { StudentRoot() }
+                Surface(Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.background) { StudentRoot() }
             }
         }
     }

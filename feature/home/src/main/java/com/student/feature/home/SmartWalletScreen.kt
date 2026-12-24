@@ -32,9 +32,14 @@ internal fun SmartWalletScreen(api: SupabaseApi,session: StudentSession) {
             Text("تعذر جلب الرصيد.")
             TextButton(onClick={retry++}) { Text("إعادة المحاولة") }
         } else wallet?.let {
-            Text("💎",style=MaterialTheme.typography.displayMedium)
-            Text("رصيد الألماس",style=MaterialTheme.typography.titleMedium)
-            Text(it.diamonds.toString(),style=MaterialTheme.typography.displaySmall)
+            StudentOutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("💎",style=MaterialTheme.typography.displaySmall)
+                    Text("رصيد الألماس",style=MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.diamonds.toString(),style=MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
         } ?: CircularProgressIndicator()
     }
 }

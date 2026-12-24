@@ -16,26 +16,40 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-val StudentBlue = StudentPalette.Navy
+// Existing screen token names now follow the active theme where they are used as
+// UI colors. Deep navy remains a stable brand-panel color; explicit panel text
+// should use the corresponding on-color.
+val StudentBlue: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primary
 val StudentBlueDark = StudentPalette.NavyDark
-val StudentTeal = StudentPalette.Teal
-val StudentGold = StudentPalette.Gold
-val StudentCoral = StudentPalette.Coral
-val StudentText = StudentPalette.Ink
-val StudentMuted = StudentPalette.Muted
-val StudentBorder = StudentPalette.Border
-val StudentSoft = StudentPalette.SurfaceSoft
-val StudentMessageBg = StudentPalette.TealLight
+val StudentTeal: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.tertiary
+val StudentGold: Color
+    @Composable @ReadOnlyComposable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFBBF24) else StudentPalette.Gold
+val StudentCoral: Color
+    @Composable @ReadOnlyComposable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFDBA74) else StudentPalette.Coral
+val StudentText: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
+val StudentMuted: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
+val StudentBorder: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.outlineVariant
+val StudentSoft: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background
+val StudentMessageBg: Color
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.primaryContainer
 
 @Composable
 fun VerificationBadge(
@@ -96,35 +110,31 @@ fun StudentAvatar(
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.size(size + 10.dp), contentAlignment = Alignment.Center) {
-        if (!avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = "صورة الحساب",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-            )
-        } else {
-            Surface(
-                modifier = Modifier.size(size),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        name.trim().firstOrNull()?.toString()?.uppercase() ?: "S",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontSize = (size.value * 0.36f).sp,
-                        fontWeight = FontWeight.Black
+        Surface(
+            modifier = Modifier.size(size),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                // Initials stay available while the photo loads or when the connection fails.
+                Text(
+                    name.trim().firstOrNull()?.toString()?.uppercase() ?: "S",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = (size.value * 0.36f).sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (!avatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = avatarUrl, contentDescription = "صورة الحساب",
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape)
                     )
                 }
             }
         }
         if (!frameUrl.isNullOrBlank()) {
             if (frameUrl.startsWith("student-frame:")) {
-                NativeProfileFrame(frameUrl.substringAfter("student-frame:"), Modifier.fillMaxSize())
+                NativeProfileFrame(frameUrl.substringAfter("student-frame:"), Modifier.fillMaxSize(), animated = size >= 60.dp)
             } else {
                 AsyncImage(
                     model = frameUrl,
@@ -143,10 +153,12 @@ fun StudentName(
     verified: Boolean,
     verificationColor: String?,
     modifier: Modifier = Modifier,
-    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium,
+    color: Color = MaterialTheme.colorScheme.onSurface
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(name, style = style, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Text(name, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = style, fontWeight = FontWeight.SemiBold, color = color)
         VerificationBadge(verified, verificationColor)
     }
 }
@@ -155,9 +167,14 @@ fun StudentName(
 @Composable
 fun CustomProfileBadge(label: String?, colorValue: String?, modifier: Modifier = Modifier) {
     if (label.isNullOrBlank()) return
-    val bg = runCatching { Color(android.graphics.Color.parseColor(colorValue ?: "#0F766E")) }.getOrDefault(StudentTeal)
-    Surface(modifier = modifier, shape = RoundedCornerShape(999.dp), color = bg.copy(alpha = 0.12f), border = androidx.compose.foundation.BorderStroke(1.dp, bg.copy(alpha = 0.28f))) {
-        Text(label, color = bg, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+    val accent = runCatching { Color(android.graphics.Color.parseColor(colorValue ?: "#0F766E")) }.getOrDefault(StudentTeal)
+    val bg = accent.copy(alpha = 0.12f).compositeOver(MaterialTheme.colorScheme.surface)
+    val high = maxOf(bg.luminance(), accent.luminance())
+    val low = minOf(bg.luminance(), accent.luminance())
+    val foreground = if ((high + .05f) / (low + .05f) >= 4.5f) accent else MaterialTheme.colorScheme.onSurface
+    Surface(modifier = modifier, shape = RoundedCornerShape(999.dp), color = bg,
+        contentColor = foreground, border = androidx.compose.foundation.BorderStroke(StudentDimens.Hairline, accent.copy(alpha = 0.35f))) {
+        Text(label, color = foreground, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
 
@@ -166,11 +183,11 @@ fun StudentOutlinedCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-        Card(
-            modifier = modifier,
+    Card(
+        modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface),
+        border = androidx.compose.foundation.BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = StudentDimens.SoftElevation),
         content = content
     )
@@ -182,27 +199,36 @@ fun StudentLogo() {
         "Student",
         color = MaterialTheme.colorScheme.primary,
         fontSize = 25.sp,
-        fontWeight = FontWeight.Black,
-        fontStyle = FontStyle.Italic
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp
     )
 }
 
 
 @Composable
-private fun NativeProfileFrame(frameKey: String, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "studentFrame")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(animation = tween(2600, easing = LinearEasing)),
-        label = "frameRotation"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(animation = tween(900), repeatMode = RepeatMode.Reverse),
-        label = "framePulse"
-    )
+private fun NativeProfileFrame(frameKey: String, modifier: Modifier = Modifier, animated: Boolean = true) {
+    // Keep purchased frames animated on profile/large previews. Use a static ring in
+    // scrolling avatar lists to avoid dozens of continuous frame animations.
+    val rotation: Float
+    val pulse: Float
+    if (animated) {
+        val transition = rememberInfiniteTransition(label = "studentFrame")
+        val angle by transition.animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(animation = tween(4000, easing = LinearEasing)),
+            label = "frameRotation"
+        )
+        val alpha by transition.animateFloat(
+            initialValue = 0.78f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
+            label = "framePulse"
+        )
+        rotation = angle
+        pulse = alpha
+    } else {
+        rotation = 0f
+        pulse = 1f
+    }
     val colors = when (frameKey.lowercase()) {
         "fire" -> listOf(Color(0xFFFFD54F), Color(0xFFFF6D00), Color(0xFFE53935), Color(0xFFFFD54F))
         "blue-fire" -> listOf(Color(0xFF80D8FF), Color(0xFF2979FF), Color(0xFF00E5FF), Color(0xFF80D8FF))

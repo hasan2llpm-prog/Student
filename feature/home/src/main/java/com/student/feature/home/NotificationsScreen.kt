@@ -1,5 +1,6 @@
 package com.student.feature.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -7,7 +8,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -141,30 +145,51 @@ fun NotificationsScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (cfg.bool("notifications.show_header", true)) {
-            Column(Modifier.fillMaxWidth().padding(cfg.int("notifications.header_padding_dp", 12, 4, 24).dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(cfg.string("notifications.header_title", "الإشعارات"), style = MaterialTheme.typography.headlineSmall)
-                    if (cfg.bool("notifications.show_refresh", true)) {
-                        TextButton(onClick = { refresh() }, enabled = !loading) { Text("تحديث") }
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(cfg.int("notifications.header_padding_dp", 12, 4, 24).dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(cfg.string("notifications.header_title", "الإشعارات"),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                        if (cfg.bool("notifications.show_refresh", true)) {
+                            TextButton(onClick = { refresh() }, enabled = !loading) {
+                                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("تحديث")
+                            }
+                        }
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { controller.mark() },
-                        enabled = !loading && (state.unread > 0 || state.rows.any { !it.isRead })
-                    ) { Text("تحديد الكل كمقروء") }
-                    if (isAdmin) {
-                        Button(onClick = { broadcastOpen = true }, enabled = !loading) {
-                            Text("بث إشعار للجميع")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { controller.mark() },
+                            enabled = !loading && (state.unread > 0 || state.rows.any { !it.isRead }),
+                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.DoneAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                            Text("تحديد الكل كمقروء")
+                        }
+                        if (isAdmin) {
+                            Button(onClick = { broadcastOpen = true }, enabled = !loading,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                                Icon(Icons.Rounded.Campaign, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("بث إشعار للجميع")
+                            }
                         }
                     }
                 }
             }
         }
 
-        state.message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        state.message?.let { NotificationStatusBanner(it) }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -172,17 +197,23 @@ fun NotificationsScreen(
             contentPadding = PaddingValues(cfg.int("notifications.list_padding_dp", 12, 4, 24).dp),
             verticalArrangement = Arrangement.spacedBy(cfg.int("notifications.card_spacing_dp", 8, 2, 20).dp)
         ) {
-            if(requests.isNotEmpty()) item { Text("طلبات المتابعة",style=MaterialTheme.typography.titleMedium) }
+            if(requests.isNotEmpty()) item { NotificationSectionTitle("طلبات المتابعة") }
             items(requests,key={"request-"+it.id}){req->
-                ElevatedCard(Modifier.fillMaxWidth()){
-                    Column(Modifier.padding(12.dp)){
-                        Row(Modifier.clickable{onOpenTarget("profile/${req.sender.id}")},verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                            StudentAvatar(req.sender.fullName,req.sender.avatarUrl,req.sender.profileFrameUrl,42.dp)
-                            Spacer(Modifier.width(10.dp));Text(req.sender.fullName,style=MaterialTheme.typography.titleMedium)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable{onOpenTarget("profile/${req.sender.id}")},verticalAlignment=Alignment.CenterVertically) {
+                            StudentAvatar(req.sender.fullName,req.sender.avatarUrl,req.sender.profileFrameUrl,44.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(req.sender.fullName, style=MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("@${req.sender.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            Button(onClick={decision=req to true},enabled=!loading){Text("قبول")}
-                            OutlinedButton(onClick={decision=req to false},enabled=!loading){Text("رفض")}
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={decision=req to true},enabled=!loading, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)){Text("قبول")}
+                            OutlinedButton(onClick={decision=req to false},enabled=!loading, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)){Text("رفض")}
                         }
                     }
                 }
@@ -190,7 +221,7 @@ fun NotificationsScreen(
             val sections = state.rows.groupBy { smartSection(it.createdAt,now) }
             sections.forEach { (section,rows) ->
                 item(key="section-$section") {
-                    Text(section,Modifier.padding(vertical=10.dp),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                    NotificationSectionTitle(section)
                 }
                 items(rows,key={it.groupKey}) { n ->
                     SmartNotificationRow(n,now) {
@@ -208,7 +239,64 @@ fun NotificationsScreen(
             if(state.refreshError) item(key="retry-refresh") { TextButton(onClick={controller.refresh()}) { Text("إعادة جلب الإشعارات") } }
             if(loading) item { Box(Modifier.fillMaxWidth().padding(12.dp),contentAlignment=Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
             if(state.rows.isEmpty() && requests.isEmpty() && !loading && !state.refreshError && state.message==null)
-                item { Text("لا توجد إشعارات.",Modifier.padding(16.dp)) }
+                item { NotificationEmptyState() }
+        }
+    }
+}
+
+@Composable
+internal fun NotificationStatusBanner(message: String) {
+    val color = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp), color = color.surfaceVariant,
+        border = BorderStroke(1.dp, color.outlineVariant)
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Info, null, Modifier.size(18.dp), tint = color.primary)
+            Text(message, style = MaterialTheme.typography.bodySmall, color = color.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun NotificationSectionTitle(title: String) {
+    Text(title, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+internal fun NotificationEmptyState() {
+    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Rounded.NotificationsNone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(42.dp))
+        Text("لا توجد إشعارات.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+internal fun notificationEventVector(kind: String): ImageVector = when {
+    kind.contains("diamond", true) || kind == "wallet" -> Icons.Rounded.Diamond
+    kind.contains("like", true) || kind.contains("reaction", true) -> Icons.Rounded.Favorite
+    kind.contains("comment", true) || kind.contains("reply", true) || kind.contains("message", true) -> Icons.Rounded.ChatBubbleOutline
+    kind.contains("follow", true) || kind.contains("friend", true) -> Icons.Rounded.PersonAdd
+    else -> Icons.Rounded.NotificationsNone
+}
+
+@Composable
+internal fun notificationRowColor(isRead: Boolean): androidx.compose.ui.graphics.Color {
+    val color = MaterialTheme.colorScheme
+    return if (isRead) color.surface else lerp(color.surface, color.primaryContainer, .50f)
+}
+
+@Composable
+internal fun NotificationEventAvatar(kind: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val color = MaterialTheme.colorScheme
+    val icon = notificationEventVector(kind)
+    Surface(modifier = modifier.size(size), shape = CircleShape, color = color.primaryContainer) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = color.onPrimaryContainer, modifier = Modifier.size(size * .48f))
         }
     }
 }
@@ -219,37 +307,45 @@ private fun SmartNotificationRow(n: SmartNotification, now: Instant, onClick: ()
     val actor=n.actors.firstOrNull { it.name?.isNotBlank() == true || it.avatar?.isNotBlank() == true }
     val name=n.actorText()
     val color=MaterialTheme.colorScheme
-    val icon=n.icon()
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if(n.isRead) color.surface else color.primary.copy(alpha=0.07f))
-            .clickable(onClick=onClick).padding(12.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)
+    val kind = if (n.targetType == "wallet") "wallet" else n.kind
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = notificationRowColor(n.isRead),
+        border = BorderStroke(1.dp, if (n.isRead) color.outlineVariant else color.primary.copy(alpha = .42f))
     ) {
-        Box(Modifier.size(52.dp)) {
-            if(actor?.name!=null || actor?.avatar!=null)
-                StudentAvatar(actor?.name.orEmpty(),actor?.avatar,null,48.dp)
-            else Box(Modifier.size(48.dp).clip(CircleShape).background(color.secondaryContainer),contentAlignment=Alignment.Center) { Text(icon) }
-            if(actor!=null) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(color.surface),contentAlignment=Alignment.Center) {
-                Text(icon,color=if(icon=="♥") Color(0xFFE34D66) else color.primary,style=MaterialTheme.typography.labelMedium)
-            }
-        }
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text(buildAnnotatedString {
-                if(name.isNotBlank()) {
-                    withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(name) }
-                    append(" ")
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(52.dp)) {
+                if(actor?.name!=null || actor?.avatar!=null)
+                    StudentAvatar(actor?.name.orEmpty(),actor?.avatar,null,48.dp)
+                else NotificationEventAvatar(kind, size = 48.dp)
+                if(actor!=null) Surface(Modifier.align(Alignment.BottomEnd).size(22.dp),
+                    shape = CircleShape, color = color.primaryContainer,
+                    border = BorderStroke(1.dp, color.surface)) {
+                    Box(contentAlignment=Alignment.Center) {
+                        Icon(notificationEventVector(kind), null, tint = color.onPrimaryContainer, modifier = Modifier.size(13.dp))
+                    }
                 }
-                append(n.actionText())
-            },style=MaterialTheme.typography.bodyMedium,maxLines=4,overflow=TextOverflow.Ellipsis)
-            Text(smartTime(n.createdAt,now),color=color.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
-            if (n.targetAvailable == false)
-                Text("المحتوى لم يعد متاحًا", color = color.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-        }
-        if(!n.isRead) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2176F3)))
-        n.thumbnail?.takeIf { it.startsWith("https://",true) }?.let { url ->
-            AsyncImage(model=ImageRequest.Builder(context).data(url).size(128).crossfade(false).build(),
-                contentDescription="معاينة المحتوى",modifier=Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)),contentScale=ContentScale.Crop)
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                Text(buildAnnotatedString {
+                    if(name.isNotBlank()) {
+                        withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(name) }
+                        append(" ")
+                    }
+                    append(n.actionText())
+                }, style=MaterialTheme.typography.bodyMedium, color = color.onSurface, maxLines=4,overflow=TextOverflow.Ellipsis)
+                Text(smartTime(n.createdAt,now),color=color.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+                if (n.targetAvailable == false)
+                    Text("المحتوى لم يعد متاحًا", color = color.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
+            if(!n.isRead) Box(Modifier.size(8.dp).clip(CircleShape).background(color.primary))
+            n.thumbnail?.takeIf { it.startsWith("https://",true) }?.let { url ->
+                AsyncImage(model=ImageRequest.Builder(context).data(url).size(128).crossfade(false).build(),
+                    contentDescription="معاينة المحتوى",modifier=Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),contentScale=ContentScale.Crop)
+            }
         }
     }
 }

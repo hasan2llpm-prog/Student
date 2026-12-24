@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,8 +96,10 @@ private fun RemoteComponentView(
     onAction: (String) -> Unit,
 ) {
     val radius = component.style["radius"]?.toFloatOrNull()?.coerceIn(0f, 40f) ?: 16f
-    val bg = parseRemoteColor(component.style["background"], Color.White)
-    val fg = parseRemoteColor(component.style["text_color"], StudentText)
+    val bg = parseRemoteColor(component.style["background"], MaterialTheme.colorScheme.surface)
+    val fallbackText = if (component.style["background"].isNullOrBlank()) MaterialTheme.colorScheme.onSurface
+        else if (bg.luminance() > 0.179f) Color.Black else Color.White
+    val fg = parseRemoteColor(component.style["text_color"], fallbackText)
     when (component.type) {
         "divider" -> HorizontalDivider()
         "spacer" -> Spacer(Modifier.height((component.style["height"]?.toIntOrNull()?.coerceIn(1, 120) ?: 12).dp))

@@ -257,7 +257,7 @@ internal fun PostShareSheet(api: SupabaseApi, session: StudentSession, post: Pos
                     )
                 }
             }
-            message?.let { Text(it, color = if (it.startsWith("تم")) Color(0xFF16834A) else MaterialTheme.colorScheme.error) }
+            message?.let { Text(it, color = if (it.startsWith("تم")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(6.dp))
         }
     }

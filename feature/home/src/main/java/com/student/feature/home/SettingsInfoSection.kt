@@ -118,8 +118,8 @@ internal fun SettingsInfoSection(
     var selectedDocument by remember { mutableStateOf<LegalDocument?>(null) }
 
     HorizontalDivider()
-    Text("تواصل معنا", style = MaterialTheme.typography.titleLarge)
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    Text("تواصل معنا", style = MaterialTheme.typography.titleMedium)
+    StudentOutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             links.forEach { link ->
                 OutlinedButton(
@@ -160,8 +160,8 @@ internal fun SettingsInfoSection(
         }
     }
 
-    Text("معلومات عن التطبيق", style = MaterialTheme.typography.titleLarge)
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    Text("معلومات عن التطبيق", style = MaterialTheme.typography.titleMedium)
+    StudentOutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 appIcon?.let {

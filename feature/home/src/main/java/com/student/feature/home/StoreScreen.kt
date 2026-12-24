@@ -251,7 +251,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                             }.onFailure { message = it.message }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828))
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text("حذف") }
             },
             dismissButton = { TextButton(onClick = { deleteFrame = null }) { Text("إلغاء") } }
@@ -325,7 +325,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                 placeholder = { Text("ابحث عن منتج أو ميزة") }
             )
         }
-        message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = if (it.startsWith("تم")) Color(0xFF16803C) else StudentText, fontSize = 12.sp) }
+        message?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = if (it.startsWith("تم")) MaterialTheme.colorScheme.tertiary else StudentText, fontSize = 12.sp) }
 
         when (tabKey) {
             "products" -> LazyVerticalGrid(
@@ -341,8 +341,8 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { openProduct(p) },
                         shape = RoundedCornerShape(15.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface),
+                        border = BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -355,7 +355,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp))
                                     )
-                                    else -> Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(11.dp), color = Color(0xFFF4F7FB)) {
+                                    else -> Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Storefront, null, tint = StudentBlue) }
                                     }
                                 }
@@ -386,13 +386,13 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                             }
                         },
                         shape = RoundedCornerShape(15.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3))
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface),
+                        border = BorderStroke(StudentDimens.Hairline, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             AsyncImage(bg.imageUrl, bg.name, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(11.dp)), contentScale = ContentScale.Crop)
                             Text(bg.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            Text(if (bg.isOwned) "مملوكة" else "${bg.diamonds} ♦", color = if (bg.isOwned) Color(0xFF16803C) else StudentBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(if (bg.isOwned) "مملوكة" else "${bg.diamonds} ♦", color = if (bg.isOwned) MaterialTheme.colorScheme.tertiary else StudentBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -404,7 +404,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                             Text(o.productName, fontWeight = FontWeight.Bold)
                             Text("الحالة: ${orderStatusLabel(o.status)}", color = StudentMuted, fontSize = 12.sp)
                             Text("الدفع: ${paymentLabel(o.paymentMethod)}", color = StudentMuted, fontSize = 12.sp)
-                            Text(prettyTime(o.createdAt), color = Color(0xFF98A2B1), fontSize = 10.sp)
+                            Text(prettyTime(o.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                         }
                     }
                 }
@@ -434,8 +434,8 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (frame.isActive) Color(0xFFF3FAFF) else Color.White),
-                        border = BorderStroke(1.dp, if (frame.isActive) Color(0xFF9FD8FF) else Color(0xFFE9EDF3))
+                        colors = CardDefaults.cardColors(containerColor = if (frame.isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, contentColor = if (frame.isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface),
+                        border = BorderStroke(1.dp, if (frame.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             StudentAvatar("S", null, "student-frame:${frame.frameKey}", 58.dp)
@@ -460,7 +460,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                                         }
                                     }) { Text("تفعيل", color = StudentBlue) }
                                 }
-                                TextButton(onClick = { deleteFrame = frame }) { Text("حذف", color = Color(0xFFC62828), fontSize = 11.sp) }
+                                TextButton(onClick = { deleteFrame = frame }) { Text("حذف", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                             }
                         }
                     }
@@ -519,7 +519,7 @@ private fun StorePurchasePage(
     BackHandler(enabled = true) { if (!busy) { if (moneyMode) moneyMode = false else onBack() } }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = Color.White, shadowElevation = 2.dp) {
+        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = StudentDimens.SoftElevation) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { if (!busy) { if (moneyMode) moneyMode = false else onBack() } }) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
                 Text(if (moneyMode) "الدفع" else product.name, fontWeight = FontWeight.Black, fontSize = 20.sp)
@@ -542,8 +542,8 @@ private fun StorePurchasePage(
                         HorizontalDivider(color = StudentBorder)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("السعر", color = StudentMuted, modifier = Modifier.weight(1f))
-                            if (product.allowDiamonds && diamondsVisible) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Diamond, null, tint = StudentGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("${product.priceDiamonds}", fontWeight = FontWeight.Black, color = StudentBlueDark) }
-                            else if (product.allowMoney) Text("${product.priceMoney.toLong()} ${product.currency}", fontWeight = FontWeight.Black, color = StudentBlueDark)
+                            if (product.allowDiamonds && diamondsVisible) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Diamond, null, tint = StudentGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("${product.priceDiamonds}", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary) }
+                            else if (product.allowMoney) Text("${product.priceMoney.toLong()} ${product.currency}", fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -617,7 +617,7 @@ private fun StorePurchasePage(
                     ) { Text(if (busy) "جارٍ الإرسال..." else "تأكيد التحويل") }
                 }
             }
-            (localMessage ?: message)?.let { msg -> item { Text(msg, color = if (msg.startsWith("تم")) Color(0xFF16803C) else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } }
+            (localMessage ?: message)?.let { msg -> item { Text(msg, color = if (msg.startsWith("تم")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }

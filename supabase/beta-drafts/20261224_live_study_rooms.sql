@@ -473,7 +473,7 @@ select cron.schedule('student-study-room-cleanup-beta','* * * * *','select stude
 
 -- Only real member changes (join/leave/stage/host role), not heartbeat writes, invalidate room cards.
 create or replace function student_study_private.member_changed()
-returns trigger language plpgsql security definer set search_path=pg_catalog as $
+returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 declare rid uuid;
 begin
  if tg_op='DELETE' then rid:=old.room_id; else rid:=new.room_id; end if;
@@ -481,7 +481,7 @@ begin
     row(old.room_role,old.mic_state,old.mic_slot) then return null; end if;
  update public.student_voice_rooms set updated_at=now() where id=rid and study_room_beta;
  return null;
-end $;
+end $$;
 revoke all on function student_study_private.member_changed() from public,anon,authenticated;
 drop trigger if exists student_study_member_change_beta on public.student_voice_room_members;
 create trigger student_study_member_change_beta after insert or delete or update of room_role,mic_state,mic_slot

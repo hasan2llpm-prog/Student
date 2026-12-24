@@ -56,8 +56,8 @@ fun SuggestionsScreen(api: SupabaseApi, session: StudentSession, onOpenProfile: 
                             StudentName(user.fullName, user.isVerified, user.verificationColor)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text("@${user.username}", color = StudentMuted, style = MaterialTheme.typography.bodySmall)
-                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp), color = if (user.role.equals("teacher", true)) Color(0xFFFFEAEA) else Color(0xFFEAF4FF)) {
-                                    Text(if (user.role.equals("teacher", true)) "مدرس" else "طالب", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 8.sp, color = if (user.role.equals("teacher", true)) Color(0xFFB32424) else StudentBlue)
+                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp), color = if (user.role.equals("teacher", true)) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer) {
+                                    Text(if (user.role.equals("teacher", true)) "مدرس" else "طالب", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 8.sp, color = if (user.role.equals("teacher", true)) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                             if (user.commonReasons.isNotEmpty()) Text(user.commonReasons.take(2).joinToString(" • "), color = StudentMuted, style = MaterialTheme.typography.labelSmall)
@@ -73,7 +73,7 @@ fun SuggestionsScreen(api: SupabaseApi, session: StudentSession, onOpenProfile: 
                                 }
                             },
                             enabled = busyId != user.id,
-                            colors = ButtonDefaults.buttonColors(containerColor = if (following) Color(0xFFE9EDF3) else StudentBlue, contentColor = if (following) StudentText else Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = if (following) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary, contentColor = if (following) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary)
                         ) { Text(if (following) "متابَع" else "متابعة") }
                     }
                 }

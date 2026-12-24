@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,7 +33,7 @@ fun ResetPasswordScreen(
     var localMessage by remember { mutableStateOf<String?>(null) }
     var confirmSave by remember { mutableStateOf(false) }
 
-    Surface(Modifier.fillMaxSize(), color = Color.White) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -45,35 +44,31 @@ fun ResetPasswordScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                "Student",
-                color = Color(0xFF152238),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Black
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("تعيين كلمة مرور جديدة", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("اكتب كلمة مرور جديدة لحسابك ثم أكدها.", color = Color(0xFF77818C), fontSize = 12.sp)
+            AuthBrandHeader("استعادة الحساب")
             Spacer(Modifier.height(20.dp))
+            Text("تعيين كلمة مرور جديدة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("اكتب كلمة مرور جديدة لحسابك ثم أكدها.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(24.dp))
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, Color(0xFFE1E5EA)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                modifier = Modifier.widthIn(max=440.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Column(Modifier.padding(18.dp)) {
+                Column(Modifier.padding(20.dp)) {
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it; localMessage = null },
                         label = { Text("كلمة المرور الجديدة") },
+                        leadingIcon = { AuthFieldIcon(AuthGlyph.LOCK) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !busy,
-                        shape = RoundedCornerShape(13.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
@@ -81,22 +76,19 @@ fun ResetPasswordScreen(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it; localMessage = null },
                         label = { Text("تأكيد كلمة المرور") },
+                        leadingIcon = { AuthFieldIcon(AuthGlyph.LOCK) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !busy,
-                        shape = RoundedCornerShape(13.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     (localMessage ?: message)?.let {
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            it,
-                            color = if (it.startsWith("تم")) Color(0xFF16803C) else MaterialTheme.colorScheme.error,
-                            fontSize = 12.sp
-                        )
+                        AuthStatusMessage(it)
                     }
 
                     Spacer(Modifier.height(16.dp))
@@ -111,16 +103,16 @@ fun ResetPasswordScreen(
                             }
                         },
                         enabled = !busy && password.length >= 8 && confirmPassword.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = RoundedCornerShape(13.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = Color.White)
+                        if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         else Text("حفظ كلمة المرور", fontWeight = FontWeight.Bold)
                     }
                     TextButton(
                         onClick = onCancel,
                         enabled = !busy,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                        modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min=48.dp)
                     ) { Text("العودة لتسجيل الدخول") }
                 }
             }
@@ -129,21 +121,26 @@ fun ResetPasswordScreen(
 
     if (confirmSave) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = !busy, onClick = { confirmSave = false }) { Text("رجوع") }
-                    Text("تأكيد تغيير كلمة المرور", fontWeight = FontWeight.Black)
+                    Text("تأكيد تغيير كلمة المرور", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                HorizontalDivider()
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.weight(1f).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("هل تريد اعتماد كلمة المرور الجديدة لهذا الحساب؟")
+                    Surface(color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(16.dp), border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant), modifier=Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(20.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                            AuthFieldIcon(AuthGlyph.LOCK)
+                            Text("هل تريد اعتماد كلمة المرور الجديدة لهذا الحساب؟",style=MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     Button(
                         enabled = !busy,
                         onClick = { confirmSave = false; onSave(password) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().heightIn(min=52.dp), shape=RoundedCornerShape(16.dp)
                     ) { Text("تأكيد") }
-                    OutlinedButton(enabled = !busy, onClick = { confirmSave = false }, modifier = Modifier.fillMaxWidth()) { Text("إلغاء") }
+                    OutlinedButton(enabled = !busy, onClick = { confirmSave = false }, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)) { Text("إلغاء") }
                 }
             }
         }

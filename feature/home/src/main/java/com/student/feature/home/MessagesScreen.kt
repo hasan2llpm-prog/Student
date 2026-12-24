@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
@@ -64,9 +65,26 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val MsgOrange = Color(0xFF2A8DCD)
-private val MsgOrangeSoft = Color(0xFFE5F2FA)
-private val MsgBg = Color(0xFFE6EDF2)
+// Chat takes its colors from the app's active Material scheme, including dark mode.
+private val ChatAccent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val ChatOnAccent: Color @Composable get() = MaterialTheme.colorScheme.onPrimary
+private val ChatSoft: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
+private val ChatOnSoft: Color @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+private val ChatBg: Color @Composable get() = MaterialTheme.colorScheme.background
+private val ChatSurface: Color @Composable get() = MaterialTheme.colorScheme.surface
+private val ChatText: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+private val ChatMuted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val ChatBorder: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+private val ChatSuccess: Color @Composable get() = if(ChatSurface.luminance()<.35f) Color(0xFF86EFAC) else Color(0xFF166534)
+
+private data class ChatBubbleColors(val container:Color,val text:Color,val meta:Color,val read:Color)
+@Composable private fun chatBubbleColors(mine:Boolean):ChatBubbleColors {
+    val scheme=MaterialTheme.colorScheme
+    val dark=scheme.surface.luminance()<.35f
+    val bg=if(mine){if(dark)scheme.primaryContainer else scheme.primary}else scheme.surfaceVariant
+    val content=if(mine){if(dark)scheme.onPrimaryContainer else scheme.onPrimary}else scheme.onSurfaceVariant
+    return ChatBubbleColors(bg,content,content.copy(alpha=.82f),if(mine && !dark)Color(0xFFD9F0FF) else if(mine)Color(0xFF93C5FD)else scheme.primary)
+}
 
 private data class PendingAttachmentUi(
     val uri: android.net.Uri? = null,
@@ -740,7 +758,7 @@ fun MessagesScreen(
         AlertDialog(
             onDismissRequest = { deleteRoomMessage = null },
             title = { Text("حذف الرسالة؟") }, text = { Text("سيتم حذف هذه الرسالة من القناة أو المجموعة.") },
-            confirmButton = { Button(onClick = { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.deleteSocialRoomMessage(session,target.id)}; busy=false; r.onSuccess{deleteRoomMessage=null;currentRoom?.let{loadRoomMessages(it,true)}}.onFailure{error=it.message} } }, colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC62828))){Text("حذف")} },
+            confirmButton = { Button(onClick = { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.deleteSocialRoomMessage(session,target.id)}; busy=false; r.onSuccess{deleteRoomMessage=null;currentRoom?.let{loadRoomMessages(it,true)}}.onFailure{error=it.message} } }, colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text("حذف")} },
             dismissButton = { TextButton(onClick={deleteRoomMessage=null}){Text("إلغاء")} }
         )
     }
@@ -749,7 +767,7 @@ fun MessagesScreen(
         AlertDialog(
             onDismissRequest = { deleteMessage = null },
             title = { Text("حذف الرسالة؟") }, text = { Text("سيتم حذف هذه الرسالة من المحادثة.") },
-            confirmButton = { Button(onClick = { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.deleteMessage(session,target.id)}; busy=false; r.onSuccess{deleteMessage=null;current?.let{loadMessages(it,true)}}.onFailure{error=it.message} } }, colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC62828))){Text("حذف")} },
+            confirmButton = { Button(onClick = { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.deleteMessage(session,target.id)}; busy=false; r.onSuccess{deleteMessage=null;current?.let{loadMessages(it,true)}}.onFailure{error=it.message} } }, colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text("حذف")} },
             dismissButton = { TextButton(onClick={deleteMessage=null}){Text("إلغاء")} }
         )
     }
@@ -762,7 +780,7 @@ fun MessagesScreen(
             confirmButton = {
                 Button(
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError),
                     onClick = {
                         scope.launch {
                             busy = true
@@ -849,17 +867,17 @@ private fun MessagesHomeList(
     var mutedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val visibleConversations = conversations.filter { query.isBlank() || it.title.contains(query,true) || it.lastMessage.contains(query,true) }
         .sortedByDescending { it.id in pinnedIds }
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA))) {
+    Column(Modifier.fillMaxSize().background(ChatBg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("الرسائل", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = StudentText)
-                Text("تواصل مع زملائك ومجتمعاتك", color = StudentMuted, fontSize = 12.sp)
+                Text("الرسائل", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = ChatText)
+                Text("تواصل مع زملائك ومجتمعاتك", color = ChatMuted, style=MaterialTheme.typography.bodySmall)
             }
-            Surface(shape = CircleShape, color = MsgOrangeSoft) {
-                Icon(Icons.Rounded.MarkUnreadChatAlt, null, tint = MsgOrange, modifier = Modifier.padding(10.dp).size(22.dp))
+            Surface(shape = CircleShape, color = ChatSoft, contentColor = ChatOnSoft) {
+                Icon(Icons.Rounded.MarkUnreadChatAlt, null, tint = ChatOnSoft, modifier = Modifier.padding(10.dp).size(22.dp))
             }
         }
-        Surface(color=Color.White,shadowElevation=1.dp) {
+        Surface(color=ChatSurface,shadowElevation=0.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 OutlinedTextField(
                     value=query,
@@ -869,7 +887,7 @@ private fun MessagesHomeList(
                     placeholder={Text(if(tab==0)"بحث في المحادثات" else "بحث في القنوات والمجموعات")},
                     modifier=Modifier.fillMaxWidth(),
                     singleLine=true,
-                    shape=RoundedCornerShape(22.dp)
+                    shape=RoundedCornerShape(StudentDimens.ControlRadius)
                 )
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected=tab==0,onClick={onTab(0)},label={Text("المحادثات")},leadingIcon={Icon(Icons.Rounded.Chat,null)},modifier=Modifier.weight(1f))
@@ -877,7 +895,8 @@ private fun MessagesHomeList(
                 }
             }
         }
-        error?.let { Text(it,Modifier.padding(12.dp),color=if(it.startsWith("تم"))Color(0xFF16803C) else MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=12.sp) }
+        if(busy && ((tab==0&&conversations.isEmpty())||(tab==1&&rooms.isEmpty()))) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it,Modifier.padding(12.dp),color=if(it.startsWith("تم"))ChatSuccess else MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=12.sp) }
         if(tab==0) {
             Column(Modifier.fillMaxSize()) {
                 if (followers.isNotEmpty()) {
@@ -891,15 +910,15 @@ private fun MessagesHomeList(
                                 Box {
                                     StudentAvatar(user.fullName, user.avatarUrl, user.profileFrameUrl, 52.dp)
                                     if (isUserActive(user.lastActiveAt)) {
-                                        Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(Color(0xFF22C55E), CircleShape).border(2.dp, Color.White, CircleShape))
+                                        Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(ChatSuccess, CircleShape).border(2.dp, ChatSurface, CircleShape))
                                     }
                                 }
-                                Text(user.fullName, maxLines = 1, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                Text(presenceText(user.lastActiveAt), maxLines = 1, fontSize = 8.sp, color = if (isUserActive(user.lastActiveAt)) Color(0xFF16834A) else StudentMuted)
+                                Text(user.fullName, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium, color=ChatText)
+                                Text(presenceText(user.lastActiveAt), maxLines = 1, fontSize = 10.sp, color = if (isUserActive(user.lastActiveAt)) ChatSuccess else ChatMuted)
                             }
                         }
                     }
-                    HorizontalDivider(color = StudentBorder, modifier = Modifier.padding(top = 8.dp))
+                    HorizontalDivider(color = ChatBorder, modifier = Modifier.padding(top = 8.dp))
                 }
             LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(visibleConversations,key={it.id}) { conv ->
@@ -908,7 +927,7 @@ private fun MessagesHomeList(
                             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 FilledTonalButton(onClick = { pinnedIds = if (conv.id in pinnedIds) pinnedIds - conv.id else pinnedIds + conv.id; swipedConversationId = null }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (conv.id in pinnedIds) "إلغاء التثبيت" else "تثبيت", fontSize = 10.sp) }
                                 FilledTonalButton(onClick = { mutedIds = if (conv.id in mutedIds) mutedIds - conv.id else mutedIds + conv.id; swipedConversationId = null }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (conv.id in mutedIds) "إلغاء الكتم" else "كتم", fontSize = 10.sp) }
-                                FilledTonalButton(onClick = { swipedConversationId = null; onDeleteConversation(conv) }, contentPadding = PaddingValues(horizontal = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFFFE5E5))) { Text("حذف", color = Color(0xFFB42318), fontSize = 10.sp) }
+                                FilledTonalButton(onClick = { swipedConversationId = null; onDeleteConversation(conv) }, contentPadding = PaddingValues(horizontal = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer)) { Text("حذف", color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 10.sp) }
                             }
                         }
                         Row(Modifier.fillMaxWidth().offset { IntOffset(if (swipedConversationId == conv.id) -260 else 0, 0) }.pointerInput(conv.id) {
@@ -916,22 +935,22 @@ private fun MessagesHomeList(
                                 if (dragAmount < -18f) swipedConversationId = conv.id
                                 if (dragAmount > 18f) swipedConversationId = null
                             }
-                        }.clip(RoundedCornerShape(18.dp)).background(Color.White).border(1.dp, StudentBorder, RoundedCornerShape(18.dp)).combinedClickable(onClick={ if (swipedConversationId == conv.id) swipedConversationId = null else onOpenConversation(conv) },onLongClick={swipedConversationId=conv.id}).padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        }.clip(RoundedCornerShape(StudentDimens.CardRadius)).background(ChatSurface).border(.5.dp, ChatBorder, RoundedCornerShape(StudentDimens.CardRadius)).combinedClickable(onClick={ if (swipedConversationId == conv.id) swipedConversationId = null else onOpenConversation(conv) },onLongClick={swipedConversationId=conv.id}).padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         Box {
                             Box(Modifier.clickable { conv.otherUserId?.let(onOpenProfile) }) { StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,54.dp) }
-                            if (isUserActive(conv.lastActiveAt)) Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(Color(0xFF22C55E),CircleShape).border(2.dp,Color.White,CircleShape))
+                            if (isUserActive(conv.lastActiveAt)) Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(ChatSuccess,CircleShape).border(2.dp, ChatSurface, CircleShape))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment=Alignment.CenterVertically) { StudentName(conv.title,conv.isVerified,conv.verificationColor); Spacer(Modifier.width(6.dp)); RolePill(conv.otherRole) }
-                            Text(presenceText(conv.lastActiveAt), maxLines=1, color=if(isUserActive(conv.lastActiveAt)) Color(0xFF16834A) else StudentMuted, fontSize=10.sp)
-                            if(conv.lastMessage.isNotBlank()) Text(conv.lastMessage,maxLines=1,color=StudentMuted,fontSize=12.sp)
+                            Text(presenceText(conv.lastActiveAt), maxLines=1, color=if(isUserActive(conv.lastActiveAt)) ChatSuccess else ChatMuted, fontSize=10.sp)
+                            if(conv.lastMessage.isNotBlank()) Text(conv.lastMessage,maxLines=1,color=ChatMuted,fontSize=12.sp)
                         }
                         Column(horizontalAlignment=Alignment.End) {
-                            if (conv.lastMessageAt.isNotBlank()) Text(prettyTime(conv.lastMessageAt),fontSize=10.sp,color=StudentMuted)
-                            if (conv.lastSenderId == userId) Icon(if(conv.lastReadCount>0) Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(conv.lastReadCount>0) Color(0xFF1E88E5) else StudentMuted,modifier=Modifier.size(16.dp))
-                            if (conv.id in pinnedIds) Icon(Icons.Rounded.PushPin, "مثبت", tint = MsgOrange, modifier = Modifier.size(14.dp))
-                            if(conv.unreadCount>0 && conv.id !in mutedIds) Surface(shape=CircleShape,color=MsgOrange){Text(conv.unreadCount.toString(),Modifier.padding(horizontal=8.dp,vertical=4.dp),color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold)}
+                            if (conv.lastMessageAt.isNotBlank()) Text(prettyTime(conv.lastMessageAt),fontSize=11.sp,color=ChatMuted)
+                            if (conv.lastSenderId == userId) Icon(if(conv.lastReadCount>0) Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(conv.lastReadCount>0) ChatAccent else ChatMuted,modifier=Modifier.size(16.dp))
+                            if (conv.id in pinnedIds) Icon(Icons.Rounded.PushPin, "مثبت", tint = ChatAccent, modifier = Modifier.size(14.dp))
+                            if(conv.unreadCount>0 && conv.id !in mutedIds) Surface(shape=CircleShape,color=ChatAccent){Text(conv.unreadCount.toString(),Modifier.padding(horizontal=8.dp,vertical=4.dp),color=ChatOnAccent,fontSize=11.sp,fontWeight=FontWeight.Bold)}
                         }
                     }
                     }
@@ -941,14 +960,14 @@ private fun MessagesHomeList(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Button(onClick=onCreateRoom,modifier=Modifier.fillMaxWidth().padding(10.dp),colors=ButtonDefaults.buttonColors(containerColor=MsgOrange)) { Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("إنشاء مجموعة أو قناة") }
+                Button(onClick=onCreateRoom,modifier=Modifier.fillMaxWidth().padding(10.dp),colors=ButtonDefaults.buttonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)) { Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("إنشاء مجموعة أو قناة") }
                 LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     items(rooms.filter { query.isBlank() || it.name.contains(query,true) || it.description.contains(query,true) || it.username.orEmpty().contains(query,true) },key={it.id}) { room ->
-                        Card(Modifier.fillMaxWidth().clickable{onOpenRoom(room)},shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color.White),border=BorderStroke(1.dp,Color(0xFFF0DED0))) {
+                        Card(Modifier.fillMaxWidth().clickable{onOpenRoom(room)},shape=RoundedCornerShape(StudentDimens.CardRadius),colors=CardDefaults.cardColors(containerColor=ChatSurface),border=BorderStroke(.5.dp,ChatBorder)) {
                             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                if(!room.avatarUrl.isNullOrBlank()) AsyncImage(room.avatarUrl,"صورة",Modifier.size(50.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(50.dp),shape=CircleShape,color=MsgOrangeSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=MsgOrange)}}
-                                Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Black);Text(listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"},room.memberRole).joinToString(" • "),color=StudentMuted,fontSize=11.sp);if(room.lastMessage.isNotBlank())Text(room.lastMessage,maxLines=1,color=StudentMuted,fontSize=12.sp)else if(room.description.isNotBlank())Text(room.description,maxLines=1,color=StudentMuted,fontSize=11.sp)}
-                                Column(horizontalAlignment=Alignment.End){room.lastMessageAt?.let{Text(prettyTime(it),fontSize=10.sp,color=StudentMuted)};if(room.lastSenderId==userId)Icon(if(room.lastReadCount>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(room.lastReadCount>0)MsgOrange else StudentMuted,modifier=Modifier.size(15.dp));if(room.unreadCount>0)Surface(shape=CircleShape,color=MsgOrange){Text(room.unreadCount.toString(),Modifier.padding(horizontal=8.dp,vertical=4.dp),fontSize=11.sp,color=Color.White)}}
+                                if(!room.avatarUrl.isNullOrBlank()) AsyncImage(room.avatarUrl,"صورة",Modifier.size(50.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(50.dp),shape=CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=ChatOnSoft)}}
+                                Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,color=ChatText);Text(listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"},room.memberRole).joinToString(" • "),color=ChatMuted,fontSize=11.sp);if(room.lastMessage.isNotBlank())Text(room.lastMessage,maxLines=1,color=ChatMuted,fontSize=12.sp)else if(room.description.isNotBlank())Text(room.description,maxLines=1,color=ChatMuted,fontSize=11.sp)}
+                                Column(horizontalAlignment=Alignment.End){room.lastMessageAt?.let{Text(prettyTime(it),fontSize=10.sp,color=ChatMuted)};if(room.lastSenderId==userId)Icon(if(room.lastReadCount>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(room.lastReadCount>0)ChatAccent else ChatMuted,modifier=Modifier.size(15.dp));if(room.unreadCount>0)Surface(shape=CircleShape,color=ChatAccent){Text(room.unreadCount.toString(),Modifier.padding(horizontal=8.dp,vertical=4.dp),fontSize=11.sp,color=ChatOnAccent)}}
                             }
                         }
                     }
@@ -966,16 +985,16 @@ private fun MessagesHomeList(
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit,onCancelAction:()->Unit,onSend:()->Unit,onPin:(MessageItem)->Unit
 ) {
     val scrollScope = rememberCoroutineScope()
-    val cfg = LocalNativeRemoteConfig.current
-    val roomBg = cfg.color("messages.direct_background_color", MsgBg)
+    val roomBg = ChatBg
     Column(Modifier.fillMaxSize().background(roomBg).imePadding().navigationBarsPadding()) {
         ConversationHeader(conv,onBack,onProfile,typing)
+        if(busy&&messages.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
         conv.pinnedMessageId?.let { pinnedId ->
             val pinned=messages.firstOrNull { it.id==pinnedId }
-            Surface(color=MsgOrangeSoft,modifier=Modifier.fillMaxWidth().clickable {
+            Surface(color=ChatSoft,contentColor=ChatOnSoft,modifier=Modifier.fillMaxWidth().clickable {
                 val index=messages.indexOfFirst{it.id==pinnedId}
                 if(index>=0)scrollScope.launch{listState.animateScrollToItem(index + if(canLoadOlder)1 else 0)} else onLoadOlder()
-            }) { Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Icons.Rounded.PushPin,null,tint=MsgOrange);Spacer(Modifier.width(8.dp));Column { Text("الرسالة المثبتة",fontSize=12.sp,fontWeight=FontWeight.Bold,color=MsgOrange);Text(pinned?.let{it.body.ifBlank{it.fileName?:"مرفق"}} ?: "تحميل الرسائل الأقدم للوصول إليها",fontSize=11.sp,maxLines=1) } } }
+            }) { Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Icons.Rounded.PushPin,null,tint=ChatOnSoft);Spacer(Modifier.width(8.dp));Column { Text("الرسالة المثبتة",fontSize=12.sp,fontWeight=FontWeight.Bold,color=ChatOnSoft);Text(pinned?.let{it.body.ifBlank{it.fileName?:"مرفق"}} ?: "تحميل الرسائل الأقدم للوصول إليها",fontSize=11.sp,maxLines=1) } } }
         }
         error?.let{Text(it,Modifier.padding(horizontal=12.dp,vertical=4.dp),color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -1005,17 +1024,18 @@ private fun MessagesHomeList(
 ) {
     val scrollScope=rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
-    val roomBg = cfg.color("messages.room_background_color", MsgBg)
+    val roomBg = ChatBg
     Column(Modifier.fillMaxSize().background(roomBg).imePadding().navigationBarsPadding()) {
-        Surface(color=Color.White,shadowElevation=2.dp){Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"رجوع")};if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(44.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(44.dp),shape=CircleShape,color=MsgOrangeSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=MsgOrange)}};Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Black);Text(if(typingNames.isNotEmpty())typingNames.take(2).joinToString("، ")+" يكتب الآن…" else listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"}).joinToString(" • "),color=if(typingNames.isNotEmpty())MsgOrange else StudentMuted,fontSize=11.sp)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onAddMember){Icon(Icons.Rounded.PersonAdd,"إضافة عضو",tint=MsgOrange)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onManage){Icon(Icons.Rounded.Settings,"إدارة",tint=MsgOrange)}}}
+        Surface(color=ChatSurface,shadowElevation=0.dp,border=BorderStroke(.5.dp,ChatBorder)){Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"رجوع")};if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(44.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(44.dp),shape=CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=ChatOnSoft)}};Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,color=ChatText);Text(if(typingNames.isNotEmpty())typingNames.take(2).joinToString("، ")+" يكتب الآن…" else listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"}).joinToString(" • "),color=if(typingNames.isNotEmpty())ChatAccent else ChatMuted,fontSize=11.sp)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onAddMember){Icon(Icons.Rounded.PersonAdd,"إضافة عضو",tint=ChatAccent)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onManage){Icon(Icons.Rounded.Settings,"إدارة",tint=ChatAccent)}}}
+        if(busy&&messages.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
         room.pinnedMessageId?.let { pinnedId ->
-            Surface(color=MsgOrangeSoft,modifier=Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PushPin,null,tint=MsgOrange)
-                Column(Modifier.weight(1f).clickable { val index=messages.indexOfFirst{it.id==pinnedId};if(index>=0)scrollScope.launch{listState.animateScrollToItem(index+if(canLoadOlder)1 else 0)}else onPinned() }.padding(8.dp)) { Text("الرسالة المثبتة",fontWeight=FontWeight.Bold,color=MsgOrange,fontSize=12.sp);Text(room.pinnedBody?.takeIf{it.isNotBlank()} ?: room.pinnedFileName ?: "مرفق",maxLines=1,fontSize=11.sp) }
+            Surface(color=ChatSoft,contentColor=ChatOnSoft,modifier=Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PushPin,null,tint=ChatOnSoft)
+                Column(Modifier.weight(1f).clickable { val index=messages.indexOfFirst{it.id==pinnedId};if(index>=0)scrollScope.launch{listState.animateScrollToItem(index+if(canLoadOlder)1 else 0)}else onPinned() }.padding(8.dp)) { Text("الرسالة المثبتة",fontWeight=FontWeight.Bold,color=ChatOnSoft,fontSize=12.sp);Text(room.pinnedBody?.takeIf{it.isNotBlank()} ?: room.pinnedFileName ?: "مرفق",maxLines=1,fontSize=11.sp) }
                 if(room.canManage)IconButton(onClick={onPin(null)}){Icon(Icons.Rounded.Close,"إلغاء التثبيت")}
             } }
         }
-        error?.let{Text(it,Modifier.padding(10.dp),color=if(it.startsWith("تم"))Color(0xFF16803C) else MaterialTheme.colorScheme.error,fontSize=11.sp)}
+        error?.let{Text(it,Modifier.padding(10.dp),color=if(it.startsWith("تم"))ChatSuccess else MaterialTheme.colorScheme.error,fontSize=11.sp)}
         LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
             if(messages.isNotEmpty() && canLoadOlder) item(key="older-room") { OlderMessagesControl(loadingOlder,onLoadOlder) }
             items(messages,key={it.id}){m->RoomMessageLine(api,session,m,m.senderId==session.userId,room.canManage,messages.firstOrNull{it.id==m.replyTo},onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,onPin)}
@@ -1027,7 +1047,7 @@ private fun MessagesHomeList(
         val textAllowed = room.canSend("text")
         val mediaAllowed = room.canSend("image")
         val filesAllowed = room.canSend("file")
-        if(textAllowed || mediaAllowed || filesAllowed) Composer(input,onInput,onAttach,onCamera,onMic,onSticker,onSend,recording,editing!=null,onFocused={},textAllowed=textAllowed,mediaAllowed=mediaAllowed,filesAllowed=filesAllowed) else Surface(color=Color.White,shadowElevation=4.dp){Text("النشر متاح للمشرفين فقط.",Modifier.fillMaxWidth().padding(13.dp),color=StudentMuted,fontSize=11.sp,textAlign=TextAlign.Center)}
+        if(textAllowed || mediaAllowed || filesAllowed) Composer(input,onInput,onAttach,onCamera,onMic,onSticker,onSend,recording,editing!=null,onFocused={},textAllowed=textAllowed,mediaAllowed=mediaAllowed,filesAllowed=filesAllowed) else Surface(color=ChatSurface,shadowElevation=0.dp){Text("النشر متاح للمشرفين فقط.",Modifier.fillMaxWidth().padding(13.dp),color=ChatMuted,fontSize=11.sp,textAlign=TextAlign.Center)}
     }
 }
 
@@ -1038,11 +1058,10 @@ private fun MessagesHomeList(
 ){
     val scope=rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
-    val mineBubble = cfg.color("messages.room_bubble_mine_color", Color(0xFF1976D2))
-    val otherBubble = cfg.color("messages.room_bubble_other_color", Color(0xFF7E57C2))
-    val bodyColor = cfg.color("messages.room_text_color", Color.White)
-    val metaColor = cfg.color("messages.room_meta_text_color", Color.White.copy(alpha=.76f))
-    val bubbleRadius = cfg.int("messages.room_bubble_radius_dp", 18, 8, 32).dp
+    val bubbleColors=chatBubbleColors(mine)
+    val bodyColor=bubbleColors.text
+    val metaColor=bubbleColors.meta
+    val bubbleRadius=StudentDimens.CardRadius
     val bubbleMaxWidth = cfg.int("messages.room_bubble_max_width_dp", 330, 220, 380).dp
     var reaction by remember(m.id){mutableStateOf<String?>(null)}
     var reactionCount by remember(m.id){mutableIntStateOf(0)}
@@ -1060,7 +1079,9 @@ private fun MessagesHomeList(
                 Surface(
                     modifier=Modifier.swipeToChatReply(m.id) { onReply(m) }.combinedClickable(onClick={actionsOpen=true},onLongClick={actionsOpen=true}),
                     shape=if(mine)RoundedCornerShape(topStart=bubbleRadius,topEnd=bubbleRadius,bottomStart=4.dp,bottomEnd=bubbleRadius) else RoundedCornerShape(topStart=bubbleRadius,topEnd=bubbleRadius,bottomStart=bubbleRadius,bottomEnd=4.dp),
-                    color=if(mine)mineBubble else otherBubble,
+                    color=bubbleColors.container,
+                    contentColor=bubbleColors.text,
+                    border=BorderStroke(.5.dp, if(mine)bubbleColors.text.copy(alpha=.13f) else ChatBorder),
                     tonalElevation=0.dp,
                     shadowElevation=0.dp
                 ){
@@ -1072,9 +1093,9 @@ private fun MessagesHomeList(
                             else ChatAttachmentCard(session,ChatAttachment(url,m.messageType,m.fileName.orEmpty(),m.fileSize),bodyColor,onOpenFile)
                         }
                         Row(verticalAlignment=Alignment.CenterVertically){
-                            Text(prettyTime(m.createdAt),fontSize=9.sp,color=metaColor)
+                            Text(prettyTime(m.createdAt),fontSize=11.sp,color=metaColor)
                             if(reactionCount>0){Spacer(Modifier.width(5.dp));Text("${reaction?:"♡"} $reactionCount",fontSize=9.sp,color=metaColor)}
-                            m.readCount?.let{count->if(mine){Spacer(Modifier.width(4.dp));Icon(if(count>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(count>0)Color(0xFF65CDFF)else metaColor,modifier=Modifier.size(14.dp))}}
+                            m.readCount?.let{count->if(mine){Spacer(Modifier.width(4.dp));Icon(if(count>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(count>0)bubbleColors.read else metaColor,modifier=Modifier.size(14.dp))}}
                         }
                     }
                 }
@@ -1091,21 +1112,21 @@ private fun MessagesHomeList(
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(canModerate) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
                 if(mine&&m.messageType=="text") DropdownMenuItem(text={Text("تعديل")},leadingIcon={Icon(Icons.Rounded.Edit,null)},onClick={actionsOpen=false;onEdit(m)})
-                if(mine||canModerate) DropdownMenuItem(text={Text("حذف",color=Color(0xFFC62828))},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=Color(0xFFC62828))},onClick={actionsOpen=false;onDelete(m)})
+                if(mine||canModerate) DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=MaterialTheme.colorScheme.error)},onClick={actionsOpen=false;onDelete(m)})
             }
         }
     }
 }
 
 @Composable private fun ConversationHeader(conv:ConversationItem,onBack:()->Unit,onProfile:()->Unit,typing:Boolean){
-    Surface(color=Color.White,shadowElevation=2.dp){
-        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+    Surface(color=ChatSurface,shadowElevation=0.dp,border=BorderStroke(.5.dp,ChatBorder)){
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"رجوع")}
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable{onProfile()}.padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(StudentDimens.CardRadius)).clickable{onProfile()}.padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
                 StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,45.dp); Spacer(Modifier.width(9.dp))
-                Column { Row(verticalAlignment=Alignment.CenterVertically){StudentName(conv.title,conv.isVerified,conv.verificationColor);Spacer(Modifier.width(5.dp));RolePill(conv.otherRole)}; Text(if(typing)"يكتب الآن…" else presenceText(conv.lastActiveAt),fontSize=10.sp,color=if(typing || isUserActive(conv.lastActiveAt))MsgOrange else StudentMuted) }
+                Column { Row(verticalAlignment=Alignment.CenterVertically){StudentName(conv.title,conv.isVerified,conv.verificationColor);Spacer(Modifier.width(5.dp));RolePill(conv.otherRole)}; Text(if(typing)"يكتب الآن…" else presenceText(conv.lastActiveAt),fontSize=11.sp,color=if(typing || isUserActive(conv.lastActiveAt))ChatAccent else ChatMuted) }
             }
-            Icon(Icons.Rounded.MoreVert,null,tint=StudentMuted)
+            Icon(Icons.Rounded.MoreVert,null,tint=ChatMuted)
         }
     }
 }
@@ -1119,10 +1140,9 @@ private fun MessagesHomeList(
     val featureManager=LocalStudentFeatureManager.current
     val linkedReelId=messageReelId(m)
     var reelGateOpen by remember(m.id) { mutableStateOf(false) }
-    val cfg=LocalNativeRemoteConfig.current
-    val bubbleColor=if(mine) cfg.color("messages.direct_bubble_mine_color",Color(0xFFD8F5D0)) else cfg.color("messages.direct_bubble_other_color",Color.White)
-    val bubbleText=cfg.color("messages.direct_text_color",Color(0xFF1B2530))
-    val metaColor=cfg.color("messages.direct_meta_text_color",Color(0xFF60717E))
+    val bubbleColors=chatBubbleColors(mine)
+    val bubbleText=bubbleColors.text
+    val metaColor=bubbleColors.meta
     var reaction by remember(m.id){mutableStateOf<String?>(null)}
     var reactionCount by remember(m.id){mutableIntStateOf(0)}
     var actionsOpen by remember(m.id){mutableStateOf(false)}
@@ -1135,7 +1155,9 @@ private fun MessagesHomeList(
             Surface(
                 modifier = Modifier.widthIn(max=330.dp).swipeToChatReply(m.id) { if(m.deletedAt==null && !m.id.startsWith("local-"))onReply(m) }.combinedClickable(enabled=m.deletedAt==null && !m.id.startsWith("local-"),onClick={actionsOpen=true},onLongClick={actionsOpen=true}),
                 shape = if(mine) RoundedCornerShape(topStart=16.dp,topEnd=16.dp,bottomStart=4.dp,bottomEnd=16.dp) else RoundedCornerShape(topStart=16.dp,topEnd=16.dp,bottomStart=16.dp,bottomEnd=4.dp),
-                color = bubbleColor,
+                color = bubbleColors.container,
+                contentColor=bubbleColors.text,
+                border=BorderStroke(.5.dp,if(mine)bubbleColors.text.copy(alpha=.13f)else ChatBorder),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
@@ -1149,24 +1171,22 @@ private fun MessagesHomeList(
                         Surface(
                             modifier=Modifier.widthIn(max=280.dp).clickable(enabled=reelId.isNotBlank()){if(featureManager?.isActive(StudentFeature.REELS)!=false)onOpenReel(reelId)else reelGateOpen=true},
                             shape=RoundedCornerShape(16.dp),
-                            color=Color(0xFF111111)
+                            color=MaterialTheme.colorScheme.inverseSurface
                         ){
                             Column {
                                 if(!m.mediaUrl.isNullOrBlank()) AsyncImage(
                                     m.mediaUrl,"Reel",
                                     Modifier.fillMaxWidth().height(180.dp),
                                     contentScale=ContentScale.Crop
-                                ) else Box(Modifier.fillMaxWidth().height(130.dp),contentAlignment=Alignment.Center){
-                                    Icon(Icons.Rounded.SmartDisplay,null,tint=Color.White,modifier=Modifier.size(44.dp))
-                                }
+                                )
                                 Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-                                    Icon(Icons.Rounded.PlayCircle,null,tint=Color.White)
+                                    Icon(Icons.Rounded.PlayCircle,null,tint=MaterialTheme.colorScheme.inverseOnSurface)
                                     Spacer(Modifier.width(7.dp))
                                     Column(Modifier.weight(1f)){
-                                        Text("Reel من Student",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
-                                        if(m.body.isNotBlank())Text(m.body,color=Color.White.copy(alpha=.75f),maxLines=1,fontSize=10.sp)
+                                        Text("Reel من Student",color=MaterialTheme.colorScheme.inverseOnSurface,fontWeight=FontWeight.Bold,fontSize=12.sp)
+                                        if(m.body.isNotBlank())Text(m.body,color=MaterialTheme.colorScheme.inverseOnSurface.copy(alpha=.82f),maxLines=1,fontSize=10.sp)
                                     }
-                                    Icon(Icons.Rounded.ChevronRight,null,tint=Color.White)
+                                    Icon(Icons.Rounded.ChevronRight,null,tint=MaterialTheme.colorScheme.inverseOnSurface)
                                 }
                             }
                         }
@@ -1182,9 +1202,9 @@ private fun MessagesHomeList(
                     }
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(prettyTime(m.createdAt)+(if(m.editedAt!=null)" • معدّلة" else ""),fontSize=10.sp,color=metaColor)
+                    Text(prettyTime(m.createdAt)+(if(m.editedAt!=null)" • معدّلة" else ""),fontSize=11.sp,color=metaColor)
                     if(reactionCount>0){Spacer(Modifier.width(5.dp));Text("${reaction?:"♡"} $reactionCount",fontSize=10.sp,color=metaColor)}
-                    if(mine){Spacer(Modifier.width(3.dp));Icon(if(m.id.startsWith("local-")) Icons.Rounded.Schedule else if(m.readCount>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,null,tint=if(m.readCount>0)Color(0xFF1E88E5) else metaColor,modifier=Modifier.size(15.dp))}
+                    if(mine){Spacer(Modifier.width(3.dp));Icon(if(m.id.startsWith("local-")) Icons.Rounded.Schedule else if(m.readCount>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,null,tint=if(m.readCount>0)bubbleColors.read else metaColor,modifier=Modifier.size(15.dp))}
                 }
             }
             }
@@ -1200,7 +1220,7 @@ private fun MessagesHomeList(
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(onPin!=null) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
                 if(mine&&m.messageType=="text") DropdownMenuItem(text={Text("تعديل")},leadingIcon={Icon(Icons.Rounded.Edit,null)},onClick={actionsOpen=false;onEdit(m)})
-                if(mine) DropdownMenuItem(text={Text("حذف",color=Color(0xFFC62828))},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=Color(0xFFC62828))},onClick={actionsOpen=false;onDelete(m)})
+                if(mine) DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=MaterialTheme.colorScheme.error)},onClick={actionsOpen=false;onDelete(m)})
             }
         }
     }
@@ -1210,10 +1230,10 @@ private fun MessagesHomeList(
 private fun PendingAttachmentPreview(item: PendingAttachmentUi) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, StudentBorder.copy(alpha = .65f)),
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(StudentDimens.CardRadius),
+        color = ChatSurface, contentColor=ChatText,
+        border = BorderStroke(.5.dp, ChatBorder.copy(alpha = .65f)),
+        shadowElevation = 0.dp
     ) {
         Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -1229,9 +1249,9 @@ private fun PendingAttachmentPreview(item: PendingAttachmentUi) {
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(13.dp)),
                     contentScale = ContentScale.Crop
                 )
-                else -> Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(14.dp), color = StudentSoft) {
+                else -> Surface(modifier = Modifier.size(54.dp), shape = RoundedCornerShape(StudentDimens.ControlRadius), color = ChatSoft,contentColor=ChatOnSoft) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.InsertDriveFile, null, tint = StudentBlue, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Rounded.InsertDriveFile, null, tint = ChatOnSoft, modifier = Modifier.size(28.dp))
                     }
                 }
             }
@@ -1240,12 +1260,12 @@ private fun PendingAttachmentPreview(item: PendingAttachmentUi) {
                 Text(item.name, maxLines = 1, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(
                     item.status,
-                    color = if (item.status.startsWith("تم")) Color(0xFF16803C) else if (item.status.startsWith("تعذر")) MaterialTheme.colorScheme.error else StudentMuted,
+                    color = if (item.status.startsWith("تم")) ChatSuccess else if (item.status.startsWith("تعذر")) MaterialTheme.colorScheme.error else ChatMuted,
                     fontSize = 11.sp
                 )
             }
             if (item.status.startsWith("جار")) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else if (item.status.startsWith("تم")) Icon(Icons.Rounded.DoneAll, null, tint = Color(0xFF16803C))
+            else if (item.status.startsWith("تم")) Icon(Icons.Rounded.DoneAll, null, tint = ChatSuccess)
         }
     }
 }
@@ -1271,39 +1291,41 @@ private fun messageDayLabel(value: String): String {
 @Composable
 private fun MessageDayDivider(createdAt: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f), color = StudentBorder)
-        Surface(shape = RoundedCornerShape(12.dp), color = MsgOrangeSoft) {
-            Text(messageDayLabel(createdAt), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MsgOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        HorizontalDivider(Modifier.weight(1f), color = ChatBorder)
+        Surface(shape = RoundedCornerShape(12.dp), color = ChatSoft, contentColor=ChatOnSoft) {
+            Text(messageDayLabel(createdAt), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = ChatOnSoft, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        HorizontalDivider(Modifier.weight(1f), color = StudentBorder)
+        HorizontalDivider(Modifier.weight(1f), color = ChatBorder)
     }
 }
 
 @Composable private fun Composer(input:String,onInput:(String)->Unit,onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,onSend:()->Unit,recording:Boolean,editing:Boolean,onFocused:()->Unit={},textAllowed:Boolean=true,mediaAllowed:Boolean=true,filesAllowed:Boolean=true){
-    Surface(color=Color.White,shadowElevation=5.dp,modifier=Modifier.navigationBarsPadding()){
+    Surface(color=ChatSurface,shadowElevation=0.dp,modifier=Modifier.navigationBarsPadding()){
         Column {
-            if(recording) Text("● جارٍ التسجيل... اضغط المايك لإرسال التسجيل",Modifier.fillMaxWidth().background(Color(0xFFFFE6E6)).padding(7.dp),color=Color(0xFFC62828),fontSize=11.sp,fontWeight=FontWeight.Bold)
+            HorizontalDivider(color=ChatBorder)
+            if(recording) Text("● جارٍ التسجيل... اضغط المايك لإرسال التسجيل",Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(7.dp),color=MaterialTheme.colorScheme.onErrorContainer,fontSize=11.sp,fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                IconButton(onClick=onSticker,enabled=textAllowed){Icon(Icons.Rounded.EmojiEmotions,"ملصقات",tint=MsgOrange)}
-                IconButton(onClick=onAttach,enabled=mediaAllowed||filesAllowed){Icon(Icons.Rounded.AttachFile,"ملف",tint=MsgOrange)}
+                IconButton(onClick=onSticker,enabled=textAllowed){Icon(Icons.Rounded.EmojiEmotions,"ملصقات",tint=ChatAccent)}
+                IconButton(onClick=onAttach,enabled=mediaAllowed||filesAllowed){Icon(Icons.Rounded.AttachFile,"ملف",tint=ChatAccent)}
                 // Attachments are grouped into the sheet so the composer remains compact.
-                OutlinedTextField(input,onInput,enabled=textAllowed&&!recording,placeholder={Text("الرسالة")},modifier=Modifier.weight(1f).onFocusChanged{if(it.isFocused)onFocused()},maxLines=5,shape=RoundedCornerShape(20.dp))
+                OutlinedTextField(input,onInput,enabled=textAllowed&&!recording,placeholder={Text("الرسالة")},modifier=Modifier.weight(1f).onFocusChanged{if(it.isFocused)onFocused()},maxLines=5,shape=RoundedCornerShape(StudentDimens.ControlRadius),
+                    colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=ChatSurface,unfocusedContainerColor=ChatBg,focusedBorderColor=ChatAccent,unfocusedBorderColor=ChatBorder))
                 if (recording || (input.isBlank() && !editing)) {
-                    IconButton(onClick=onMic,enabled=mediaAllowed||recording){Icon(if(recording)Icons.Rounded.StopCircle else Icons.Rounded.Mic,"صوت",tint=if(recording)Color.Red else MsgOrange)}
+                    IconButton(onClick=onMic,enabled=mediaAllowed||recording){Icon(if(recording)Icons.Rounded.StopCircle else Icons.Rounded.Mic,"صوت",tint=if(recording)MaterialTheme.colorScheme.error else ChatAccent)}
                 } else {
-                    FilledIconButton(onClick=onSend,enabled=textAllowed&&input.isNotBlank(),colors=IconButtonDefaults.filledIconButtonColors(containerColor=MsgOrange)){Icon(if(editing)Icons.Rounded.Check else Icons.Rounded.Send,"إرسال",tint=Color.White)}
+                    FilledIconButton(onClick=onSend,enabled=textAllowed&&input.isNotBlank(),colors=IconButtonDefaults.filledIconButtonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)){Icon(if(editing)Icons.Rounded.Check else Icons.Rounded.Send,"إرسال",tint=ChatOnAccent)}
                 }
             }
         }
     }
 }
 
-@Composable private fun StickerRow(onPick:(String)->Unit){val stickers=listOf("😂","❤️","🔥","👍","👏","😍","🥳","💯","🙏","😎","🤝","✨");LazyColumn(Modifier.fillMaxWidth().height(92.dp).background(Color.White)){item{Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.SpaceAround){stickers.take(6).forEach{Text(it,fontSize=27.sp,modifier=Modifier.clickable{onPick(it)})}}};item{Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.SpaceAround){stickers.drop(6).forEach{Text(it,fontSize=27.sp,modifier=Modifier.clickable{onPick(it)})}}}}
+@Composable private fun StickerRow(onPick:(String)->Unit){val stickers=listOf("😂","❤️","🔥","👍","👏","😍","🥳","💯","🙏","😎","🤝","✨");LazyColumn(Modifier.fillMaxWidth().height(92.dp).background(ChatSurface)){item{Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.SpaceAround){stickers.take(6).forEach{Text(it,fontSize=27.sp,modifier=Modifier.clickable{onPick(it)})}}};item{Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.SpaceAround){stickers.drop(6).forEach{Text(it,fontSize=27.sp,modifier=Modifier.clickable{onPick(it)})}}}}
 }
 
-@Composable private fun ActionPreview(title:String,body:String,onCancel:()->Unit){Surface(color=Color(0xFFFFF0E3)){Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.width(3.dp).height(34.dp).background(MsgOrange));Spacer(Modifier.width(7.dp));Column(Modifier.weight(1f)){Text(title,color=MsgOrange,fontWeight=FontWeight.Bold,fontSize=11.sp);Text(body,maxLines=1,fontSize=11.sp,color=StudentMuted)};IconButton(onClick=onCancel){Icon(Icons.Rounded.Close,"إلغاء")}}}}
+@Composable private fun ActionPreview(title:String,body:String,onCancel:()->Unit){Surface(color=ChatSoft,contentColor=ChatOnSoft){Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.width(3.dp).height(34.dp).background(ChatOnSoft,RoundedCornerShape(2.dp)));Spacer(Modifier.width(7.dp));Column(Modifier.weight(1f)){Text(title,color=ChatOnSoft,fontWeight=FontWeight.Bold,fontSize=12.sp);Text(body,maxLines=1,fontSize=12.sp,color=ChatOnSoft.copy(alpha=.85f))};IconButton(onClick=onCancel){Icon(Icons.Rounded.Close,"إلغاء")}}}}
 
-@Composable private fun RolePill(role:String){val teacher=role.equals("teacher",true);Surface(shape=RoundedCornerShape(999.dp),color=if(teacher)Color(0xFFFFEAEA) else Color(0xFFEAF4FF)){Text(if(teacher)"مدرس" else "طالب",Modifier.padding(horizontal=6.dp,vertical=2.dp),fontSize=8.sp,fontWeight=FontWeight.Bold,color=if(teacher)Color(0xFFB32424) else StudentBlue)}}
+@Composable private fun RolePill(role:String){val teacher=role.equals("teacher",true);Surface(shape=RoundedCornerShape(999.dp),color=if(teacher)MaterialTheme.colorScheme.secondaryContainer else ChatSoft){Text(if(teacher)"مدرس" else "طالب",Modifier.padding(horizontal=6.dp,vertical=2.dp),fontSize=10.sp,fontWeight=FontWeight.Medium,color=if(teacher)MaterialTheme.colorScheme.onSecondaryContainer else ChatOnSoft)}}
 
 private fun isUserActive(lastActiveAt: String?): Boolean {
     val instant = lastActiveAt?.let(::chatTimestampMicros) ?: return false
@@ -1322,7 +1344,7 @@ private fun presenceText(lastActiveAt: String?): String {
     }
 }
 
-@Composable private fun EmptyMessageState(title:String,sub:String){Box(Modifier.fillMaxWidth().padding(vertical=70.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=MsgOrange,modifier=Modifier.size(38.dp));Spacer(Modifier.height(7.dp));Text(title,fontWeight=FontWeight.Bold);Text(sub,color=StudentMuted,fontSize=11.sp)}}}
+@Composable private fun EmptyMessageState(title:String,sub:String){Box(Modifier.fillMaxWidth().padding(vertical=70.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=ChatAccent,modifier=Modifier.size(38.dp));Spacer(Modifier.height(7.dp));Text(title,fontWeight=FontWeight.Bold);Text(sub,color=ChatMuted,fontSize=11.sp)}}}
 
 @Composable private fun CreateRoomDialog(busy:Boolean,error:String?,onDismiss:()->Unit,onCreate:(String,String,String)->Unit) {
     var kind by remember { mutableStateOf("group") }
@@ -1334,7 +1356,7 @@ private fun presenceText(lastActiveAt: String?): String {
                 FilterChip(kind=="group",{kind="group"},{Text("مجموعة")})
                 FilterChip(kind=="channel",{kind="channel"},{Text("قناة")})
             }
-            Text("الإنشاء مجاني للحسابات المسموح لها، دون خصم ألماس.",color=StudentMuted)
+            Text("الإنشاء مجاني للحسابات المسموح لها، دون خصم ألماس.",color=ChatMuted)
             error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
             OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)
@@ -1388,7 +1410,7 @@ private fun presenceText(lastActiveAt: String?): String {
                         }
                         confirmAction = null
                     },
-                    colors = if (destructive) ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828)) else ButtonDefaults.buttonColors()
+                    colors = if (destructive) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()
                 ) { Text(confirmLabel) }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { confirmAction = null }) { Text("إلغاء") } }
@@ -1401,23 +1423,23 @@ private fun presenceText(lastActiveAt: String?): String {
         modifier=Modifier.imePadding().navigationBarsPadding(),
         title={Text("إدارة ${if(room.kind=="channel")"القناة" else "المجموعة"}")},
         text={LazyColumn(Modifier.heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            item{Row(verticalAlignment=Alignment.CenterVertically){if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(58.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(58.dp),CircleShape,color=MsgOrangeSoft){Box(contentAlignment=Alignment.Center){Icon(Icons.Rounded.Groups,null,tint=MsgOrange)}};Spacer(Modifier.width(9.dp));OutlinedButton(onClick=onPickAvatar){Text("تغيير الصورة")}}}
+            item{Row(verticalAlignment=Alignment.CenterVertically){if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(58.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(58.dp),CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(Icons.Rounded.Groups,null,tint=ChatOnSoft)}};Spacer(Modifier.width(9.dp));OutlinedButton(onClick=onPickAvatar){Text("تغيير الصورة")}}}
             item{OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             item{OutlinedTextField(username,{username=it.lowercase().filter{c->c.isLetterOrDigit()||c=='_'}.take(30)},label={Text("يوزر القناة/المجموعة")},prefix={Text("@")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             item{OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)}
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("ظاهرة للعامة",Modifier.weight(1f));Switch(isPublic,{isPublic=it})}}
-            item{Button(onClick={onSave(name.trim(),username.trim(),desc.trim(),isPublic)},enabled=name.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=MsgOrange)){Text("حفظ التعديلات")}}
+            item{Button(onClick={onSave(name.trim(),username.trim(),desc.trim(),isPublic)},enabled=name.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)){Text("حفظ التعديلات")}}
             item { HorizontalDivider(); Text("صلاحيات النشر للأعضاء",fontWeight=FontWeight.Black) }
             item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الرسائل النصية",Modifier.weight(1f));Switch(canText,{canText=it},enabled=!busy)} }
             item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الصور والفيديو والصوت",Modifier.weight(1f));Switch(canMedia,{canMedia=it},enabled=!busy)} }
             item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)} }
             item { Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")} }
-            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=StudentMuted,fontSize=11.sp)}
+            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=ChatMuted,fontSize=11.sp)}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 OutlinedButton(onClick={confirmTarget=target;confirmAction="remove"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("إزالة")}
-                if(room.memberRole=="owner") Button(onClick={confirmTarget=target;confirmAction="transfer"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC62828))){Text("نقل الملكية")}
+                if(room.memberRole=="owner") Button(onClick={confirmTarget=target;confirmAction="transfer"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError)){Text("نقل الملكية")}
             }}
             item{TextButton(onClick=onRefreshMembers,modifier=Modifier.fillMaxWidth()){Text("تحديث قائمة الأعضاء")}}
             items(members){m->ListItem(modifier=Modifier.clickable{target=m.username},headlineContent={Row{StudentName(m.fullName,m.isVerified,m.verificationColor);Spacer(Modifier.width(5.dp));RolePill(m.role)}},supportingContent={Text("@${m.username} • ${m.memberRole}")},leadingContent={StudentAvatar(m.fullName,m.avatarUrl,m.profileFrameUrl,38.dp)})}
