@@ -336,13 +336,10 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
                                 Text("خمّن الكلمة من صورة أو تعريف", style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold)
                                 Text("10 أسئلة • 4 اختيارات • 15 ثانية لكل سؤال")
-                                Text("تلميح 50/50 وترجمة مجانيان مرة واحدة لكل لعبة. راجع الكلمات التي أخطأت بها بعد الانتهاء.")
-                                Text("تعريفات حقيقية متاحة: $definitionCount من قاموس الجهاز.",
-                                    color = MaterialTheme.colorScheme.primary)
+                                Text("تلميح 50/50 وترجمة: مرة مجانية لكل لعبة.")
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("صور للكلمات المحسوسة")
-                                        Text("عند تعذر الصورة يظهر التعريف الحقيقي تلقائيًا.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Switch(checked = visualEnabled, onCheckedChange = { visualEnabled = it })
                                 }
@@ -376,7 +373,6 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
                                     Text("${done.score} / ${done.questions.size}", fontSize = 40.sp,
                                         fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
                                     Text("انتهى التدريب", style = MaterialTheme.typography.titleLarge)
-                                    Text("تقدم تعليمي محلي فقط.")
                                     Button(onClick = { game = null; startPractice() }, enabled = !preparingGame,
                                         modifier = Modifier.fillMaxWidth()) {
                                         Icon(Icons.Rounded.Replay, null); Spacer(Modifier.width(6.dp)); Text("لعبة جديدة")

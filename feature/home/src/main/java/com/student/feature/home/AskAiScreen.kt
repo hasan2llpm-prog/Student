@@ -68,7 +68,6 @@ fun AskAiScreen(api: SupabaseApi, session: StudentSession) {
                     Icon(Icons.Rounded.AutoAwesome,null,tint=StudentBlue)
                     Text("Student Ask AI",fontWeight=FontWeight.Black)
                 }
-                Text("اسأل، اطلب شرحاً، حل مسألة، تلخيصاً أو تصحيح كتابة. الشرح مصمم ليكون واضحاً للمبتدئ.",color=StudentMuted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     modes.take(3).forEach { (k,label) -> FilterChip(selected=mode==k,onClick={mode=k},label={Text(label)},modifier=Modifier.weight(1f)) }
                 }
@@ -78,9 +77,6 @@ fun AskAiScreen(api: SupabaseApi, session: StudentSession) {
             }
         }
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-            if (messages.isEmpty()) item {
-                StudentOutlinedCard(Modifier.fillMaxWidth()) { Text("مثال: اشرح لي Present Perfect كأنني لا أعرف عنه شيئاً، مع 8 أمثلة مترجمة.",Modifier.padding(14.dp),color=StudentMuted) }
-            }
             items(messages) { m ->
                 val mine=m.role=="user"
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start) {

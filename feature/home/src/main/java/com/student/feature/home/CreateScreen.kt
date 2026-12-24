@@ -244,7 +244,7 @@ fun CreateScreen(api: SupabaseApi, session: StudentSession, onDone: () -> Unit) 
         AlertDialog(
             onDismissRequest = { if (!busy) confirmPublish = false },
             title = { Text("تأكيد النشر في المجتمع") },
-            text = { Text("سيتم تحسين الصور والفيديو تلقائياً حسب جودة الإنترنت قبل الرفع.") },
+            text = { Text("هل تريد نشر هذا المحتوى؟") },
             confirmButton = {
                 Button(enabled = !busy, onClick = { confirmPublish = false; publish() }) { Text("تأكيد ونشر") }
             },
@@ -269,7 +269,6 @@ fun CreateScreen(api: SupabaseApi, session: StudentSession, onDone: () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("نشر في المجتمع", style = MaterialTheme.typography.headlineSmall)
-        Text("نص، صورة أو فيديو — يتم تقليل حجم الوسائط تلقائياً عند ضعف الإنترنت.", style = MaterialTheme.typography.bodySmall, color = StudentMuted)
         OutlinedTextField(
             value = text,
             onValueChange = { value ->

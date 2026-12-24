@@ -924,7 +924,6 @@ private fun ReelShareSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("مشاركة الريل", fontWeight = FontWeight.Black, fontSize = 20.sp)
-                    Text("اختر محادثة أو ابحث عن أي مستخدم", color = StudentMuted, fontSize = 12.sp)
                 }
                 IconButton(onClick = onDismiss, enabled = !sending) { Icon(Icons.Rounded.Close, "إغلاق") }
             }

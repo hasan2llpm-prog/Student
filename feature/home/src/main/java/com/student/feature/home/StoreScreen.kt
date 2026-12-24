@@ -273,7 +273,6 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
             }
             Column(Modifier.weight(1f)) {
                 Text(if (tabKey == "home") "المتجر" else "قسم المتجر", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = StudentText)
-                if (tabKey == "home") Text("اختر قسمًا", color = StudentMuted, fontSize = 12.sp)
             }
             Icon(Icons.Rounded.ShoppingBag, "المتجر", tint = StudentGold, modifier = Modifier.size(28.dp))
         }

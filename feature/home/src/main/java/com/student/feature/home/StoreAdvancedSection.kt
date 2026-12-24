@@ -94,7 +94,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                             Text(masterName, color = StudentMuted)
                         }
                     }
-                    Text("حوّل المبلغ بالضبط، ثم اكتب اسم صاحب البطاقة وآخر 4 أرقام من البطاقة التي حوّلت منها. لا نطلب PIN أو OTP أو الرقم الكامل.", color = StudentMuted)
+                    Text("حوّل المبلغ المطلوب وأدخل بيانات المرسل أدناه. لا تشارك PIN أو OTP أو رقم البطاقة الكامل.", color = StudentMuted)
                     OutlinedTextField(senderName, { senderName = it.take(80) }, label = { Text("اسم صاحب البطاقة") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(cardLast4, { cardLast4 = it.filter(Char::isDigit).take(4) }, label = { Text("آخر 4 أرقام") }, modifier = Modifier.fillMaxWidth())
                     OutlinedButton(onClick={pickReceipt.launch("image/*")},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(receiptUri==null)"اختيار صورة إيصال التحويل" else "تغيير صورة الإيصال")}
@@ -171,7 +171,6 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                 Column(Modifier.weight(1f)) {
                     Text("محفظة الألماس", color = Color.White.copy(alpha = .72f), fontSize = 11.sp)
                     Text("${wallet.diamonds}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    Text("الرصيد الحالي المتاح", color = Color.White.copy(alpha = .72f), fontSize = 10.sp)
                 }
                 Icon(Icons.Rounded.Diamond, "الألماس", tint = Color(0xFFFFE08A), modifier = Modifier.size(42.dp))
             }

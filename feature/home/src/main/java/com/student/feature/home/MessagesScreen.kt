@@ -899,7 +899,6 @@ private fun MessagesHomeList(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("الرسائل", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = ChatText)
-                Text("تواصل مع زملائك ومجتمعاتك", color = ChatMuted, style=MaterialTheme.typography.bodySmall)
             }
             Surface(shape = CircleShape, color = ChatSoft, contentColor = ChatOnSoft) {
                 Icon(Icons.Rounded.MarkUnreadChatAlt, null, tint = ChatOnSoft, modifier = Modifier.padding(10.dp).size(22.dp))
@@ -1402,7 +1401,7 @@ private fun presenceText(lastActiveAt: String?): String {
                 FilterChip(kind=="group",{kind="group"},{Text("مجموعة")},enabled=!busy&&!submitted)
                 FilterChip(kind=="channel",{kind="channel"},{Text("قناة")},enabled=!busy&&!submitted)
             }
-            Text("الإنشاء مجاني لجميع الحسابات المؤهلة؛ دون خصم ألماس أو اشتراط التوثيق.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("إنشاء مجاني",color=MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&!submitted,singleLine=true)
             OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف (اختياري)")},modifier=Modifier.fillMaxWidth(),minLines=2,enabled=!busy&&!submitted)
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -1493,7 +1492,7 @@ private fun presenceText(lastActiveAt: String?): String {
             item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الصور والفيديو والصوت",Modifier.weight(1f));Switch(canMedia,{canMedia=it},enabled=!busy)} }
             item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)} }
             item { Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")} }
-            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=ChatMuted,fontSize=11.sp)}
+            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black)}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){

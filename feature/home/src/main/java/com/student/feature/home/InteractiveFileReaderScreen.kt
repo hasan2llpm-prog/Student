@@ -308,7 +308,7 @@ fun InteractiveFileReaderScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null,
                         modifier = Modifier.size(52.dp), tint = pageTextColor)
-                    Text("افتح PDF أو DOCX أو TXT، واضغط على أي كلمة لعرض ترجمتها.", color = pageTextColor)
+                    Text("PDF، DOCX، TXT — اضغط على كلمة لترجمتها.", color = pageTextColor)
                     Button(onClick = ::chooseFile) { Text("اختيار ملف من الجهاز") }
                 }
             }
@@ -423,7 +423,7 @@ fun InteractiveFileReaderScreen(
             title = { Text("كلماتي للمراجعة • ${reviewWords.size}") },
             text = {
                 if (reviewWords.isEmpty()) {
-                    Text("لا توجد كلمات محفوظة. اضغط على كلمة أثناء القراءة ثم اختر حفظ الكلمة.")
+                    Text("لا توجد كلمات محفوظة.")
                 } else {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {

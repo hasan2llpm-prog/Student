@@ -102,7 +102,6 @@ fun CommunityScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("المجتمع", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = StudentText)
-                    Text("آخر منشورات الطلاب", color = StudentMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 FilledTonalButton(onClick = onCreatePost) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text("إنشاء منشور")
@@ -117,7 +116,7 @@ fun CommunityScreen(
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Edit, null, tint = StudentTeal)
                 Spacer(Modifier.width(10.dp))
-                Text("بم تفكر؟ شارك شيئًا مع المجتمع", color = StudentMuted)
+                Text("بم تفكر؟", color = StudentMuted)
             }
         }
         if (loading && posts.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -129,7 +128,7 @@ fun CommunityScreen(
             when {
                 loadingMore -> item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) } }
                 hasMore && posts.isNotEmpty() -> item { OutlinedButton(onClick = ::loadMore, modifier = Modifier.fillMaxWidth()) { Text("تحميل المزيد") } }
-                posts.isEmpty() && !loading -> item { Text("لا توجد منشورات بعد. كن أول من ينشر.", color = StudentMuted, modifier = Modifier.padding(18.dp)) }
+                posts.isEmpty() && !loading -> item { Text("لا توجد منشورات بعد.", color = StudentMuted, modifier = Modifier.padding(18.dp)) }
             }
         }
     }

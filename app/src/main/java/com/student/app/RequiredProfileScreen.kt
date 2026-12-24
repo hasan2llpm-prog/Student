@@ -114,9 +114,8 @@ internal fun RequiredProfileScreen(api: SupabaseApi, session: StudentSession, pr
                 .verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primaryContainer,contentColor=MaterialTheme.colorScheme.onPrimaryContainer){Text("إعداد الملف الشخصي",modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp),style=MaterialTheme.typography.labelLarge)}
             Text("أكمل حسابك", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("أدخل بياناتك الحقيقية قبل الدخول إلى Student.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("أدخل بياناتك الحقيقية.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             val preview: Any? = selected ?: profile.avatarUrl?.takeIf { it.isNotBlank() }
             Surface(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalAlignment=Alignment.CenterHorizontally){
@@ -180,12 +179,11 @@ internal fun RequiredProfileScreen(api: SupabaseApi, session: StudentSession, pr
                 FilterChip(form.accountType == "teacher", { form = form.copy(accountType = "teacher") }, { Text("مدرس") }, enabled = !busy,modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
             }
             if (form.accountType == "teacher" && profile.role != "teacher") {
-                Text("اختيار مدرس يرسل رغبتك؛ الصلاحيات التدريسية تحتاج موافقة الإدارة.", style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("صلاحيات المدرس تتطلب موافقة الإدارة.", style = MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.tertiaryContainer,contentColor=MaterialTheme.colorScheme.onTertiaryContainer,modifier=Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text("تثبيت البيانات لمدة 30 يومًا",style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.Bold)
-                    Text("هذه البيانات تثبت لمدة 30 يومًا بعد الحفظ.",style=MaterialTheme.typography.bodyMedium)
                 }
             }
             Button(onClick = { focusManager.clearFocus(force = true); confirm = true }, enabled = valid && !busy, modifier = Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)) {

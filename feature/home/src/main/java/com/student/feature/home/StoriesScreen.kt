@@ -356,7 +356,6 @@ private fun EmptyStories(profile: StudentProfile?, message: String?, onBack: () 
             val avatarName = profile?.fullName ?: "Student"
             StudentAvatar(avatarName, profile?.avatarUrl, profile?.profileFrameUrl, 90.dp)
             Text("لا توجد قصص بعد", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("كن أول من يشارك قصة اليوم", color = Color.LightGray)
             Button(onClick = onCreate) {
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(6.dp))

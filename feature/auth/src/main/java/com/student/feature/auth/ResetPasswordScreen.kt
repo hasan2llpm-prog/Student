@@ -44,10 +44,9 @@ fun ResetPasswordScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AuthBrandHeader("استعادة الحساب")
+            AuthBrandHeader()
             Spacer(Modifier.height(20.dp))
             Text("تعيين كلمة مرور جديدة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("اكتب كلمة مرور جديدة لحسابك ثم أكدها.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
 
             Card(

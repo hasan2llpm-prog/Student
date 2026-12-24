@@ -63,7 +63,6 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
         Surface(color = StudentSoft, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Learn English", fontWeight = FontWeight.Black, color = StudentText)
-                Text(if (speech.isVisible) "محتوى من الإدارة مع نطق أمريكي وبريطاني وسرعة مناسبة للتعلّم." else "محتوى من الإدارة للتعلّم.", color = StudentMuted)
                 if (speech.isVisible) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     FilterChip(selected = accent == "american", onClick = { accent = "american" }, label = { Text("American") })
                     FilterChip(selected = accent == "british", onClick = { accent = "british" }, label = { Text("British") })
@@ -97,7 +96,7 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
                 }
             }
             if (!loading && error == null && items.isEmpty()) {
-                item { Text("لا يوجد محتوى منشور بعد. لا يعرض التطبيق بيانات تجريبية.", color = StudentMuted, modifier = Modifier.padding(20.dp)) }
+                item { Text("لا يوجد محتوى منشور بعد.", color = StudentMuted, modifier = Modifier.padding(20.dp)) }
             }
         }
     }

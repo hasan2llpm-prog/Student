@@ -74,22 +74,15 @@ fun WordDuelScreen(api: SupabaseApi, session: StudentSession, initialDuelId: Str
 @Composable
 private fun DuelModePicker(onBot: () -> Unit, onFriend: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DuelCard {
-            Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
-            Text("اختبر سرعة مفرداتك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("اختر المعنى العربي الصحيح للكلمة الإنجليزية. كل إجابة صحيحة = نقطة واحدة، من دون رسوم أو خصم ألماس.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text("اختر المعنى الصحيح • نقطة لكل إجابة", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = onBot, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.Rounded.SmartToy, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-            Text("تحدي البوت التدريبي (بدون إنترنت)")
+            Text("تحدي بوت (دون إنترنت)")
         }
         OutlinedButton(onClick = onFriend, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.Rounded.People, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-            Text("تحدي صديق حقيقي (اتصال مباشر)")
+            Text("تحدي صديق (عبر الإنترنت)")
         }
-        Text("البوت خصم محلي مُحاكى وليس مستخدماً حقيقياً. لا توجد مراهنات أو مطابقة وهمية.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -152,7 +145,6 @@ private fun DuelResult(my: Int, opponent: Int, opponentName: String, onAgain: ()
         Text(when { my > opponent -> "فزت بالمبارزة!"; my == opponent -> "تعادل!"; else -> "حاول مجدداً" },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("أنت: $my  •  $opponentName: $opponent", style = MaterialTheme.typography.titleMedium)
-        Text("هذه نقاط تدريب فقط، لا خصم ولا مراهنة.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onAgain, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("مبارزة جديدة") }
     }
 }
@@ -242,7 +234,7 @@ private fun BotWordDuelScreen(session: StudentSession) {
         if (active == null) {
             DuelCard {
                 Text("البوت التدريبي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("خصم محلي مُحاكى يجيب عن نفس الأسئلة بتوقيت ودقة تدريبية، ولا يتصل بأي مستخدم حقيقي.")
+                Text("خصم آلي دون إنترنت.")
                 if (loading) CircularProgressIndicator(Modifier.size(25.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (words.orEmpty().size < 4 && !loading) OutlinedButton(onClick = ::load) { Text("إعادة تحميل الكلمات") }
@@ -370,7 +362,7 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
         item {
             DuelCard {
                 Text("تحدي صديق حقيقي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("اختر زميلاً أو أدخل اسم المستخدم. يلزم وجود متابعة متبادلة ويبدأ التحدي بعد موافقته.")
+                Text("اختر زميلاً أو أدخل اسم المستخدم (متابعة متبادلة).")
                 OutlinedTextField(value = username, onValueChange = { username = it.take(31) },
                     label = { Text("اسم المستخدم @") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), shape = RoundedCornerShape(14.dp),

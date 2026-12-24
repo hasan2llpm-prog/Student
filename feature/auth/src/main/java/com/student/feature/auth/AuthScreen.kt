@@ -57,7 +57,7 @@ fun AuthScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AuthBrandHeader("منصة الطالب التعليمية")
+            AuthBrandHeader()
             Spacer(Modifier.height(24.dp))
 
             Card(
@@ -90,7 +90,7 @@ fun AuthScreen(
                             FilterChip(selected = requestedRole == "teacher", onClick = { requestedRole = "teacher" }, label = { Text("أرغب أن أصبح مدرسًا") }, modifier = Modifier.heightIn(min = 48.dp).weight(1.65f), shape = RoundedCornerShape(14.dp))
                         }
                         if (requestedRole == "teacher") {
-                            Text("سيُنشأ الحساب كطالب أولًا، ثم ترسل طلب مدرس للمراجعة من داخل التطبيق.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            Text("يُنشأ الحساب كطالب لحين موافقة الإدارة.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.height(12.dp))
                     }
@@ -187,7 +187,7 @@ fun AuthScreen(
 
 /** Shared, theme-aware vector mark drawn in Compose; no bitmap asset or icon dependency. */
 @Composable
-internal fun AuthBrandHeader(subtitle: String) {
+internal fun AuthBrandHeader() {
     val colors = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
@@ -215,7 +215,6 @@ internal fun AuthBrandHeader(subtitle: String) {
             }
         }
         Text("Student", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = colors.onBackground)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
 }
 

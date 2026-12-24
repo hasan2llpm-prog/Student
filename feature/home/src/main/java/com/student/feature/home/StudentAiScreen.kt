@@ -375,7 +375,6 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                         shape = RoundedCornerShape(16.dp)
                     )
                     if (wordSuggestions.isNotEmpty()) {
-                        Text("اقتراحات سريعة", color = StudentMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
                             items(wordSuggestions, key = { it }) { suggestion ->
                                 Surface(

@@ -23,7 +23,7 @@ fun ActivityCenterScreen(api: SupabaseApi, session: StudentSession, onOpenTarget
         loading = false
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(14.dp)) { Text("مركز النشاط", style = MaterialTheme.typography.headlineSmall); Text("التفاعلات والمتابعات والتعليقات والهدايا", color = StudentMuted) }
+        Column(Modifier.padding(14.dp)) { Text("مركز النشاط", style = MaterialTheme.typography.headlineSmall) }
         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items, key = { it.id }) { n -> ElevatedCard(Modifier.fillMaxWidth().clickable { onOpenTarget(notificationTarget(n)) }) { Column(Modifier.padding(13.dp)) { Text(n.title, style = MaterialTheme.typography.titleMedium); if (n.body.isNotBlank()) Text(n.body); Text(prettyTime(n.createdAt), color = StudentMuted, style = MaterialTheme.typography.labelSmall) } } }
             if (!loading && items.isEmpty()) item { Text("لا يوجد نشاط جديد حالياً.", color = StudentMuted, modifier = Modifier.padding(16.dp)) }

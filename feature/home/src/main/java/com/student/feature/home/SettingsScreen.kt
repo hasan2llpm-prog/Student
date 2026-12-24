@@ -172,7 +172,6 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("توفير البيانات")
-                Text("تقليل التحميل غير الضروري", style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = dataSaver, onCheckedChange = { dataSaver = it })
         }
@@ -188,7 +187,7 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("تذكير التعلم اليومي")
-                Text("إشعار يومي واحد لمتابعة الدرس أو المراجعة", style = MaterialTheme.typography.bodySmall)
+                Text("إشعار واحد يوميًا", style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = dailyReminder, onCheckedChange = { enabled ->
                 dailyReminder = enabled

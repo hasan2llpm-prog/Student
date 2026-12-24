@@ -415,7 +415,6 @@ fun HomeScreen(
             if (showTopBar) StudentNativeTopBar(
                 title = title,
                 home = route == StudentRoute.HOME,
-                welcomeName = profile?.fullName,
                 canGoBack = backStack.size > 1 && route !in listOf(StudentRoute.SEARCH, StudentRoute.STORE, StudentRoute.MESSAGES),
                 unreadCount = unreadCount,
                 onBack = ::goBack,
@@ -444,7 +443,7 @@ fun HomeScreen(
         Column(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background).nestedScroll(pullRefreshConnection)) {
             if (offlineMode) {
                 Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text("وضع Offline — يتم عرض آخر بيانات محفوظة وستتم المزامنة عند عودة الإنترنت", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontSize = 12.sp)
+                    Text("غير متصل — عرض البيانات المحفوظة", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontSize = 12.sp)
                 }
             }
             rootMessage?.takeIf { it.isNotBlank() && !offlineMode }?.let {
@@ -573,7 +572,6 @@ fun HomeScreen(
 private fun StudentNativeTopBar(
     title: String,
     home: Boolean,
-    welcomeName: String?,
     canGoBack: Boolean,
     unreadCount: Int,
     onBack: () -> Unit,
@@ -581,7 +579,7 @@ private fun StudentNativeTopBar(
     onMenu: () -> Unit
 ) {
     val cfg = LocalNativeRemoteConfig.current
-    val homeHeight = cfg.int("navigation.home_top_bar_height_dp", 96, 64, 140).dp
+    val homeHeight = cfg.int("navigation.home_top_bar_height_dp", 72, 64, 140).dp
     val normalHeight = cfg.int("navigation.top_bar_height_dp", 62, 48, 100).dp
     val bellSize = cfg.int("navigation.bell_icon_size_dp", 31, 18, 44).dp
     val menuSize = cfg.int("navigation.menu_icon_size_dp", 34, 18, 44).dp
@@ -597,8 +595,6 @@ private fun StudentNativeTopBar(
                     if (home) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             StudentLogo()
-                            Spacer(Modifier.height(3.dp))
-                            Text("مرحباً ${welcomeName.orEmpty().ifBlank { "بك" }}", color = StudentMuted, fontSize = 14.sp)
                         }
                     } else Text(title, color = StudentText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     IconButton(onClick = if (canGoBack) onBack else onMenu, modifier = Modifier.align(Alignment.CenterEnd)) {

@@ -726,7 +726,7 @@ private fun StudyRoomFilesSheet(files:List<StudyRoomFile>,busy:Boolean,readerVis
     ModalBottomSheet(onDismissRequest=onDismiss,shape=RoundedCornerShape(topStart=16.dp,topEnd=16.dp),containerColor=MaterialTheme.colorScheme.surface){
         Column(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("ملفات الدراسة",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-            Text("ملفات خاصة بالأعضاء المتصلين: PDF وDOCX وTXT.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("للأعضاء فقط • PDF، DOCX، TXT",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick=onShare,enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("مشاركة ملف")}
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.heightIn(max=360.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

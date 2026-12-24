@@ -82,7 +82,6 @@ fun ModalBottomSheet(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismissRequest) { Text("رجوع") }
-                Text("صفحة داخلية", style = MaterialTheme.typography.titleMedium)
             }
             HorizontalDivider(color = StudentBorder)
             Column(Modifier.fillMaxSize(), content = content)
