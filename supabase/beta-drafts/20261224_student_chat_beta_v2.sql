@@ -193,8 +193,8 @@ revoke all on public.student_chat_typing_beta from public,anon,authenticated;
 grant select on public.student_chat_typing_beta to authenticated;
 drop policy if exists beta_typing_member_select on public.student_chat_typing_beta;
 create policy beta_typing_member_select on public.student_chat_typing_beta for select to authenticated using (
- (thread_kind='direct' and public.student_is_chat_member(thread_id,auth.uid())) or
- (thread_kind='room' and public.student_is_social_room_member(thread_id))
+ expires_at>now() and ((thread_kind='direct' and public.student_is_chat_member(thread_id,auth.uid())) or
+ (thread_kind='room' and public.student_is_social_room_member(thread_id)))
 );
 create index if not exists student_beta_typing_user_expiry on public.student_chat_typing_beta(user_id,expires_at);
 create or replace function public.student_set_chat_typing_beta(p_kind text,p_thread uuid,p_typing boolean)

@@ -676,8 +676,14 @@ data class VoiceRoomItem(
     val createdAt: String,
     val unlockedMics: Int = 5,
     val backgroundUrl: String? = null,
-    val isSaved: Boolean = false
+    val isSaved: Boolean = false,
+    val isStudyRoom: Boolean = false,
+    val expiresAt: String? = null
 )
+
+data class StudyRoomStatus(val active: Boolean, val ownerId: String, val roomRole: String, val micState: String, val memberCount: Int, val expiresAt: String?, val reason: String?)
+
+data class StudyRoomFile(val id: String, val roomId: String, val uploaderId: String, val objectPath: String, val fileName: String, val mimeType: String, val fileSize: Long, val createdAt: String)
 
 data class VoiceRoomMember(
     val userId: String,

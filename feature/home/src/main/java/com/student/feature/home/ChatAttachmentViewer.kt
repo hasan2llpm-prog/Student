@@ -1,166 +1,211 @@
 package com.student.feature.home
 
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
+import android.content.Context
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.widget.MediaController
 import android.widget.VideoView
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.student.core.data.StudentSession
+import com.student.core.data.StudentFeature
+import com.student.core.data.SupabaseApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
-internal data class ChatAttachment(val url: String, val type: String, val name: String)
+internal data class ChatAttachment(val url: String,val type: String,val name: String,val sizeBytes: Long?=null) {
+    val filename: String get()=name.ifBlank{Uri.parse(url).lastPathSegment.orEmpty().ifBlank{"مرفق"}}
+    val extension:String get()=filename.substringAfterLast('.', "").lowercase()
+    val mime:String get()=MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        ?: when(type){"image"->"image/jpeg";"video"->"video/mp4";"audio"->"audio/mp4";else->"application/octet-stream"}
+}
+
+private fun sha256(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString(""){"%02x".format(it)}
+private const val CHAT_ATTACHMENT_LIMIT=100L*1024*1024
+private const val CHAT_CACHE_LIMIT=300L*1024*1024
+
+/** Cached objects live in private app storage, scoped to the signed-in account. */
+private fun cacheFile(context: Context, userId:String, attachment: ChatAttachment):File {
+    val dir=File(context.cacheDir,"student_chat_files/"+sha256(userId)).apply{mkdirs()}
+    val suffix=attachment.extension.takeIf{it.matches(Regex("[a-z0-9]{1,8}"))}?:"bin"
+    return File(dir,sha256(attachment.url.substringBefore('?'))+"."+suffix)
+}
+
+/** Download streamed to disk with cancellation, byte limit, progress and atomic rename. */
+private suspend fun cacheAttachment(context: Context,userId:String,attachment:ChatAttachment,progress:suspend (Float?)->Unit):File = withContext(Dispatchers.IO) {
+    require(Uri.parse(attachment.url).scheme=="https"){"رابط المرفق غير مدعوم."}
+    val target=cacheFile(context,userId,attachment)
+    if(target.exists() && target.length()>0L){target.setLastModified(System.currentTimeMillis());return@withContext target}
+    val directory=target.parentFile ?: error("تعذر تجهيز الملف.")
+    val temp=File.createTempFile("download_",".part",directory)
+    val connection=URL(attachment.url).openConnection() as HttpURLConnection
+    connection.instanceFollowRedirects=false
+    connection.connectTimeout=15000;connection.readTimeout=30000
+    try {
+        check(connection.responseCode==200){"تعذر تحميل المرفق."}
+        val expected=connection.contentLengthLong.takeIf{it>0} ?: attachment.sizeBytes?.takeIf{it>0}
+        require(expected==null || expected<=CHAT_ATTACHMENT_LIMIT){"حجم المرفق أكبر من الحد المسموح."}
+        var count=0L;var lastProgress=0L
+        connection.inputStream.buffered().use{input->temp.outputStream().buffered().use{output->
+            val buffer=ByteArray(32768)
+            while(true){
+                coroutineContext.ensureActive()
+                val size=input.read(buffer);if(size<0)break
+                count+=size;require(count<=CHAT_ATTACHMENT_LIMIT){"حجم المرفق أكبر من الحد المسموح."}
+                output.write(buffer,0,size)
+                if(count-lastProgress>=262144){lastProgress=count;progress(expected?.let{(count.toFloat()/it.toFloat()).coerceIn(0f,1f)})}
+            }
+        }}
+        require(count>0 && (expected==null || count==expected)){"المرفق غير مكتمل."}
+        if(!temp.renameTo(target)){
+            check(target.exists() && target.length()==count){"تعذر حفظ المرفق مؤقتًا."}
+        }
+        target.setLastModified(System.currentTimeMillis())
+        val files=directory.listFiles()?.filter{it.isFile&&!it.name.endsWith(".part")}?.sortedBy{it.lastModified()}.orEmpty()
+        var total=files.sumOf{it.length()}
+        for(file in files){if(total<=CHAT_CACHE_LIMIT)break;if(file!=target){val size=file.length();if(file.delete())total-=size}}
+        progress(1f)
+        target
+    } finally { connection.disconnect();temp.delete() }
+}
+
+private fun readableFileSize(bytes:Long):String=when{
+    bytes>=1024L*1024 -> String.format(java.util.Locale.US,"%.1f MB",bytes/1048576.0)
+    bytes>=1024 -> String.format(java.util.Locale.US,"%.1f KB",bytes/1024.0)
+    else -> "$bytes B"
+}
 
 @Composable
-internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Unit, onExternal: () -> Unit) {
-    val context = LocalContext.current
-    val isPdf = attachment.name.endsWith(".pdf", true) || attachment.url.substringBefore('?').endsWith(".pdf", true)
-    val playable = attachment.type in listOf("video","audio")
-    val extension=attachment.name.substringAfterLast('.',"").lowercase()
-    val textDocument=extension in setOf("txt","csv","json","log","md")
-    val docx=extension=="docx"
-    var textContent by remember(attachment.url){mutableStateOf<String?>(null)}
-    val safeUrl = Uri.parse(attachment.url).scheme == "https"
-    var video by remember(attachment.url) { mutableStateOf<VideoView?>(null) }
-    var error by remember(attachment.url) { mutableStateOf<String?>(null) }
-    var file by remember(attachment.url) { mutableStateOf<File?>(null) }
-    var page by remember(attachment.url) { mutableIntStateOf(0) }
-    var total by remember(attachment.url) { mutableIntStateOf(0) }
-    var bitmap by remember(attachment.url) { mutableStateOf<Bitmap?>(null) }
-    val cache = remember(attachment.url) { File.createTempFile("student_attachment_", ".pdf", context.cacheDir) }
-    DisposableEffect(attachment.url) {
-        onDispose { video?.stopPlayback(); cache.delete() }
-    }
-    LaunchedEffect(attachment.url) {
-        if (!safeUrl || !(isPdf||textDocument||docx)) return@LaunchedEffect
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL(attachment.url).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = 15000; conn.readTimeout = 20000
-                try {
-                    check(conn.responseCode == 200) { "تعذر تحميل المستند." }
-                    val limit = if(textDocument)2L*1024*1024 else if(docx)20L*1024*1024 else 100L * 1024 * 1024
-                    check(conn.contentLengthLong <= limit) { "المستند كبير جدًا." }
-                    conn.inputStream.use { input -> cache.outputStream().use { output ->
-                        val buffer = ByteArray(32768); var count = 0L
-                        while (true) {
-                            val n = input.read(buffer); if (n < 0) break
-                            count += n; check(count <= limit) { "المستند كبير جدًا." }; output.write(buffer, 0, n)
-                        }
-                    } }
-                    cache
-                } finally { conn.disconnect() }
+internal fun ChatAttachmentCard(session:StudentSession,attachment:ChatAttachment,textColor:Color,onOpen:(ChatAttachment)->Unit) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var cached by remember(session.userId,attachment.url){mutableStateOf(cacheFile(context,session.userId,attachment).takeIf{it.exists()&&it.length()>0})}
+    var downloading by remember(attachment.url){mutableStateOf(false)}
+    var progress by remember(attachment.url){mutableStateOf<Float?>(null)}
+    var failure by remember(attachment.url){mutableStateOf(false)}
+    val open:()->Unit={
+        if(!downloading) {
+            if(cached?.exists()==true)onOpen(attachment)
+            else scope.launch {
+                downloading=true;failure=false;progress=null
+                try{cached=cacheAttachment(context,session.userId,attachment){p->withContext(Dispatchers.Main){progress=p}};onOpen(attachment)}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){failure=true}
+                finally{downloading=false}
             }
         }
-        result.onSuccess { file = it }.onFailure { error = it.message ?: "تعذر فتح المستند." }
     }
-    LaunchedEffect(file, page) {
-        val pdf = file ?: return@LaunchedEffect
-        if(textDocument||docx){
-            val content=withContext(Dispatchers.IO){runCatching{
-                if(textDocument) pdf.readText(Charsets.UTF_8) else readDocxText(pdf)
-            }}
-            content.onSuccess{textContent=it}.onFailure{error="تعذر قراءة المستند."}
-            return@LaunchedEffect
-        }
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { reader ->
-                    val pages = reader.pageCount
-                    reader.openPage(page.coerceIn(0, pages - 1)).use { p ->
-                        val scale = (1400f / maxOf(p.width, p.height)).coerceAtMost(2f)
-                        val b = Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1), (p.height*scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        b.eraseColor(android.graphics.Color.WHITE)
-                        p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        pages to b
-                    }
-                }
+    Row(Modifier.widthIn(min=170.dp,max=280.dp).clickable(enabled=!downloading,onClick=open).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+        Surface(Modifier.size(44.dp),shape=CircleShape,color=Color(0xFF2A8DCD)) {
+            Box(contentAlignment=Alignment.Center) {
+                if(downloading) { val value=progress;if(value==null)CircularProgressIndicator(Modifier.size(30.dp),color=Color.White,strokeWidth=2.dp) else CircularProgressIndicator(progress=value,modifier=Modifier.size(30.dp),color=Color.White,strokeWidth=2.dp) }
+                else Icon(if(cached?.exists()==true) Icons.Rounded.OpenInNew else if(attachment.type in setOf("video","audio"))Icons.Rounded.PlayArrow else Icons.Rounded.Download,"فتح أو تحميل",tint=Color.White)
             }
         }
-        result.onSuccess { (pages, image) -> total=pages; bitmap=image }.onFailure { error="تعذر قراءة PDF." }
-    }
-    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(attachment.name.ifBlank{"مرفق"},Modifier.weight(1f),maxLines=2)
-                    TextButton(onClick=onClose){Text("إغلاق")}
-                }
-                when {
-                    !safeUrl -> Text("رابط المرفق غير مدعوم.")
-                    playable -> AndroidView(modifier=Modifier.fillMaxWidth().weight(1f),factory={ ctx ->
-                        VideoView(ctx).apply {
-                            val controller=MediaController(ctx)
-                            controller.setAnchorView(this); setMediaController(controller)
-                            setOnErrorListener { _,_,_ -> error="تعذر تشغيل المرفق.";true }
-                            setVideoURI(Uri.parse(attachment.url)); setOnPreparedListener { start() }; video=this
-                        }
-                    })
-                    isPdf -> {
-                        Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-                            if (bitmap != null) Image(bitmap!!.asImageBitmap(),null,Modifier.fillMaxSize()) else if(error==null) CircularProgressIndicator()
-                        }
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            TextButton(onClick={page--},enabled=page>0){Text("السابق")}
-                            Text(if(total>0) "${page+1} / $total" else "PDF")
-                            TextButton(onClick={page++},enabled=page+1<total){Text("التالي")}
-                        }
-                    }
-                    textDocument||docx -> Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.TopStart){
-                        val text=textContent
-                        if(text!=null)Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)){
-                            if(docx) Text("معاينة النص — التنسيق الكامل غير متاح",style=MaterialTheme.typography.labelSmall)
-                            Text(text)
-                        }else if(error==null)CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    }
-                    else -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Text("هذا النوع يحتاج تطبيقًا يدعم الملف.")}
-                }
-                error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                if(safeUrl) OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
-            }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(attachment.filename,maxLines=3,overflow=TextOverflow.Ellipsis,color=textColor,fontSize=13.sp,fontWeight=FontWeight.Bold)
+            val size=attachment.sizeBytes ?: cached?.length()
+            Text(when{failure->"تعذر التحميل، اضغط للمحاولة";downloading->"جارٍ التحميل";else->listOfNotNull(attachment.extension.uppercase().takeIf{it.isNotBlank()},size?.let(::readableFileSize)).joinToString(" • ").ifBlank{"مرفق"}},color=textColor.copy(alpha=.75f),fontSize=11.sp)
         }
     }
 }
 
-
-// Bounded, text-only DOCX preview. Never execute macros, relationships, or embedded objects.
-private fun readDocxText(file:File):String {
-    java.util.zip.ZipFile(file).use{zip->
-        val entry=zip.getEntry("word/document.xml")?:throw IllegalArgumentException("document.xml missing")
-        val output=java.io.ByteArrayOutputStream()
-        zip.getInputStream(entry).use{input->
-            val buffer=ByteArray(8192);var total=0
-            while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=4*1024*1024){"Document too large"};output.write(buffer,0,n)}
+@Composable
+internal fun ChatAttachmentViewer(api:SupabaseApi,session:StudentSession,attachment:ChatAttachment,onClose:()->Unit,onExternal:()->Unit) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var file by remember(attachment.url){mutableStateOf<File?>(null)}
+    var progress by remember(attachment.url){mutableStateOf<Float?>(null)}
+    var error by remember(attachment.url){mutableStateOf<String?>(null)}
+    var retry by remember(attachment.url){mutableIntStateOf(0)}
+    var video by remember(attachment.url){mutableStateOf<VideoView?>(null)}
+    var readerOpen by remember(attachment.url){mutableStateOf(false)}
+    var saveStatus by remember(attachment.url){mutableStateOf<String?>(null)}
+    val readable=attachment.extension in setOf("pdf","docx","txt")
+    val manager=LocalStudentFeatureManager.current
+    val readerVisible=manager?.isVisible(StudentFeature.FILE_READER)!=false
+    val readerActive=manager?.isActive(StudentFeature.FILE_READER)!=false
+    var readerGateOpen by remember(attachment.url){mutableStateOf(false)}
+    val image=attachment.type=="image" || attachment.mime.startsWith("image/")
+    val playable=attachment.type in setOf("audio","video")
+    val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(attachment.mime)){uri->
+        val source=file
+        if(uri!=null&&source!=null)scope.launch{
+            val result=withContext(Dispatchers.IO){runCatching{context.contentResolver.openOutputStream(uri)?.use{out->source.inputStream().use{it.copyTo(out)}}?:throw IllegalStateException("تعذر حفظ الملف.")}}
+            saveStatus=if(result.isSuccess)"تم حفظ الملف" else "تعذر حفظ الملف"
         }
-        val xml=output.toString("UTF-8")
-        require(!xml.contains("<!DOCTYPE",true)&&!xml.contains("<!ENTITY",true))
-        val parser=android.util.Xml.newPullParser()
-        parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
-        parser.setInput(java.io.StringReader(xml))
-        val text=StringBuilder()
-        while(parser.eventType!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT && text.length<500000){
-            if(parser.eventType==org.xmlpull.v1.XmlPullParser.START_TAG && parser.name=="t")text.append(parser.nextText())
-            else if(parser.eventType==org.xmlpull.v1.XmlPullParser.END_TAG && parser.name=="p")text.append('\n')
-            parser.next()
+    }
+    DisposableEffect(attachment.url){onDispose{video?.stopPlayback()}}
+    LaunchedEffect(attachment.url,retry){
+        error=null;progress=null
+        try { file=cacheAttachment(context,session.userId,attachment){p->withContext(Dispatchers.Main){progress=p}};readerOpen=readable && readerActive }
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){error=e.message?:"تعذر فتح المرفق."}
+    }
+    if(readerGateOpen && manager!=null)StudentFeatureGateDialog(manager,StudentFeature.FILE_READER,onDismiss={readerGateOpen=false},onAvailable={readerGateOpen=false;readerOpen=true})
+    LaunchedEffect(readerActive){if(!readerActive)readerOpen=false}
+    Dialog(onDismissRequest=onClose,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.surface) {
+            val local=file
+            if(readerOpen && local!=null && readerActive) {
+                // The shared Reader renders PDF pages continuously and text using tappable words.
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(saveStatus ?: attachment.filename,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                        IconButton(onClick={save.launch(attachment.filename)}){Icon(Icons.Rounded.Download,"حفظ في الهاتف")}
+                    }
+                    Box(Modifier.weight(1f)) { InteractiveFileReaderScreen(api=api,session=session,onBack=onClose,initialFile=local,initialFileName=attachment.filename) }
+                }
+            } else Column(Modifier.fillMaxSize().padding(14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text(attachment.filename,Modifier.weight(1f),maxLines=2,fontWeight=FontWeight.Bold)
+                    IconButton(onClick={save.launch(attachment.filename)},enabled=local!=null){Icon(Icons.Rounded.Download,"حفظ في الهاتف")}
+                    IconButton(onClick=onClose){Icon(Icons.Rounded.Close,"إغلاق")}
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                    when {
+                        error!=null -> Column(horizontalAlignment=Alignment.CenterHorizontally){Text(error.orEmpty(),color=MaterialTheme.colorScheme.error);TextButton(onClick={retry++}){Text("إعادة المحاولة")}}
+                        local==null -> Column(horizontalAlignment=Alignment.CenterHorizontally){val value=progress;if(value==null)CircularProgressIndicator()else CircularProgressIndicator(progress=value);Text("جارٍ تحميل المرفق",Modifier.padding(12.dp))}
+                        image -> AsyncImage(local,attachment.filename,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                        playable -> AndroidView(modifier=Modifier.fillMaxSize(),factory={ctx->
+                            VideoView(ctx).apply{val controller=MediaController(ctx);controller.setAnchorView(this);setMediaController(controller);setOnErrorListener{_,_,_->error="تعذر تشغيل المرفق.";true};setVideoURI(Uri.fromFile(local));setOnPreparedListener{start()};video=this}
+                        })
+                        readable && readerVisible -> Button(onClick={if(readerActive)readerOpen=true else readerGateOpen=true}){Text("فتح القارئ")}
+                        readable -> Text("الملف متاح للحفظ")
+                        else -> Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.InsertDriveFile,null,Modifier.size(56.dp),tint=MaterialTheme.colorScheme.primary);Text("هذا النوع متاح للحفظ، ولا يدعم القارئ معاينته.")}
+                    }
+                }
+                saveStatus?.let{Text(it)}
+                if(local!=null&&!readable&&!image&&!playable)OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
+            }
         }
-        return text.toString()
     }
 }

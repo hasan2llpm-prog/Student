@@ -32,6 +32,15 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: String? = null, onInitialProductConsumed: () -> Unit = {}, onProfileRefresh: () -> Unit = {}) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.STORE)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.STORE)
+        return
+    }
+    val diamondsVisible = featureManager?.isVisible(StudentFeature.DIAMONDS) != false
+    val diamondsActive = diamondsVisible && featureManager?.isActive(StudentFeature.DIAMONDS) != false
+    val roomsVisible = featureManager?.isVisible(StudentFeature.ROOMS) != false
+    val roomsActive = roomsVisible && featureManager?.isActive(StudentFeature.ROOMS) != false
     val cfg = LocalNativeRemoteConfig.current
     val context = LocalContext.current
     val offline = remember { OfflineStore(context) }
@@ -48,31 +57,78 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
     var deleteFrame by remember { mutableStateOf<OwnedProfileFrame?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var gatedFeature by remember { mutableStateOf<StudentFeature?>(null) }
+
+    fun requiredFeatures(key: String): List<StudentFeature> = when (key) {
+        "tasks", "wallet", "diamonds", "services" -> listOf(StudentFeature.DIAMONDS)
+        "backgrounds" -> listOf(StudentFeature.ROOMS, StudentFeature.DIAMONDS)
+        else -> emptyList()
+    }
+    fun isSectionVisible(key: String) = requiredFeatures(key).none { featureManager?.isVisible(it) == false }
+    fun firstBlockedFeature(key: String) = requiredFeatures(key).firstOrNull { featureManager?.isActive(it) == false }
+    fun openSection(key: String) {
+        if (!isSectionVisible(key)) return
+        val blocked = firstBlockedFeature(key)
+        if (blocked != null) gatedFeature = blocked else tabKey = key
+    }
+    fun supportsMoney(product: StoreProduct) = product.allowMoney && !product.productType.equals("username3", true)
+    fun isProductVisible(product: StoreProduct) = supportsMoney(product) || (diamondsVisible && product.allowDiamonds)
+    fun openProduct(product: StoreProduct) {
+        if (!isProductVisible(product)) return
+        if (!supportsMoney(product) && product.allowDiamonds && !diamondsActive) {
+            gatedFeature = StudentFeature.DIAMONDS
+        } else selected = product
+    }
+
+    LaunchedEffect(diamondsVisible, diamondsActive, roomsVisible, roomsActive) {
+        val blocked = firstBlockedFeature(tabKey)
+        if (blocked != null) {
+            val sectionVisible = isSectionVisible(tabKey)
+            tabKey = "home"
+            if (sectionVisible && featureManager?.isVisible(blocked) == true) gatedFeature = blocked
+        }
+        if (!diamondsActive || !roomsActive) selectedBackground = null
+        selected?.let {
+            if (!isProductVisible(it)) selected = null
+            else if (!supportsMoney(it) && !diamondsActive) {
+                selected = null
+                if (diamondsVisible) gatedFeature = StudentFeature.DIAMONDS
+            }
+        }
+        gatedFeature?.let { if (featureManager?.isVisible(it) == false) gatedFeature = null }
+    }
+    gatedFeature?.let { feature ->
+        if (featureManager != null && featureManager.isVisible(feature)) {
+            StudentFeatureGateDialog(featureManager, feature, onDismiss = { gatedFeature = null },
+                onAvailable = { gatedFeature = null })
+        }
+    }
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(cfg.long("store.status_duration_ms", 3000L, 500L, 10000L)); message = null } }
 
     fun refresh() {
         scope.launch {
+            if (featureManager?.isActive(StudentFeature.STORE) == false) return@launch
             busy = true
             message = null
             val productResult = withContext(Dispatchers.IO) { api.storeProducts(session) }
-            val walletResult = withContext(Dispatchers.IO) { api.walletSummary(session) }
+            val walletResult = if (diamondsActive) withContext(Dispatchers.IO) { api.walletSummary(session) } else null
             val orderResult = withContext(Dispatchers.IO) { api.storeOrders(session) }
             val frameResult = withContext(Dispatchers.IO) { api.myProfileFrames(session) }
-            val backgroundResult = withContext(Dispatchers.IO) { api.voiceRoomBackgrounds(session) }
+            val backgroundResult = if (roomsActive && diamondsActive) withContext(Dispatchers.IO) { api.voiceRoomBackgrounds(session) } else null
             productResult.onSuccess { products = it; offline.saveProducts(it) }.onFailure { if (products.isEmpty()) message = it.message }
-            walletResult.onSuccess { wallet = it }
+            walletResult?.onSuccess { wallet = it }
             orderResult.onSuccess { orders = it }
             frameResult.onSuccess { frames = it }
-            backgroundResult.onSuccess { roomBackgrounds = it }
+            backgroundResult?.onSuccess { roomBackgrounds = it }
             busy = false
         }
     }
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(initialProductType, products) {
+    LaunchedEffect(diamondsActive, roomsActive) { refresh() }
+    LaunchedEffect(initialProductType, products, diamondsVisible, diamondsActive) {
         val type = initialProductType?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val product = products.firstOrNull { it.productType.equals(type, true) }
         if (product != null) {
-            selected = product
+            openProduct(product)
             message = null
             onInitialProductConsumed()
         } else if (!busy && products.isNotEmpty()) {
@@ -81,18 +137,28 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
         }
     }
 
-    selected?.let { p ->
+    selected?.takeIf { isProductVisible(it) }?.let { p ->
         StorePurchasePage(
             product = p,
             wallet = wallet,
+            diamondsVisible = diamondsVisible,
+            diamondsActive = diamondsActive,
+            onDiamondGate = { gatedFeature = StudentFeature.DIAMONDS },
             busy = busy,
             message = message,
             onBack = { if (!busy) { selected = null; message = null } },
-            onDiamondPurchase = { requestedUsername ->
+            onDiamondPurchase = diamondPurchase@{ requestedUsername ->
+                if (featureManager?.isActive(StudentFeature.STORE) == false) return@diamondPurchase
+                if (featureManager?.isActive(StudentFeature.DIAMONDS) == false) {
+                    if (featureManager?.isVisible(StudentFeature.DIAMONDS) == true) gatedFeature = StudentFeature.DIAMONDS
+                    return@diamondPurchase
+                }
                 if (wallet.diamonds < p.priceDiamonds) {
                     message = "ليس لديك رصيد ألماس كافٍ."
                 } else {
                     scope.launch {
+                        if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                            featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                         busy = true
                         message = null
                         val r = withContext(Dispatchers.IO) {
@@ -120,6 +186,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
             },
             onMoneyConfirm = { senderName, cardLast4 ->
                 scope.launch {
+                    if (featureManager?.isActive(StudentFeature.STORE) == false) return@launch
                     busy = true
                     message = null
                     val r = withContext(Dispatchers.IO) {
@@ -141,7 +208,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
         return
     }
 
-    selectedBackground?.let { bg ->
+    selectedBackground?.takeIf { diamondsActive && roomsActive }?.let { bg ->
         AlertDialog(
             onDismissRequest = { if (!busy) selectedBackground = null },
             title = { Text("شراء خلفية الغرفة؟") },
@@ -149,6 +216,9 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
             confirmButton = {
                 Button(enabled = !busy, onClick = {
                     scope.launch {
+                        if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                            featureManager?.isActive(StudentFeature.DIAMONDS) == false ||
+                            featureManager?.isActive(StudentFeature.ROOMS) == false) return@launch
                         busy = true
                         val r = withContext(Dispatchers.IO) { api.purchaseVoiceRoomBackground(session, bg.id) }
                         busy = false
@@ -188,7 +258,9 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
         )
     }
 
-    val filteredProducts = products.filter { productQuery.isBlank() || it.name.contains(productQuery.trim(), true) || it.description.contains(productQuery.trim(), true) }
+    val filteredProducts = products.filter {
+        isProductVisible(it) && (productQuery.isBlank() || it.name.contains(productQuery.trim(), true) || it.description.contains(productQuery.trim(), true))
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -213,7 +285,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                 "frames" to ("الإطارات" to Icons.Rounded.AutoAwesome),
                 "backgrounds" to ("الخلفيات" to Icons.Rounded.Image),
                 "services" to ("الخدمات" to Icons.Rounded.Build)
-            )
+            ).filter { isSectionVisible(it.first) }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -223,7 +295,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                 gridItems(tiles, key = { it.first }) { (key, labelIcon) ->
                     val (label, icon) = labelIcon
                     Card(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(0.88f).clickable { tabKey = key },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(0.88f).clickable { openSection(key) },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, StudentBorder),
@@ -238,6 +310,10 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                 }
             }
         } else {
+        val blockedSection = firstBlockedFeature(tabKey)
+    if (blockedSection != null) {
+        if (featureManager != null) StudentFeatureUnavailableContent(featureManager, blockedSection)
+    } else {
         if (tabKey == "products") {
             OutlinedTextField(
                 value = productQuery,
@@ -258,9 +334,12 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (filteredProducts.isEmpty() && !busy) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("لا توجد منتجات متاحة الآن.", modifier = Modifier.padding(12.dp), color = StudentMuted)
+                }
                 gridItems(filteredProducts, key = { it.id }) { p ->
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { selected = p },
+                        modifier = Modifier.fillMaxWidth().clickable { openProduct(p) },
                         shape = RoundedCornerShape(15.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE9EDF3)),
@@ -282,7 +361,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
                                 }
                             }
                             Text(p.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                            if (p.allowDiamonds) Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (p.allowDiamonds && diamondsVisible) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Diamond, null, Modifier.size(12.dp), tint = StudentBlue)
                                 Spacer(Modifier.width(3.dp)); Text("${p.priceDiamonds}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             } else if (p.allowMoney) {
@@ -300,7 +379,12 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
             ) {
                 gridItems(roomBackgrounds, key = { it.id }) { bg ->
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { if (!bg.isOwned) selectedBackground = bg },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            if (!bg.isOwned) {
+                                val blocked = firstBlockedFeature("backgrounds")
+                                if (blocked != null) gatedFeature = blocked else selectedBackground = bg
+                            }
+                        },
                         shape = RoundedCornerShape(15.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE9EDF3))
@@ -406,6 +490,7 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
             }
         }
         }
+        }
     }
 }
 
@@ -413,6 +498,9 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
 private fun StorePurchasePage(
     product: StoreProduct,
     wallet: WalletSummary,
+    diamondsVisible: Boolean,
+    diamondsActive: Boolean,
+    onDiamondGate: () -> Unit,
     busy: Boolean,
     message: String?,
     onBack: () -> Unit,
@@ -438,7 +526,7 @@ private fun StorePurchasePage(
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -454,7 +542,7 @@ private fun StorePurchasePage(
                         HorizontalDivider(color = StudentBorder)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("السعر", color = StudentMuted, modifier = Modifier.weight(1f))
-                            if (product.allowDiamonds) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Diamond, null, tint = StudentGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("${product.priceDiamonds}", fontWeight = FontWeight.Black, color = StudentBlueDark) }
+                            if (product.allowDiamonds && diamondsVisible) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Diamond, null, tint = StudentGold, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("${product.priceDiamonds}", fontWeight = FontWeight.Black, color = StudentBlueDark) }
                             else if (product.allowMoney) Text("${product.priceMoney.toLong()} ${product.currency}", fontWeight = FontWeight.Black, color = StudentBlueDark)
                         }
                     }
@@ -472,10 +560,12 @@ private fun StorePurchasePage(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                if (product.allowDiamonds) item {
+                if (product.allowDiamonds && diamondsVisible) item {
                     Button(
                         onClick = {
-                            if (product.productType.equals("username3", true) && requestedUsername.length != 3) {
+                            if (!diamondsActive) {
+                                onDiamondGate()
+                            } else if (product.productType.equals("username3", true) && requestedUsername.length != 3) {
                                 localMessage = "اكتب اسم مستخدم من 3 أحرف أولًا."
                             } else {
                                 localMessage = null
@@ -490,7 +580,7 @@ private fun StorePurchasePage(
                         Text("شراء بـ ${product.priceDiamonds} ألماسة")
                     }
                 }
-                if (product.allowDiamonds) item { Text("رصيدك: ${wallet.diamonds} ألماسة", color = StudentMuted, fontSize = 12.sp) }
+                if (product.allowDiamonds && diamondsActive) item { Text("رصيدك: ${wallet.diamonds} ألماسة", color = StudentMuted, fontSize = 12.sp) }
                 if (product.allowMoney && !product.productType.equals("username3", true)) item {
                     OutlinedButton(
                         onClick = { localMessage = null; moneyMode = true },

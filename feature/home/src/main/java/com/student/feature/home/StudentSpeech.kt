@@ -4,8 +4,24 @@ import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
+import com.student.core.data.StudentFeature
 
-class StudentSpeechController(context: android.content.Context) {
+class StudentSpeechController(
+    context: android.content.Context,
+    private val visibleCheck: () -> Boolean = { true },
+    private val activeCheck: () -> Boolean = { true },
+    private val onFeatureGate: () -> Unit = {}
+) {
+    val isVisible: Boolean get() = visibleCheck()
+    val isActive: Boolean get() = isVisible && activeCheck()
+
+    /** Only the enabled feature may start any speech/recognition action. */
+    fun requestAccess(): Boolean {
+        if (isActive) return true
+        stop()
+        if (isVisible) onFeatureGate()
+        return false
+    }
     private var engine: TextToSpeech? = null
     private var ready = false
     private var pending: Triple<String, String, String>? = null
@@ -16,7 +32,7 @@ class StudentSpeechController(context: android.content.Context) {
             if (ready) {
                 pending?.let { (text, accent, speed) ->
                     pending = null
-                    speak(text, accent, speed)
+                    if (isActive) speak(text, accent, speed)
                 }
             }
         }
@@ -26,6 +42,8 @@ class StudentSpeechController(context: android.content.Context) {
         speak(text, accent, if (slow) "slow" else "normal")
 
     fun speak(text: String, accent: String, speed: String): Boolean {
+        // A visible but unavailable feature has shown its gate, not a device error.
+        if (!requestAccess()) return isVisible
         if (text.isBlank()) return false
         if (!ready) {
             pending = Triple(text, accent, speed)
@@ -71,7 +89,25 @@ class StudentSpeechController(context: android.content.Context) {
 @Composable
 fun rememberStudentSpeechController(): StudentSpeechController {
     val context = LocalContext.current
-    val controller = remember(context) { StudentSpeechController(context) }
+    val manager = LocalStudentFeatureManager.current
+    var gateOpen by remember(manager) { mutableStateOf(false) }
+    val controller = remember(context, manager) {
+        StudentSpeechController(
+            context,
+            visibleCheck = { manager?.isVisible(StudentFeature.SPEECH) != false },
+            activeCheck = { manager?.isActive(StudentFeature.SPEECH) != false },
+            onFeatureGate = { gateOpen = true }
+        )
+    }
+    val visible = controller.isVisible
+    val active = controller.isActive
     DisposableEffect(controller) { onDispose { controller.shutdown() } }
+    LaunchedEffect(controller, visible, active) {
+        if (!active) controller.stop()
+        if (!visible || active) gateOpen = false
+    }
+    if (gateOpen && manager != null && visible && !active) {
+        StudentFeatureGateDialog(manager, StudentFeature.SPEECH, onDismiss = { gateOpen = false }, onAvailable = { gateOpen = false })
+    }
     return controller
 }

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { AccessToken } from "npm:livekit-server-sdk@2.18.0";
+import { AccessToken, RoomServiceClient } from "npm:livekit-server-sdk@2.18.0";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -23,8 +23,25 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await supabase.auth.getUser();
     if (userError || !userData.user) throw new Error("auth_required");
 
-    const { room_id } = await req.json();
+    const { room_id, action = "token" } = await req.json();
     if (!room_id) throw new Error("room_id_required");
+
+    if (action === "end_study_room") {
+      const { data: roomName, error: endError } = await supabase.rpc("student_study_room_end_beta", { p_room_id: room_id });
+      if (endError || !roomName) throw new Error(endError?.message ?? "room_not_found");
+      // The database transaction has already closed the room and revoked its memberships.
+      // LiveKit deletion is best effort; clients also observe closure and disconnect.
+      let audioClosed = false;
+      try {
+        const service = new RoomServiceClient(livekitUrl.replace(/^wss:/, "https:").replace(/^ws:/, "http:"), apiKey, apiSecret);
+        await service.deleteRoom(roomName);
+        audioClosed = true;
+      } catch (error) { console.error("study_room_livekit_delete_failed", error instanceof Error ? error.message : "unknown"); }
+      return new Response(JSON.stringify({closed:true,audio_closed:audioClosed}), {
+        headers: {...cors,"Content-Type":"application/json"},
+      });
+    }
+    if (action !== "token" && action !== "study_token") throw new Error("unknown_action");
 
     const { data: ctx, error: ctxError } = await supabase.rpc("student_voice_room_token_context_v24", { p_room_id: room_id });
     if (ctxError) throw new Error(ctxError.message);
@@ -33,7 +50,7 @@ Deno.serve(async (req) => {
     const at = new AccessToken(apiKey, apiSecret, {
       identity,
       name: "Student user",
-      ttl: "2h",
+      ttl: ctx.study_room_beta === true ? "5m" : "2h",
       metadata: JSON.stringify({ user_id: userData.user.id, room_role: ctx.room_role }),
     });
     at.addGrant({
@@ -41,7 +58,7 @@ Deno.serve(async (req) => {
       room: ctx.room_name,
       canSubscribe: true,
       canPublish: Boolean(ctx.can_publish),
-      canPublishData: true,
+      canPublishData: ctx.study_room_beta !== true,
     });
     const token = await at.toJwt();
     return new Response(JSON.stringify({ url: livekitUrl, token, can_publish: Boolean(ctx.can_publish), room_role: ctx.room_role }), {

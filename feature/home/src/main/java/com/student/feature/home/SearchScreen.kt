@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,8 +24,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (String) -> Unit, onOpenProfile: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     var query by remember { mutableStateOf("") }
+    var selectedFile by remember { mutableStateOf<StudentFileSelection?>(null) }
     var mode by remember { mutableIntStateOf(0) } // 0 people, 1 English, 2 education
     var people by remember { mutableStateOf<List<ProfileSearchItem>>(emptyList()) }
     var english by remember { mutableStateOf<List<EnglishVocabularyItem>>(emptyList()) }
@@ -62,6 +61,10 @@ fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (Str
         )
     }
 
+    selectedFile?.let { file ->
+        StudentFileViewer(api, session, file, onDismiss = { selectedFile = null })
+        return
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(top=8.dp), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             FilterChip(mode==0,{mode=0},{Text("أشخاص")},modifier=Modifier.weight(1f))
@@ -83,7 +86,20 @@ fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (Str
                 }
             }
             if(mode==1) items(english,key={it.id}) { w -> StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp)){Text(w.word,fontWeight=FontWeight.Black,fontSize=20.sp);Text("${w.meaningAr} • ${w.level}",color=StudentBlue,fontWeight=FontWeight.Bold);if(w.exampleEn.isNotBlank())Text(w.exampleEn);if(w.exampleAr.isNotBlank())Text(w.exampleAr,color=StudentMuted)}} }
-            if(mode==2) items(materials,key={it.id}) { m -> StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(m.title,fontWeight=FontWeight.Black);if(m.description.isNotBlank())Text(m.description,color=StudentMuted);val url=m.fileUrl?:m.externalUrl;if(!url.isNullOrBlank())OutlinedButton(onClick={runCatching{uriHandler.openUri(url)}}){Text("فتح المحتوى")}}} }
+            if(mode==2) items(materials,key={it.id}) { m ->
+                StudentOutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Text(m.title,fontWeight=FontWeight.Black)
+                        if(m.description.isNotBlank()) Text(m.description,color=StudentMuted)
+                        m.fileUrl?.takeIf { it.isNotBlank() && it != "null" }?.let { url ->
+                            StudentFileActions(url, m.title, m.materialType, "فتح المحتوى") { selectedFile = it }
+                        }
+                        m.externalUrl?.takeIf { it.isNotBlank() && it != "null" }?.let { url ->
+                            StudentFileActions(url, m.title, openLabel = "فتح الرابط") { selectedFile = it }
+                        }
+                    }
+                }
+            }
             val empty = when(mode){0->people.isEmpty();1->english.isEmpty();else->materials.isEmpty()}
             if(empty && query.isNotBlank() && !busy) item { Text("لا توجد نتائج.",color=StudentMuted,modifier=Modifier.padding(18.dp)) }
         }

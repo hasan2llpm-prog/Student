@@ -396,6 +396,13 @@ class SupabaseApi {
         ids.mapNotNull { id -> profiles[id]?.let { p -> StoryViewer(id, p.fullName, p.username, p.avatarUrl, p.profileFrameUrl) } }
     }
 
+    fun myStoryReaction(session: StudentSession, storyId: String): Result<String?> = runCatching {
+        val id = java.util.UUID.fromString(storyId).toString()
+        val user = java.util.UUID.fromString(session.userId).toString()
+        val rows = getArray(session, "student_story_reactions_v282?select=reaction&story_id=eq.$id&user_id=eq.$user&limit=1")
+        if (rows.length() == 0) null else nullable(rows.getJSONObject(0), "reaction")
+    }
+
     fun setStoryReaction(session: StudentSession, storyId: String, reaction: String?): Result<Unit> = runCatching {
         if (reaction.isNullOrBlank()) {
             requestJson(session, "student_story_reactions_v282?story_id=eq.$storyId&user_id=eq.${session.userId}", "DELETE", null, "return=minimal")
@@ -1237,7 +1244,7 @@ class SupabaseApi {
                         deletedAt = nullable(o, "deleted_at"),
                         readCount = intFirst(o, "read_count", "reads"),
                         replyTo = nullableFirst(o, "reply_to", "reply_to_id"),
-                        fileSize = o.optLong("file_size", -1L).takeIf { it >= 0L },
+                        fileSize = o.optLong("file_size", -1L).takeIf { it > 0L },
                         replyBody = nullable(o, "reply_body")
                     )
                 )
@@ -1285,44 +1292,56 @@ class SupabaseApi {
     fun observeSocialRoomMessages(session: StudentSession, roomId: String, onChange: () -> Unit): Closeable =
         observeMessageChanges(session, "student_social_room_messages", "room_id", roomId, onChange)
 
-    private fun observeMessageChanges(session: StudentSession, table: String, idColumn: String, conversationId: String, onChange: () -> Unit): Closeable {
-        val wsBase = StudentConfig.SUPABASE_URL
-            .replaceFirst("https://", "wss://")
-            .replaceFirst("http://", "ws://")
-        val request = Request.Builder()
-            .url("$wsBase/realtime/v1/websocket?apikey=${StudentConfig.SUPABASE_KEY}&vsn=1.0.0")
-            .build()
+    private fun observeMessageChanges(session: StudentSession, table: String, idColumn: String, conversationId: String,
+        onChange: () -> Unit, onDisconnect: (() -> Unit)? = null, keepAlive: Boolean = false): Closeable {
+        val wsBase = StudentConfig.SUPABASE_URL.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
+        val request = Request.Builder().url("$wsBase/realtime/v1/websocket?apikey=${StudentConfig.SUPABASE_KEY}&vsn=1.0.0").build()
         val topic = "realtime:student-native-$table-$conversationId"
+        val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val disconnectSignaled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ref = java.util.concurrent.atomic.AtomicLong(2)
+        val heartbeat = if (keepAlive) java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "student-feature-realtime").apply { isDaemon = true }
+        } else null
+        fun disconnected() {
+            heartbeat?.shutdownNow()
+            if (!closed.get() && disconnectSignaled.compareAndSet(false, true)) onDisconnect?.invoke()
+        }
         val socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (closed.get()) { webSocket.close(1000, "screen_closed"); return }
                 val payload = JSONObject()
                     .put("config", JSONObject()
                         .put("broadcast", JSONObject().put("ack", false).put("self", false))
                         .put("presence", JSONObject().put("key", ""))
-                        .put("postgres_changes", JSONArray().put(
-                            JSONObject()
-                                .put("event", "*")
-                                .put("schema", "public")
-                                .put("table", table)
-                                .put("filter", "$idColumn=eq.$conversationId")
-                        )))
+                        .put("postgres_changes", JSONArray().put(JSONObject().put("event", "*")
+                            .put("schema", "public").put("table", table).put("filter", "$idColumn=eq.$conversationId"))))
                     .put("access_token", session.accessToken)
-                val join = JSONObject()
-                    .put("topic", topic)
-                    .put("event", "phx_join")
-                    .put("payload", payload)
-                    .put("ref", "1")
-                webSocket.send(join.toString())
+                if (!webSocket.send(JSONObject().put("topic", topic).put("event", "phx_join").put("payload", payload).put("ref", "1").toString())) {
+                    disconnected(); return
+                }
+                // Supabase Phoenix heartbeat, enabled for the shared long-lived channel.
+                if (keepAlive && !closed.get()) runCatching {
+                    heartbeat?.scheduleAtFixedRate({
+                        if (!closed.get() && !webSocket.send(JSONObject().put("topic", "phoenix").put("event", "heartbeat")
+                                .put("payload", JSONObject()).put("ref", ref.getAndIncrement().toString()).toString())) disconnected()
+                    }, 20, 20, TimeUnit.SECONDS)
+                }
             }
-
             override fun onMessage(webSocket: WebSocket, text: String) {
                 runCatching {
                     val root = JSONObject(text)
-                    if (root.optString("event") == "postgres_changes") onChange()
+                    val event = root.optString("event")
+                    if (event == "postgres_changes") onChange()
+                    else if (keepAlive && event == "phx_reply" && root.optString("ref") == "1") {
+                        if (root.optJSONObject("payload")?.optString("status") == "ok") onChange() else disconnected()
+                    } else if (keepAlive && (event == "phx_error" || event == "phx_close")) disconnected()
                 }
             }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { disconnected() }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { disconnected() }
         })
-        return Closeable { socket.close(1000, "screen_closed") }
+        return Closeable { closed.set(true); heartbeat?.shutdownNow(); socket.close(1000, "screen_closed") }
     }
 
     fun sendMessage(session: StudentSession, conversationId: String, bodyText: String): Result<Unit> = runCatching {
@@ -1354,7 +1373,7 @@ class SupabaseApi {
             .put("p_message_type", messageType)
             .put("p_media_url", mediaUrl)
             .put("p_file_name", fileName ?: JSONObject.NULL)
-            .put("p_file_size", fileSize)
+            .put("p_file_size", fileSize.takeIf{it>0L} ?: JSONObject.NULL)
         rpcRaw(session, "student_send_message", args)
         Unit
     }
@@ -1462,6 +1481,25 @@ class SupabaseApi {
         rpcRaw(session,"student_admin_answer_support_ticket",JSONObject().put("p_id",id).put("p_reply",reply).put("p_close",close)); Unit
     }
 
+    fun betaFeatureSnapshot(session: StudentSession): Result<BetaFeatureSnapshot> = runCatching {
+        BetaFeatureSnapshot.decode(rpcRaw(session, "student_beta_feature_snapshot_v1", JSONObject()))
+    }
+
+    fun adminSaveBetaFeatureControl(session: StudentSession, feature: StudentFeature, availability: FeatureAvailability,
+        message: String, launchAt: java.time.Instant?, expectedUpdatedAt: String): Result<Pair<java.time.Instant, StudentFeatureControl>> = runCatching {
+        val obj = JSONObject(rpcRaw(session, "student_beta_feature_save_v1", JSONObject()
+            .put("p_feature_key", feature.key).put("p_availability", availability.name)
+            .put("p_custom_message", message).put("p_launch_at", launchAt?.toString() ?: JSONObject.NULL)
+            .put("p_expected_updated_at", expectedUpdatedAt)))
+        val now = featureInstant(obj.getString("server_now")) ?: error("Invalid server time")
+        val saved = StudentFeatureControl.decode(obj.getJSONObject("control")) ?: error("Invalid feature record")
+        require(saved.feature == feature)
+        now to saved
+    }
+
+    fun observeBetaFeatureControls(session: StudentSession, onChange: () -> Unit, onDisconnect: () -> Unit): Closeable =
+        observeMessageChanges(session, "student_beta_feature_controls_v1", "scope", "beta", onChange, onDisconnect, true)
+
     fun v14FeatureControls(session: StudentSession): Result<Map<String,Boolean>> = runCatching {
         val arr = getArray(session, "student_feature_controls?select=feature_key,enabled&order=feature_key.asc")
         buildMap { for (i in 0 until arr.length()) { val o=arr.getJSONObject(i); put(o.optString("feature_key"),o.optBoolean("enabled",true)) } }
@@ -1530,7 +1568,7 @@ class SupabaseApi {
         buildList { for(i in 0 until rows.length()){val o=rows.getJSONObject(i);add(ChatTypingUser(o.optString("user_id"),o.optString("full_name"),o.optString("expires_at")))} }
     }
     fun observeChatTypingBeta(session:StudentSession,threadId:String,onChange:()->Unit):Closeable =
-        observeMessageChanges(session,"student_chat_typing_beta","thread_id",threadId,onChange)
+        observeMessageChanges(session,"student_chat_typing_beta","thread_id",threadId,onChange=onChange)
 
     fun addSocialRoomMember(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
         rpcRaw(session,"student_add_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
@@ -3471,7 +3509,7 @@ class SupabaseApi {
     }
 
     fun voiceRooms(session: StudentSession, query: String = ""): Result<List<VoiceRoomItem>> = runCatching {
-        val raw = rpcRaw(session, "student_voice_rooms_list_v26", JSONObject().put("p_query", query.trim()).put("p_limit", 80))
+        val raw = rpcRaw(session, "student_study_rooms_list_beta", JSONObject().put("p_query", query.trim()).put("p_limit", 80))
         val arr = if (raw.isBlank()) JSONArray() else JSONArray(raw)
         buildList {
             for (i in 0 until arr.length()) {
@@ -3480,7 +3518,8 @@ class SupabaseApi {
                     id=o.optString("id"), title=o.optString("title"), description=o.optString("description"),
                     ownerId=o.optString("owner_id"), ownerName=o.optString("owner_name", "مستخدم"), ownerAvatarUrl=o.optString("owner_avatar_url").takeIf{it.isNotBlank()&&it!="null"},
                     memberCount=o.optInt("member_count",0), capacity=o.optInt("capacity",50), isLocked=o.optBoolean("is_locked",false), isActive=o.optBoolean("is_active",true), createdAt=o.optString("created_at"),
-                    unlockedMics=o.optInt("unlocked_mics",5), backgroundUrl=o.optString("background_url").takeIf{it.isNotBlank()&&it!="null"}, isSaved=o.optBoolean("is_saved",false)
+                    unlockedMics=o.optInt("unlocked_mics",5), backgroundUrl=o.optString("background_url").takeIf{it.isNotBlank()&&it!="null"}, isSaved=o.optBoolean("is_saved",false),
+                    isStudyRoom=o.optBoolean("study_room_beta",false), expiresAt=nullable(o,"expires_at")
                 ))
             }
         }
@@ -3500,6 +3539,102 @@ class SupabaseApi {
                 add(VoiceRoomMember(o.optString("user_id"),o.optString("full_name","مستخدم"),o.optString("username"),o.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"},o.optString("role","student"),o.optString("room_role","listener"),o.optString("mic_state","listener"),o.optString("joined_at"),o.optInt("mic_slot",0).takeIf{it>0},o.optBoolean("is_following",false)))
             }
         }
+    }
+
+
+    /** Study room lifecycle. No fallback to legacy joins after a password failure. */
+    fun createStudyRoom(session: StudentSession, title: String, topic: String, password: String?, expectedPrice: Int): Result<String> = runCatching {
+        val raw = rpcRaw(session, "student_study_room_create_beta", JSONObject().put("p_title",title.trim())
+            .put("p_topic",topic.trim()).put("p_password",password ?: JSONObject.NULL).put("p_expected_price",expectedPrice))
+        raw.trim().trim('"').also { java.util.UUID.fromString(it) }
+    }
+
+    fun joinStudyRoom(session: StudentSession, roomId: String, password: String?): Result<Unit> = runCatching {
+        val raw = rpcRaw(session, "student_study_room_join_beta", JSONObject().put("p_room_id",roomId)
+            .put("p_password",password ?: JSONObject.NULL)).trim().trim('"')
+        check(raw == "ok") { raw }
+    }
+
+    fun studyRoomStatus(session: StudentSession, roomId: String): Result<StudyRoomStatus> = runCatching {
+        val o = parseObjectFromRpc(rpcRaw(session,"student_study_room_status_beta",JSONObject().put("p_room_id",roomId)))
+        StudyRoomStatus(o.optBoolean("active",false),o.optString("owner_id"),o.optString("room_role"),o.optString("mic_state"),
+            o.optInt("member_count"),nullable(o,"expires_at"),nullable(o,"reason"))
+    }
+
+    fun leaveStudyRoom(session: StudentSession, roomId: String): Result<Unit> = runCatching {
+        rpcRaw(session,"student_study_room_leave_beta",JSONObject().put("p_room_id",roomId)); Unit
+    }
+
+    /** Edge function performs authorized database closure and attempts LiveKit disconnection. */
+    fun endStudyRoom(session: StudentSession, roomId: String): Result<Boolean> = runCatching {
+        val body=JSONObject().put("action","end_study_room").put("room_id",roomId).toString()
+        val request=Request.Builder()
+            .url("${StudentConfig.SUPABASE_URL}/functions/v1/livekit-room-token")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .post(body.toRequestBody(jsonType)).build()
+        client.newCall(request).execute().use { response ->
+            val raw=response.body?.string().orEmpty()
+            if(!response.isSuccessful) throw IllegalStateException(errorMessage(raw,response.code))
+            val o=JSONObject(raw); check(o.optBoolean("closed",false)); o.optBoolean("audio_closed",false)
+        }
+    }
+
+    fun observeStudyRooms(session: StudentSession,onChange:()->Unit): Closeable =
+        observeMessageChanges(session,"student_voice_rooms","study_room_beta","true",onChange)
+
+    fun observeStudyRoom(session: StudentSession,roomId:String,onChange:()->Unit): Closeable {
+        val subscriptions=listOf(
+            observeMessageChanges(session,"student_voice_rooms","id",roomId,onChange),
+            observeMessageChanges(session,"student_voice_room_feed","room_id",roomId,onChange),
+            observeMessageChanges(session,"student_study_room_files_beta","room_id",roomId,onChange)
+        )
+        return Closeable { subscriptions.forEach { runCatching { it.close() } } }
+    }
+
+    fun studyRoomFiles(session: StudentSession,roomId:String): Result<List<StudyRoomFile>> = runCatching {
+        java.util.UUID.fromString(roomId)
+        val rows=getArray(session,"student_study_room_files_beta?room_id=eq.$roomId&select=*&order=created_at.desc&limit=100")
+        buildList { for(i in 0 until rows.length()){
+            val o=rows.getJSONObject(i)
+            add(StudyRoomFile(o.getString("id"),roomId,o.getString("uploader_id"),o.getString("object_path"),
+                o.getString("file_name"),o.getString("mime_type"),o.getLong("file_size"),o.getString("created_at")))
+        } }
+    }
+
+    /** Uploaded files remain private, and only joined active members may read them. */
+    fun shareStudyRoomFile(session:StudentSession,roomId:String,file:File,name:String,mime:String):Result<Unit> = runCatching {
+        java.util.UUID.fromString(roomId)
+        java.util.UUID.fromString(session.userId)
+        val extension=when(mime){"application/pdf"->"pdf";"application/vnd.openxmlformats-officedocument.wordprocessingml.document"->"docx";"text/plain"->"txt";else->error("نوع الملف غير مدعوم.")}
+        val maxBytes=when(extension){"pdf"->50L;"docx"->20L;else->8L}*1024L*1024L
+        require(file.isFile && file.length() in 1L..maxBytes && name.endsWith(".$extension",true)) { "الملف غير صالح أو أكبر من الحد المسموح." }
+        val key="$roomId/${session.userId}/${java.util.UUID.randomUUID()}.$extension"
+        val bucket="student-study-files-beta"
+        if(file.length()>TUS_CHUNK_BYTES) uploadObjectFileResumable(session,bucket,key,file,mime)
+        else uploadObjectFileStandard(session,bucket,key,file,mime)
+        // Do not delete after an ambiguous RPC response; it may have registered the object.
+        rpcRaw(session,"student_study_room_publish_file_beta",JSONObject().put("p_room_id",roomId).put("p_path",key)
+            .put("p_name",name.take(160)).put("p_mime",mime).put("p_size",file.length())); Unit
+    }
+
+    fun downloadStudyRoomFile(session:StudentSession,attachment:StudyRoomFile,destination:File):Result<Unit> = runCatching {
+        val path=attachment.objectPath
+        require(path.matches(Regex("[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](pdf|docx|txt)")) && path.startsWith(attachment.roomId+"/"))
+        val limit=when(attachment.mimeType){"application/pdf"->50L;"application/vnd.openxmlformats-officedocument.wordprocessingml.document"->20L;"text/plain"->8L;else->error("نوع الملف غير مدعوم.")}*1024L*1024L
+        require(attachment.fileSize in 1L..limit)
+        val request=Request.Builder().url("${StudentConfig.SUPABASE_URL}/storage/v1/object/authenticated/student-study-files-beta/$path")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}").get().build()
+        try {
+            client.newCall(request).execute().use { response ->
+                if(!response.isSuccessful) error("تعذر تحميل الملف أو لم تعد عضوًا في الغرفة.")
+                val body=response.body ?: error("الملف فارغ.")
+                body.byteStream().use { input -> destination.outputStream().use { output ->
+                    val buffer=ByteArray(32*1024);var bytes=0L
+                    while(true){val count=input.read(buffer);if(count<0)break;bytes+=count;require(bytes<=attachment.fileSize && bytes<=limit);output.write(buffer,0,count)}
+                    check(bytes==attachment.fileSize){"لم يكتمل تحميل الملف."}
+                } }
+            }
+        } catch(t:Throwable){ destination.delete();throw t }
     }
 
     fun voiceRoomSettings(session: StudentSession): Result<VoiceRoomSettings> = runCatching {
@@ -3634,8 +3769,8 @@ class SupabaseApi {
         rpcRaw(session,"student_voice_room_send_gift_v26",JSONObject().put("p_room_id",roomId).put("p_pack_id",packId).put("p_recipient_id",recipientId ?: JSONObject.NULL)); Unit
     }
 
-    fun voiceRoomToken(session: StudentSession, roomId: String): Result<VoiceRoomToken> = runCatching {
-        val body=JSONObject().put("room_id",roomId).toString()
+    fun voiceRoomToken(session: StudentSession, roomId: String, studyRoom: Boolean = false): Result<VoiceRoomToken> = runCatching {
+        val body=JSONObject().put("room_id",roomId).put("action",if(studyRoom) "study_token" else "token").toString()
         val request=Request.Builder()
             .url("${StudentConfig.SUPABASE_URL}/functions/v1/livekit-room-token")
             .header("apikey",StudentConfig.SUPABASE_KEY)

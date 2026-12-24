@@ -427,9 +427,9 @@ fun StudentAiScreen(api: SupabaseApi, session: StudentSession) {
                                 }
                             }
                         }
-                        TextButton(onClick = { accent = "american"; speechBusy = true; if (!speech.speak(englishForSpeech, "american", speed)) error = "النطق الأمريكي غير متاح على الجهاز." }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("🇺🇸", fontSize = 17.sp) }
-                        TextButton(onClick = { accent = "british"; speechBusy = true; if (!speech.speak(englishForSpeech, "british", speed)) error = "النطق البريطاني غير متاح على الجهاز." }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("🇬🇧", fontSize = 17.sp) }
-                        IconButton(onClick = { speechBusy = true; if (!speech.speak(englishForSpeech, accent, speed)) error = "اكتب نصًا إنجليزيًا أولًا للنطق." }, modifier = Modifier.size(32.dp)) {
+                        if (speech.isVisible) TextButton(onClick = { if (speech.requestAccess()) { accent = "american"; speechBusy = true; if (!speech.speak(englishForSpeech, "american", speed)) error = "النطق الأمريكي غير متاح على الجهاز." } }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("🇺🇸", fontSize = 17.sp) }
+                        if (speech.isVisible) TextButton(onClick = { if (speech.requestAccess()) { accent = "british"; speechBusy = true; if (!speech.speak(englishForSpeech, "british", speed)) error = "النطق البريطاني غير متاح على الجهاز." } }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) { Text("🇬🇧", fontSize = 17.sp) }
+                        if (speech.isVisible) IconButton(onClick = { if (speech.requestAccess()) { speechBusy = true; if (!speech.speak(englishForSpeech, accent, speed)) error = "اكتب نصًا إنجليزيًا أولًا للنطق." } }, modifier = Modifier.size(32.dp)) {
                             if (speechBusy) CircularProgressIndicator(Modifier.size(15.dp), color = StudentTeal, strokeWidth = 2.dp) else Icon(Icons.Rounded.VolumeUp, "نطق", tint = StudentTeal, modifier = Modifier.size(19.dp))
                         }
                     }

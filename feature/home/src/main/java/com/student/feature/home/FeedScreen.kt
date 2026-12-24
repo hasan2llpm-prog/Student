@@ -3,11 +3,14 @@
 package com.student.feature.home
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -30,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,17 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Keep historical notification payloads and remote shortcuts from reopening retired stories.
-internal fun isRetiredStoryTarget(value: String): Boolean {
-    val route = value.trim().lowercase()
-        .removePrefix("student://")
-        .removePrefix("screen:")
-        .removePrefix("action:")
-    return route == "story" || route == "stories" ||
-        route.startsWith("story/") || route.startsWith("stories/") ||
-        route.startsWith("story_") || route.startsWith("stories_")
-}
-
 @Composable
 fun FeedScreen(
     api: SupabaseApi,
@@ -64,6 +58,8 @@ fun FeedScreen(
     profile: StudentProfile?,
     onOpenCommunity: (String) -> Unit,
     onCreatePost: () -> Unit,
+    onCreateStory: () -> Unit,
+    onOpenStories: (String?) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenEducation: (String) -> Unit,
     onOpenStudentAi: () -> Unit,
@@ -71,6 +67,7 @@ fun FeedScreen(
     onOpenEnglishSection: (String) -> Unit,
     onOpenAcademicReports: () -> Unit,
     onOpenAskAi: () -> Unit,
+    onOpenFileReader: () -> Unit,
     onOpenReels: (String?) -> Unit,
     onOpenRooms: () -> Unit,
     onOpenRemoteTarget: (String) -> Unit,
@@ -79,6 +76,10 @@ fun FeedScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val cfg = LocalNativeRemoteConfig.current
+    val manager = LocalStudentFeatureManager.current
+    val storiesVisible = manager?.isVisible(StudentFeature.STORIES) == true
+    val storiesActive = manager?.isActive(StudentFeature.STORIES) == true
+    var stories by remember { mutableStateOf<List<StoryItem>>(emptyList()) }
     var ads by remember { mutableStateOf<List<HomeAd>>(emptyList()) }
     var featureFlags by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var remoteModules by remember { mutableStateOf<List<RemoteModuleItem>>(emptyList()) }
@@ -107,7 +108,10 @@ fun FeedScreen(
             loaded.second.onSuccess { controls ->
                 featureFlags = featureFlags + controls.mapKeys { (key, _) -> "english_${key.lowercase()}" }
             }
-            loaded.third.onSuccess { modules -> remoteModules = modules.filterNot { isRetiredStoryTarget(it.moduleKey) || isRetiredStoryTarget(it.target) } }
+            loaded.third.onSuccess { remoteModules = it }
+            if (manager?.isActive(StudentFeature.STORIES) == true) {
+                withContext(Dispatchers.IO) { api.stories(session) }.onSuccess { if (manager?.isActive(StudentFeature.STORIES) == true) stories = it }
+            }
             loading = false
             pullRefreshing = false
         }
@@ -128,10 +132,18 @@ fun FeedScreen(
         }
     }
     LaunchedEffect(session.userId) { refresh() }
+    LaunchedEffect(session.userId, storiesActive) {
+        if (storiesActive) withContext(Dispatchers.IO) { api.stories(session) }.onSuccess { stories = it }
+        else stories = emptyList()
+    }
+    val visibleRemoteModules = remoteModules.filter { module ->
+        val feature = studentFeatureForTarget(module.target) ?: studentFeatureForTarget(module.moduleKey)
+        feature == null || (manager?.isVisible(feature) ?: (feature != StudentFeature.STORIES))
+    }
     LaunchedEffect(session.userId, cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L)) {
         while (true) {
             delay(cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L) * 1000L)
-            withContext(Dispatchers.IO) { api.remoteModules(session) }.onSuccess { modules -> remoteModules = modules.filterNot { isRetiredStoryTarget(it.moduleKey) || isRetiredStoryTarget(it.target) } }
+            withContext(Dispatchers.IO) { api.remoteModules(session) }.onSuccess { remoteModules = it }
         }
     }
 
@@ -142,6 +154,14 @@ fun FeedScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (pullRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = StudentTeal) }
+        if (storiesVisible) item {
+            if (storiesActive) HomeStoriesRow(stories, profile, onOpenStory = { onOpenStories(it) }, onCreateStory = onCreateStory)
+            else OutlinedButton(onClick = { onOpenStories(null) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Icon(Icons.Rounded.AutoStories, null)
+                Spacer(Modifier.width(8.dp))
+                Text("الستوري")
+            }
+        }
         if (cfg.bool("home.show_features", true)) {
             item {
                 Spacer(Modifier.height(cfg.int("home.features_top_space_dp", 4, 0, 24).dp))
@@ -151,14 +171,15 @@ fun FeedScreen(
                     onOpenSection = onOpenEnglishSection,
                     onOpenReports = onOpenAcademicReports,
                     onOpenAskAi = onOpenAskAi,
+                    onOpenFileReader = onOpenFileReader,
                     onOpenRooms = onOpenRooms
                 )
             }
         }
-        if (cfg.bool("home.show_remote_modules", true) && remoteModules.isNotEmpty()) {
+        if (cfg.bool("home.show_remote_modules", true) && visibleRemoteModules.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(cfg.int("home.remote_modules_top_space_dp", 10, 0, 40).dp))
-                RemoteModulesRow(remoteModules, onOpenRemoteTarget)
+                RemoteModulesRow(visibleRemoteModules, onOpenRemoteTarget)
             }
         }
         if (cfg.bool("home.show_ads", true) && ads.isNotEmpty()) {
@@ -196,6 +217,81 @@ private fun RowScope.HomeQuickAction(icon: ImageVector, label: String, onClick: 
         Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = StudentGold, modifier = Modifier.size(20.dp))
             Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * One tray item per author. Viewed authors remain available but appear after
+ * unread authors; tapping opens the first unread story, not a duplicate avatar.
+ */
+@Composable
+private fun HomeStoriesRow(
+    stories: List<StoryItem>,
+    profile: StudentProfile?,
+    onOpenStory: (String) -> Unit,
+    onCreateStory: () -> Unit
+) {
+    val groups = remember(stories, profile?.id) {
+        stories.filter { it.userId != profile?.id }
+            .groupBy { it.userId }
+            .values.map { group -> group.sortedBy { it.createdAt } }
+            .sortedWith(compareBy<List<StoryItem>> { group -> group.all { it.viewed } }
+                .thenByDescending { group -> group.maxOf { it.createdAt } })
+    }
+    val mine = stories.filter { it.userId == profile?.id }.sortedBy { it.createdAt }
+    val ring = Brush.sweepGradient(listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5), Color(0xFFFEDA75)))
+    Column(
+        Modifier.fillMaxWidth().background(Color.White).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "my-story") {
+                Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        Box(
+                            Modifier.size(68.dp).clickable { mine.firstOrNull()?.let { onOpenStory(it.id) } ?: onCreateStory() }
+                                .then(if (mine.isNotEmpty()) Modifier.border(2.dp, ring, CircleShape) else Modifier.border(1.dp, Color(0xFFE5E7EB), CircleShape))
+                                .padding(4.dp), contentAlignment = Alignment.Center
+                        ) {
+                            StudentAvatar(profile?.fullName ?: "أنت", profile?.avatarUrl, profile?.profileFrameUrl, 58.dp)
+                        }
+                        Surface(shape = CircleShape, color = Color(0xFF1684F8), border = BorderStroke(2.dp, Color.White),
+                            modifier = Modifier.size(24.dp).clickable(onClick = onCreateStory)) {
+                            Icon(Icons.Rounded.Add, "إضافة قصة", tint = Color.White, modifier = Modifier.padding(3.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text("قصتي", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            items(groups, key = { it.first().userId }) { group ->
+                val story = group.firstOrNull { !it.viewed } ?: group.first()
+                val unread = group.any { !it.viewed }
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(if (pressed) .93f else 1f, label = "story-tray-press")
+                Column(
+                    Modifier.width(72.dp).graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }.clickable(interactionSource = interaction, indication = null) { onOpenStory(story.id) },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(68.dp)
+                            .then(if (unread) Modifier.border(3.dp, ring, CircleShape) else Modifier.border(1.5.dp, Color(0xFFD0D3D7), CircleShape))
+                            .padding(4.dp), contentAlignment = Alignment.Center
+                    ) {
+                        StudentAvatar(story.authorName, story.authorAvatarUrl, story.authorFrameUrl, 58.dp)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(story.authorName, fontSize = 11.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -267,10 +363,12 @@ private fun EnglishHomeFeatureGrid(
     onOpenSection: (String) -> Unit,
     onOpenReports: () -> Unit,
     onOpenAskAi: () -> Unit,
+    onOpenFileReader: () -> Unit,
     onOpenRooms: () -> Unit
 ) {
     data class HomeEnglishItem(val key:String,val label:String,val icon:ImageVector,val action:()->Unit)
     val cfg = LocalNativeRemoteConfig.current
+    val manager = LocalStudentFeatureManager.current
     val all = listOf(
         HomeEnglishItem("ask_ai", "Ask AI", Icons.Rounded.AutoAwesome, onOpenAskAi),
         HomeEnglishItem("translation", "الترجمة", Icons.Rounded.Translate, onTranslation),
@@ -279,9 +377,16 @@ private fun EnglishHomeFeatureGrid(
         HomeEnglishItem("verbs", "الأفعال", Icons.Rounded.SyncAlt) { onOpenSection("verbs") },
         HomeEnglishItem("skills", "مهارات اللغة", Icons.Rounded.Headphones) { onOpenSection("skills") },
         HomeEnglishItem("reports", "التقارير", Icons.Rounded.Description, onOpenReports),
-        HomeEnglishItem("rooms", "الغرف", Icons.Rounded.Groups, onOpenRooms)
+        HomeEnglishItem("rooms", "الغرف", Icons.Rounded.Groups, onOpenRooms),
+        HomeEnglishItem("file_reader", "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader)
     ).filter { item ->
-        cfg.bool("english.feature_${item.key}", true) && (featureFlags["english_${item.key}"] ?: true)
+        val controlled = when (item.key) {
+            "file_reader" -> StudentFeature.FILE_READER
+            "rooms" -> StudentFeature.ROOMS
+            else -> null
+        }
+        if (controlled != null) manager?.isVisible(controlled) != false
+        else cfg.bool("english.feature_${item.key}", true) && (featureFlags["english_${item.key}"] ?: true)
     }
     val rows = all.chunked(4)
     Column(

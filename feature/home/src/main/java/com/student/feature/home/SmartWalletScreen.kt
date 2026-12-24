@@ -10,9 +10,14 @@ import com.student.core.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Separate read-only destination: the store remains unavailable as requested.
+// Separate read-only destination, controlled independently by the diamond feature.
 @Composable
 internal fun SmartWalletScreen(api: SupabaseApi,session: StudentSession) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.DIAMONDS)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.DIAMONDS)
+        return
+    }
     var wallet by remember(session.userId) { mutableStateOf<WalletSummary?>(null) }
     var error by remember(session.userId) { mutableStateOf(false) }
     var retry by remember(session.userId) { mutableIntStateOf(0) }

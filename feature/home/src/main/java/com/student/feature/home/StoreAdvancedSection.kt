@@ -25,6 +25,15 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTab: Int = 0, onWalletChanged: () -> Unit) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.STORE)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.STORE)
+        return
+    }
+    if (featureManager != null && !featureManager.isActive(StudentFeature.DIAMONDS)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.DIAMONDS)
+        return
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val masterNumber = "6783943118"
@@ -46,6 +55,8 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
 
     fun refresh() {
         scope.launch {
+            if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
             busy = true
             val taskResult = withContext(Dispatchers.IO) { api.storeTasks(session) }
             val packageResult = withContext(Dispatchers.IO) { api.diamondPackages(session) }
@@ -64,6 +75,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
 
     purchase?.let { pack ->
         AlertDialog(
+            modifier = Modifier.imePadding(),
             onDismissRequest = { if (!busy) purchase = null },
             title = { Text("دفع باقة ${pack.diamonds} ألماسة") },
             text = {
@@ -87,11 +99,15 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
             },
             confirmButton = {
                 Button(onClick = {
+                    if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                        featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@Button
                     if (!paidConfirmed || senderName.trim().length < 2 || cardLast4.length != 4) {
                         message = "أكمل بيانات الدفع أولًا."
                         return@Button
                     }
                     scope.launch {
+                        if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                            featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                         busy = true
                         val r = withContext(Dispatchers.IO) { api.submitDiamondPayment(session, pack, senderName, cardLast4) }
                         busy = false
@@ -176,6 +192,8 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                             if (task.verificationType == "daily_visit") {
                                 Button(onClick = {
                                     scope.launch {
+                                        if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                                            featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                                         busy = true
                                         val r = withContext(Dispatchers.IO) { api.claimStoreTask(session, task.id) }
                                         busy = false
@@ -209,7 +227,10 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                                 Text("${pack.diamonds} ألماسة", color = Color(0xFFFFE08A), fontWeight = FontWeight.Bold)
                                 Text("${pack.userPriceIqd} IQD", color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
                             }
-                            Button(onClick = { purchase = pack }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF4C1D95))) { Text("شراء") }
+                            Button(onClick = {
+                                if (featureManager?.isActive(StudentFeature.STORE) != false &&
+                                    featureManager?.isActive(StudentFeature.DIAMONDS) != false) purchase = pack
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF4C1D95))) { Text("شراء") }
                         }
                     }
                 }
@@ -237,6 +258,9 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
 
 @Composable
 private fun AgencyPane(api: SupabaseApi, session: StudentSession, application: AgencyApplication?, parentBusy: Boolean, onDone: (String) -> Unit) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager?.isActive(StudentFeature.STORE) == false ||
+        featureManager?.isActive(StudentFeature.DIAMONDS) == false) return
     val scope = rememberCoroutineScope()
     var fullName by remember { mutableStateOf("") }
     var province by remember { mutableStateOf("") }
@@ -275,6 +299,8 @@ private fun AgencyPane(api: SupabaseApi, session: StudentSession, application: A
                 onClick = {
                     if (fullName.isBlank() || province.isBlank() || phone.isBlank() || busy || parentBusy) return@Button
                     scope.launch {
+                        if (featureManager?.isActive(StudentFeature.STORE) == false ||
+                            featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                         busy = true
                         val r = withContext(Dispatchers.IO) { api.submitAgencyApplication(session, fullName.trim(), province.trim(), phone.trim(), whatsapp.trim(), telegram.trim(), experience.trim()) }
                         busy = false

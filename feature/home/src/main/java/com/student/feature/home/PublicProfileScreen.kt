@@ -43,11 +43,51 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     var selectedPost by remember(userId) { mutableStateOf<PostItem?>(null) }
     var privateAccount by remember(userId) { mutableStateOf(false) }
     var mutualAccess by remember(userId) { mutableStateOf(false) }
-    val media = remember(userId, mutualAccess, session, api) { ProfileMediaState(api, session, userId) }
-    LaunchedEffect(media, tab, mutualAccess) {
+    val featureManager = LocalStudentFeatureManager.current
+    val postsVisible = featureManager?.isVisible(StudentFeature.POSTS) != false
+    val reelsVisible = featureManager?.isVisible(StudentFeature.REELS) != false
+    val chatsVisible = featureManager?.isVisible(StudentFeature.CHATS) != false
+    val postsActive = postsVisible && featureManager?.isActive(StudentFeature.POSTS) != false
+    val reelsActive = reelsVisible && featureManager?.isActive(StudentFeature.REELS) != false
+    val visibleTab = when {
+        tab == 0 && postsVisible -> 0
+        tab == 1 && reelsVisible -> 1
+        postsVisible -> 0
+        reelsVisible -> 1
+        else -> -1
+    }
+    var blockedFeature by remember { mutableStateOf<StudentFeature?>(null) }
+    val media = remember(userId, mutualAccess, session, api, postsActive, reelsActive) { ProfileMediaState(api, session, userId) }
+    fun enterFeature(feature: StudentFeature, action: () -> Unit) {
+        if (featureManager?.isVisible(feature) == false) return
+        if (featureManager?.isActive(feature) == false) blockedFeature = feature else action()
+    }
+    LaunchedEffect(visibleTab) { if (visibleTab >= 0) tab = visibleTab }
+    LaunchedEffect(postsActive, reelsActive, postsVisible, reelsVisible, chatsVisible) {
+        if (!postsActive && selectedPost != null) {
+            selectedPost = null
+            if (postsVisible) blockedFeature = StudentFeature.POSTS
+        }
+        if (!reelsActive && selectedReel != null) {
+            selectedReel = null
+            if (reelsVisible) blockedFeature = StudentFeature.REELS
+        }
+        blockedFeature?.let { if (featureManager?.isVisible(it) == false) blockedFeature = null }
+    }
+    blockedFeature?.let { feature ->
+        if (featureManager != null && featureManager.isVisible(feature)) {
+            StudentFeatureGateDialog(featureManager, feature, onDismiss = { blockedFeature = null },
+                onAvailable = {
+                    blockedFeature = null
+                    if (feature == StudentFeature.POSTS) tab = 0
+                    if (feature == StudentFeature.REELS) tab = 1
+                })
+        }
+    }
+    LaunchedEffect(media, visibleTab, mutualAccess, postsActive, reelsActive) {
         if (mutualAccess) {
-            if (tab == 0 && media.posts.isEmpty()) media.loadPosts()
-            if (tab == 1 && media.reels.isEmpty()) media.loadReels()
+            if (visibleTab == 0 && postsActive && media.posts.isEmpty()) media.loadPosts()
+            if (visibleTab == 1 && reelsActive && media.reels.isEmpty()) media.loadReels()
         }
     }
     BackHandler(enabled = selectedReel != null || selectedPost != null) {
@@ -72,12 +112,12 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     avatarPreview?.let { url ->
         StudentImageViewer(url = url, fileName = "profile-$userId.jpg", onDismiss = { avatarPreview = null })
     }
-    selectedPost?.let { post ->
+    selectedPost?.takeIf { postsActive && mutualAccess }?.let { post ->
         PostDetailScreen(api, session, post, onBack = { selectedPost = null })
         return
     }
 
-    selectedReel?.let { reel ->
+    selectedReel?.takeIf { reelsActive && mutualAccess }?.let { reel ->
         ReelsScreen(api, session, initialReelId = reel.id, onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null }, profileUserId = userId)
         return
     }
@@ -114,7 +154,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     ) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProfileHeader(p, stats) { p.avatarUrl?.let { avatarPreview = it } }
+                ProfileHeader(p, stats, showPostsStat = postsVisible) { p.avatarUrl?.let { avatarPreview = it } }
                 if (p.id != session.userId) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -135,13 +175,18 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                             modifier = Modifier.weight(1f), enabled = !busy,
                             colors = ButtonDefaults.buttonColors(containerColor = StudentBlue)
                         ) { Text(if(pending)"إلغاء الطلب" else if(following)"إلغاء المتابعة" else if(privateAccount)"طلب متابعة" else "متابعة") }
-                        OutlinedButton(
+                        if (chatsVisible) OutlinedButton(
                             onClick = {
-                                scope.launch {
-                                    busy = true
-                                    val r = withContext(Dispatchers.IO) { api.startDirectChat(session, p.id) }
-                                    busy = false
-                                    r.onSuccess { onMessage(it) }.onFailure { message = it.message }
+                                enterFeature(StudentFeature.CHATS) {
+                                    scope.launch {
+                                        if (featureManager?.isActive(StudentFeature.CHATS) == false) return@launch
+                                        busy = true
+                                        val r = withContext(Dispatchers.IO) { api.startDirectChat(session, p.id) }
+                                        busy = false
+                                        r.onSuccess { conversation ->
+                                            enterFeature(StudentFeature.CHATS) { onMessage(conversation) }
+                                        }.onFailure { message = it.message }
+                                    }
                                 }
                             }, modifier = Modifier.weight(1f), enabled = !busy
                         ) { Text("مراسلة") }
@@ -153,14 +198,29 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                 }
             }
         }
-        item { ProfileTabStrip(tab) { tab = it } }
-        if (mutualAccess) {
-            profileMediaGrid(tab, media, onPost = { selectedPost = it }, onReel = { selectedReel = it },
-                loadMore = { scope.launch { if (tab == 0) media.loadPosts() else media.loadReels() } },
-                emptyMessage = if (tab == 0) "لا توجد منشورات لهذا الحساب." else "لا توجد ريلز لهذا الحساب.")
-        } else item {
-            Text("هذا الحساب خاص. المنشورات والريلز تظهر فقط عند وجود متابعة متبادلة.",
-                color = StudentMuted, modifier = Modifier.fillMaxWidth().padding(24.dp))
+        if (visibleTab >= 0) {
+            item {
+                ProfileTabStrip(visibleTab, postsVisible, reelsVisible) { selected ->
+                    enterFeature(if (selected == 0) StudentFeature.POSTS else StudentFeature.REELS) { tab = selected }
+                }
+            }
+            if (!mutualAccess) item {
+                Text("هذا الحساب خاص. المحتوى يظهر فقط عند وجود متابعة متبادلة.",
+                    color = StudentMuted, modifier = Modifier.fillMaxWidth().padding(24.dp))
+            } else if (visibleTab == 0 && postsActive || visibleTab == 1 && reelsActive) {
+                profileMediaGrid(visibleTab, media,
+                    onPost = { post -> enterFeature(StudentFeature.POSTS) { selectedPost = post } },
+                    onReel = { reel -> enterFeature(StudentFeature.REELS) { selectedReel = reel } },
+                    loadMore = { scope.launch {
+                        if (visibleTab == 0 && featureManager?.isActive(StudentFeature.POSTS) != false) media.loadPosts()
+                        if (visibleTab == 1 && featureManager?.isActive(StudentFeature.REELS) != false) media.loadReels()
+                    } },
+                    emptyMessage = if (visibleTab == 0) "لا توجد منشورات لهذا الحساب." else "لا توجد ريلز لهذا الحساب.")
+            } else if (featureManager != null) item {
+                Box(Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp)) {
+                    StudentFeatureUnavailableContent(featureManager, if (visibleTab == 0) StudentFeature.POSTS else StudentFeature.REELS)
+                }
+            }
         }
         message?.let { item { Text(it, color = StudentMuted, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) } }
     }

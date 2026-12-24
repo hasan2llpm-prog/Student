@@ -36,6 +36,11 @@ internal fun PostDetailScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit = {}
 ) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.POSTS)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.POSTS)
+        return
+    }
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
     var likeCount by remember(post.id) { mutableIntStateOf(0) }
@@ -177,6 +182,16 @@ internal fun PostLikesSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PostShareSheet(api: SupabaseApi, session: StudentSession, post: PostItem, onDismiss: () -> Unit) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.POSTS)) return
+    val chatsVisible = featureManager?.isVisible(StudentFeature.CHATS) != false
+    val chatsActive = chatsVisible && featureManager?.isActive(StudentFeature.CHATS) != false
+    var chatsBlocked by remember { mutableStateOf(false) }
+    LaunchedEffect(chatsVisible) { if (!chatsVisible) chatsBlocked = false }
+    if (chatsBlocked && featureManager != null && chatsVisible) {
+        StudentFeatureGateDialog(featureManager, StudentFeature.CHATS,
+            onDismiss = { chatsBlocked = false }, onAvailable = { chatsBlocked = false })
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -185,8 +200,9 @@ internal fun PostShareSheet(api: SupabaseApi, session: StudentSession, post: Pos
     var message by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(post.id) {
-        conversations = withContext(Dispatchers.IO) { api.conversations(session).getOrDefault(emptyList()) }
+    LaunchedEffect(post.id, chatsActive) {
+        conversations = emptyList()
+        if (chatsActive) conversations = withContext(Dispatchers.IO) { api.conversations(session).getOrDefault(emptyList()) }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -207,14 +223,25 @@ internal fun PostShareSheet(api: SupabaseApi, session: StudentSession, post: Pos
                     Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(5.dp)); Text("تطبيق آخر")
                 }
             }
-            Text("إرسال داخل Student", fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (chatsVisible && !chatsActive) {
+                TextButton(onClick = { chatsBlocked = true }) { Text("إرسال داخل Student") }
+            }
+            if (chatsActive) Text("إرسال داخل Student", fontWeight = FontWeight.Bold)
+            if (chatsActive) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(conversations.take(30), key = { it.id }) { conv ->
                     AssistChip(
                         onClick = {
                             if (sending != null) return@AssistChip
+                            if (featureManager?.isActive(StudentFeature.CHATS) == false) {
+                                chatsBlocked = featureManager?.isVisible(StudentFeature.CHATS) == true
+                                return@AssistChip
+                            }
                             sending = conv.id
                             scope.launch {
+                                if (featureManager?.isActive(StudentFeature.CHATS) == false) {
+                                    sending = null
+                                    return@launch
+                                }
                                 val body = buildString {
                                     if (post.content.isNotBlank()) append(post.content.take(180)).append("\n")
                                     append(link)

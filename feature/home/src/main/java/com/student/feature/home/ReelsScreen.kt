@@ -72,6 +72,13 @@ fun ReelsScreen(
     onOpenProfile: (String) -> Unit,
     profileUserId: String? = null
 ) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.REELS)) {
+        StudentFeatureUnavailableContent(featureManager, StudentFeature.REELS)
+        return
+    }
+    val chatsVisible = featureManager?.isVisible(StudentFeature.CHATS) != false
+    val chatsActive = chatsVisible && featureManager?.isActive(StudentFeature.CHATS) != false
     val scope = rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
     val context = LocalContext.current
@@ -87,6 +94,18 @@ fun ReelsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var commentsFor by remember { mutableStateOf<ReelItem?>(null) }
     var shareFor by remember { mutableStateOf<ReelItem?>(null) }
+    var shareBlocked by remember { mutableStateOf(false) }
+    LaunchedEffect(chatsVisible, chatsActive) {
+        if (!chatsActive && shareFor != null) {
+            shareFor = null
+            shareBlocked = chatsVisible
+        }
+        if (!chatsVisible) shareBlocked = false
+    }
+    if (shareBlocked && featureManager != null && chatsVisible) {
+        StudentFeatureGateDialog(featureManager, StudentFeature.CHATS,
+            onDismiss = { shareBlocked = false }, onAvailable = { shareBlocked = false })
+    }
     var uploadOpen by remember { mutableStateOf(false) }
     var uploadCaption by remember { mutableStateOf("") }
     var selectedVideo by remember { mutableStateOf<Uri?>(null) }
@@ -281,7 +300,7 @@ fun ReelsScreen(
         }
     }
 
-    shareFor?.let { reel ->
+    shareFor?.takeIf { chatsActive }?.let { reel ->
         ReelShareSheet(api, session, reel, onDismiss = { shareFor = null }) { message = it }
     }
 
@@ -341,7 +360,13 @@ fun ReelsScreen(
                             }
                         },
                         onComments = { commentsFor = reel },
-                        onShare = { shareFor = reel },
+                        showShare = chatsVisible,
+                        onShare = {
+                            if (featureManager?.isVisible(StudentFeature.CHATS) != false) {
+                                if (featureManager?.isActive(StudentFeature.CHATS) == false) shareBlocked = true
+                                else shareFor = reel
+                            }
+                        },
                         onSave = {
                             val target = !reel.saved
                             scope.launch {
@@ -426,6 +451,7 @@ private fun ReelPage(
     onFollow: () -> Unit,
     onLike: () -> Unit,
     onComments: () -> Unit,
+    showShare: Boolean,
     onShare: () -> Unit,
     onSave: () -> Unit,
     onDownload: () -> Unit
@@ -613,7 +639,7 @@ private fun ReelPage(
         ) {
             ReelSideButton(if (reel.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, reel.likeCount.toString(), onLike)
             ReelSideButton(Icons.Rounded.ChatBubbleOutline, reel.commentCount.toString(), onComments)
-            ReelSideButton(Icons.Rounded.Send, "مشاركة", onShare)
+            if (showShare) ReelSideButton(Icons.Rounded.Send, "مشاركة", onShare)
             ReelSideButton(if (reel.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "حفظ", onSave)
             if (cfg.bool("reels.download_enabled", true)) ReelSideButton(Icons.Rounded.Download, "تحميل", onDownload)
         }
@@ -801,6 +827,8 @@ private fun ReelShareSheet(
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit
 ) {
+    val featureManager = LocalStudentFeatureManager.current
+    if (featureManager != null && !featureManager.isActive(StudentFeature.CHATS)) return
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ConversationItem>>(emptyList()) }
     var people by remember { mutableStateOf<List<ProfileSearchItem>>(emptyList()) }
@@ -844,9 +872,11 @@ private fun ReelShareSheet(
                 Button(
                     enabled = !sending,
                     onClick = {
+                        if (featureManager?.isActive(StudentFeature.CHATS) == false) return@Button
                         val conversation = selectedConversation
                         val person = selectedPerson
                         scope.launch {
+                            if (featureManager?.isActive(StudentFeature.CHATS) == false) return@launch
                             sending = true
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {

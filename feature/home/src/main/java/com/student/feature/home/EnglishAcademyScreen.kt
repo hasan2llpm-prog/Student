@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.student.core.data.StudentFeature
 import com.student.core.data.StudentSession
 import com.student.core.data.SupabaseApi
 import com.student.core.data.DailyGrammarItem
@@ -51,9 +52,12 @@ private fun millisUntilNextLearningRefresh(): Long {
     return java.time.Duration.between(now, next).toMillis().coerceAtLeast(1000L)
 }
 
+private val speechRequiredSections = setOf("listening", "pronunciation", "spelling", "speaking")
+
 @Composable
 fun EnglishAcademyScreen(api: SupabaseApi, session: StudentSession, initialSection: String = "hub") {
     var section by remember(initialSection) { mutableStateOf(initialSection) }
+    val manager = LocalStudentFeatureManager.current
     var dailyRefreshTick by remember { mutableIntStateOf(0) }
     var featureControls by remember { mutableStateOf<Map<String,Boolean>>(emptyMap()) }
     LaunchedEffect(session.userId) {
@@ -64,6 +68,16 @@ fun EnglishAcademyScreen(api: SupabaseApi, session: StudentSession, initialSecti
             kotlinx.coroutines.delay(millisUntilNextLearningRefresh() + 1200L)
             dailyRefreshTick++
         }
+    }
+    if (section in speechRequiredSections && manager != null && !manager.isActive(StudentFeature.SPEECH)) {
+        if (!manager.isVisible(StudentFeature.SPEECH)) {
+            LaunchedEffect(section) { section = "hub" }
+            StudentFeatureUnavailableContent(manager, StudentFeature.SPEECH)
+        } else {
+            StudentFeatureUnavailableContent(manager, StudentFeature.SPEECH)
+            StudentFeatureGateDialog(manager, StudentFeature.SPEECH, onDismiss = { section = "hub" })
+        }
+        return
     }
     if (section == "hub") EnglishLearningHub(featureControls) { section = it }
     else {
@@ -135,6 +149,7 @@ private fun sectionTitle(key: String) = when(key) {
 @Composable
 private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
+    val canSeeSpeech = LocalStudentFeatureManager.current?.isVisible(StudentFeature.SPEECH) != false
     val cards = listOf(
         Triple("cefr","CEFR & Placement Test","حدد مستواك من A1 إلى C2 وتابع تقدمك"),
         Triple("vocabulary","تعلم المفردات","تتجدد يومياً الساعة 8:00 صباحاً"),
@@ -151,7 +166,7 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
         Triple("speaking","Speaking","تتجدد يومياً الساعة 8:00 صباحاً"),
         Triple("progress","تقدمي","راجع إنجازك والكلمات المحفوظة"),
         Triple("daily","Daily Challenge","اختبار يومي مختلط")
-    ).filter { (key,_,_) -> featureControls[key] != false }
+    ).filter { (key,_,_) -> featureControls[key] != false && (canSeeSpeech || key !in speechRequiredSections) }
     val visibleCards = cards.filter { query.isBlank() || it.second.contains(query, true) || it.third.contains(query, true) }
     LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -399,7 +414,7 @@ private fun VocabularySection(api: SupabaseApi, session: StudentSession) {
                         message = "تمت إضافة ${w.word} إلى المراجعة والمحفوظات."
                         }) { Icon(if (saved) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive, null); Spacer(Modifier.width(3.dp)); Text(if (saved) "تم" else "ذكّرني", fontSize = 11.sp) }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (speech.isVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(Modifier.weight(1f).clickable { speech.speak(w.word, "american", "normal") }, shape = RoundedCornerShape(14.dp), color = Color(0xFFEAF8F5)) {
                                 Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("American", color = StudentTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp); Text("اضغط للنطق", color = StudentMuted, fontSize = 10.sp) }
                             }
@@ -539,7 +554,7 @@ private fun VerbsSection(api: SupabaseApi, session: StudentSession) {
                     if (v.exampleEn.isNotBlank()) Text(v.exampleEn, fontWeight = FontWeight.Bold)
                     if (v.exampleAr.isNotBlank()) Text(v.exampleAr, color = StudentMuted)
                     Row {
-                        IconButton(onClick = { speech.speak("${v.baseForm}, ${v.pastForm}, ${v.participle}", "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
+                        if (speech.isVisible) IconButton(onClick = { speech.speak("${v.baseForm}, ${v.pastForm}, ${v.participle}", "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
                         TextButton(onClick = {
                             prefs.edit().putBoolean("verb_review_${v.id}", true).apply()
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { api.rememberEnglishWord(session, v.baseForm) }
@@ -558,7 +573,7 @@ private fun VerbsSection(api: SupabaseApi, session: StudentSession) {
                     if (v.exampleEn.isNotBlank()) Text(v.exampleEn)
                     if (v.exampleAr.isNotBlank()) Text(v.exampleAr, color = StudentMuted)
                     Row {
-                        IconButton(onClick = { speech.speak(v.baseForm, "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
+                        if (speech.isVisible) IconButton(onClick = { speech.speak(v.baseForm, "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
                         TextButton(onClick = {
                             prefs.edit().putBoolean("verb_review_${v.id}", true).apply()
                             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { api.rememberEnglishWord(session, v.baseForm) }
@@ -631,7 +646,7 @@ private fun GrammarLibrarySection(api: SupabaseApi, session: StudentSession) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Explanation in English", fontWeight = FontWeight.Black, color = StudentBlue)
                         Text(lesson.explanationEn, lineHeight = 24.sp)
-                        OutlinedButton(onClick = { speech.speak(lesson.explanationEn, "british", "normal") }, modifier = Modifier.fillMaxWidth()) {
+                        if (speech.isVisible) OutlinedButton(onClick = { speech.speak(lesson.explanationEn, "british", "normal") }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.VolumeUp, null); Spacer(Modifier.width(6.dp)); Text("Listen to English explanation")
                         }
                     }
@@ -665,7 +680,7 @@ private fun GrammarLibrarySection(api: SupabaseApi, session: StudentSession) {
                         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(ex.en, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                                IconButton(onClick = { speech.speak(ex.en, "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
+                                if (speech.isVisible) IconButton(onClick = { speech.speak(ex.en, "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
                             }
                             if (ex.ar.isNotBlank() && !ex.ar.startsWith("ترجمة المثال:")) Text(ex.ar, color = StudentMuted)
                         }
@@ -800,7 +815,18 @@ private fun LessonSection(api: SupabaseApi, session: StudentSession, sectionKey:
 @Composable
 private fun SkillsSection(api: SupabaseApi, session: StudentSession) {
     var selected by remember { mutableStateOf<String?>(null) }
+    val manager = LocalStudentFeatureManager.current
     selected?.let { key ->
+        if (key in speechRequiredSections && manager != null && !manager.isActive(StudentFeature.SPEECH)) {
+            if (!manager.isVisible(StudentFeature.SPEECH)) {
+                LaunchedEffect(key) { selected = null }
+                StudentFeatureUnavailableContent(manager, StudentFeature.SPEECH)
+            } else {
+                StudentFeatureUnavailableContent(manager, StudentFeature.SPEECH)
+                StudentFeatureGateDialog(manager, StudentFeature.SPEECH, onDismiss = { selected = null })
+            }
+            return
+        }
         BackHandler { selected = null }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -824,7 +850,7 @@ private fun SkillsSection(api: SupabaseApi, session: StudentSession) {
         Triple("listening","Listening","استماع وفهم"),
         Triple("writing","Writing","كتابة متدرجة"),
         Triple("speaking","Speaking","محادثة ونطق")
-    )
+    ).filter { (key, _, _) -> key !in speechRequiredSections || manager?.isVisible(StudentFeature.SPEECH) != false }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp, 14.dp, 14.dp, 34.dp),
@@ -867,7 +893,7 @@ private fun ReadingSection(api: SupabaseApi, session: StudentSession) {
             Text("قطعة اليوم • ${item.level} • من مكتبة 250+ قطعة", color = StudentMuted)
             Spacer(Modifier.height(6.dp))
             Text(item.passageEn, lineHeight = 25.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (speech.isVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { speech.speak(item.passageEn, "british", "slow") }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Rounded.Headphones, null); Spacer(Modifier.width(5.dp)); Text("UK بطيء")
                 }
@@ -931,10 +957,10 @@ private fun ListeningSection(api: SupabaseApi, session: StudentSession) {
         Text(item.title, fontSize = 23.sp, fontWeight = FontWeight.Black)
         Text("Listening • ${item.level} • من مكتبة 250+ تدريب", color = StudentMuted)
         Text("استمع أولاً من دون قراءة، ثم أظهر النص والترجمة عند الحاجة.", color = StudentMuted)
-        Button(onClick = { speech.speak(item.scriptEn, "british", "slow") }, modifier = Modifier.fillMaxWidth()) {
+        if (speech.isVisible) Button(onClick = { speech.speak(item.scriptEn, "british", "slow") }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.Headphones, null); Spacer(Modifier.width(6.dp)); Text("استمع UK ببطء")
         }
-        OutlinedButton(onClick = { speech.speak(item.scriptEn, "american", "normal") }, modifier = Modifier.fillMaxWidth()) { Text("استمع US طبيعي") }
+        if (speech.isVisible) OutlinedButton(onClick = { speech.speak(item.scriptEn, "american", "normal") }, modifier = Modifier.fillMaxWidth()) { Text("استمع US طبيعي") }
         OutlinedButton(onClick = { show = !show }, modifier = Modifier.fillMaxWidth()) { Text(if (show) "إخفاء النص والترجمة" else "إظهار النص والترجمة") }
         if (show) {
             StudentOutlinedCard(Modifier.fillMaxWidth()) {
@@ -985,7 +1011,7 @@ private fun PronunciationSection(api: SupabaseApi, session: StudentSession) {
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
         item { LearningProgressBanner(learningProgress, completeLearning) }
         item{Text("النطق",fontSize=23.sp,fontWeight=FontWeight.Black);Text("استمع US وUK وكرر بصوت مرتفع، ثم أكمل المجموعة لفتح التالية.",color=StudentMuted)}
-        items(pairs){pair->val spoken=pair.substringBefore(" —").replace("/",",");StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp)){Text(pair,fontWeight=FontWeight.Bold);Row{IconButton(onClick={speech.speak(spoken,"american","slow")}){Icon(Icons.Rounded.VolumeUp,"US")};IconButton(onClick={speech.speak(spoken,"british","slow")}){Icon(Icons.Rounded.RecordVoiceOver,"UK")};TextButton(onClick={prefs.edit().putBoolean("pron_review_${pair.substringBefore(" —")}",true).apply(); kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { api.rememberEnglishWord(session,pair.substringBefore(" /")) }; android.widget.Toast.makeText(context,"تمت إضافة الكلمة إلى المراجعة والمحفوظات",android.widget.Toast.LENGTH_SHORT).show()}){Text("ذكرني")}}}}}
+        items(pairs){pair->val spoken=pair.substringBefore(" —").replace("/",",");StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp)){Text(pair,fontWeight=FontWeight.Bold);Row{if(speech.isVisible){IconButton(onClick={speech.speak(spoken,"american","slow")}){Icon(Icons.Rounded.VolumeUp,"US")};IconButton(onClick={speech.speak(spoken,"british","slow")}){Icon(Icons.Rounded.RecordVoiceOver,"UK")}};TextButton(onClick={prefs.edit().putBoolean("pron_review_${pair.substringBefore(" —")}",true).apply(); kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { api.rememberEnglishWord(session,pair.substringBefore(" /")) }; android.widget.Toast.makeText(context,"تمت إضافة الكلمة إلى المراجعة والمحفوظات",android.widget.Toast.LENGTH_SHORT).show()}){Text("ذكرني")}}}}}
     }
 }
 
@@ -1007,7 +1033,7 @@ private fun SimpleDailySection(api: SupabaseApi, session: StudentSession, title:
             StudentOutlinedCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(value, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    IconButton(onClick = { speech.speak(value.substringBefore(" —"), "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
+                    if (speech.isVisible) IconButton(onClick = { speech.speak(value.substringBefore(" —"), "american", "normal") }) { Icon(Icons.Rounded.VolumeUp, "نطق") }
                     TextButton(onClick = {
                         val key = value.substringBefore(" —").trim()
                         prefs.edit().putBoolean("simple_review_${title}_$key", true).apply()
@@ -1032,7 +1058,7 @@ private fun SpellingSection(api: SupabaseApi, session: StudentSession) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LearningProgressBanner(learningProgress, completeLearning)
         Text("اسمع واكتب", fontSize = 23.sp, fontWeight = FontWeight.Black)
-        Button(onClick = { speech.speak(word.word, "american", "slow") }, modifier = Modifier.fillMaxWidth()) {
+        if (speech.isVisible) Button(onClick = { speech.speak(word.word, "american", "slow") }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.VolumeUp, null); Spacer(Modifier.width(6.dp)); Text("اسمع الكلمة")
         }
         OutlinedTextField(input, { input = it.lowercase().filter(Char::isLetter) }, label = { Text("اكتب الكلمة") }, modifier = Modifier.fillMaxWidth())
@@ -1117,13 +1143,14 @@ private fun SpeakingSection(api: SupabaseApi, session: StudentSession) {
     var analysis by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
+        if (speech.isActive && result.resultCode == Activity.RESULT_OK) {
             transcript = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             confidence = result.data?.getFloatArrayExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f }
             analysis = null
         }
     }
     fun startRecognition() {
+        if (!speech.requestAccess()) return
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
@@ -1136,9 +1163,9 @@ private fun SpeakingSection(api: SupabaseApi, session: StudentSession) {
         item { Text("Speaking • ${speakingTask.level}", fontSize = 23.sp, fontWeight = FontWeight.Black); Text("من مكتبة 250+ موقف", color = StudentMuted); Text(task, color = StudentBlue, fontWeight = FontWeight.Bold); Text(speakingTask.promptAr, color = StudentMuted) }
         item { StudentOutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("نموذج مساعد", fontWeight = FontWeight.Black); Text(model)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { speech.speak(model, "american", "slow") }) { Text("US بطيء") }; OutlinedButton(onClick = { speech.speak(model, "british", "normal") }) { Text("UK") } }
+            if (speech.isVisible) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { speech.speak(model, "american", "slow") }) { Text("US بطيء") }; OutlinedButton(onClick = { speech.speak(model, "british", "normal") }) { Text("UK") } }
         } } }
-        item { Button(onClick = ::startRecognition, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(6.dp)); Text("تحدث الآن") } }
+        if (speech.isVisible) item { Button(onClick = ::startRecognition, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Mic, null); Spacer(Modifier.width(6.dp)); Text("تحدث الآن") } }
         if (transcript.isNotBlank()) item { StudentOutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("ما التقطه Student", fontWeight = FontWeight.Black); Text(transcript)
             confidence?.let { Text("وضوح التعرف التقريبي: ${(it * 100).toInt()}%", color = StudentMuted) }

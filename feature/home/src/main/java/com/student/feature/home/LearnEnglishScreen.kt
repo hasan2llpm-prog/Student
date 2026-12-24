@@ -63,8 +63,8 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
         Surface(color = StudentSoft, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Learn English", fontWeight = FontWeight.Black, color = StudentText)
-                Text("محتوى من الإدارة مع نطق أمريكي وبريطاني وسرعة مناسبة للتعلّم.", color = StudentMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(if (speech.isVisible) "محتوى من الإدارة مع نطق أمريكي وبريطاني وسرعة مناسبة للتعلّم." else "محتوى من الإدارة للتعلّم.", color = StudentMuted)
+                if (speech.isVisible) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     FilterChip(selected = accent == "american", onClick = { accent = "american" }, label = { Text("American") })
                     FilterChip(selected = accent == "british", onClick = { accent = "british" }, label = { Text("British") })
                     FilterChip(selected = slow, onClick = { slow = !slow }, label = { Text(if (slow) "Slow" else "Normal") })
@@ -87,7 +87,7 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
                         }
                         Text(lesson.englishText, style = MaterialTheme.typography.titleMedium, color = StudentText)
                         if (lesson.arabicText.isNotBlank()) Text(lesson.arabicText, color = StudentMuted)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (speech.isVisible) Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(onClick = { speech.speak(lesson.englishText, accent, slow) }) {
                                 Icon(Icons.Rounded.VolumeUp, null); Spacer(Modifier.width(5.dp)); Text("نطق")
                             }

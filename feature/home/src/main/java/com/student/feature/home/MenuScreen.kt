@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.student.core.data.StudentProfile
+import com.student.core.data.StudentFeature
 
 @Composable
 fun MenuScreen(
@@ -26,18 +27,22 @@ fun MenuScreen(
     onMessages: () -> Unit,
     onEducation: () -> Unit,
     onStudentAi: () -> Unit,
+    onFileReader: () -> Unit,
     onLearnEnglish: () -> Unit,
     onTeacherPortal: () -> Unit,
     onSuggestions: () -> Unit,
     onCommunity: () -> Unit,
     onActivity: () -> Unit,
     onStore: () -> Unit,
+    onWallet: () -> Unit,
     onSaved: () -> Unit,
     onNotifications: () -> Unit,
     onAdmin: () -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val manager = LocalStudentFeatureManager.current
+    fun visible(feature: StudentFeature) = manager?.isVisible(feature) != false
     LazyColumn(
         Modifier.fillMaxSize().background(Color(0xFFF5F7FA)),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -65,12 +70,16 @@ fun MenuScreen(
                 }
             }
         }
-        item { MenuEntry(Icons.Rounded.School, "التعليم", onEducation) }
+        if (visible(StudentFeature.EDUCATION)) item { MenuEntry(Icons.Rounded.School, "التعليم", onEducation) }
+        if (visible(StudentFeature.FILE_READER)) {
+            item { MenuEntry(Icons.Rounded.MenuBook, "قارئ الملفات", onFileReader) }
+        }
         item { MenuEntry(Icons.Rounded.Badge, "نظام المدرس", onTeacherPortal) }
-        item { MenuEntry(Icons.Rounded.Storefront, "المتجر والمحفظة", onStore) }
+        if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, "المتجر", onStore) }
+        if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, "محفظة الألماس", onWallet) }
         item { MenuEntry(Icons.Rounded.Bookmark, "المحفوظات", onSaved) }
         item { MenuEntry(Icons.Rounded.Notifications, "الإشعارات", onNotifications) }
-        item { MenuEntry(Icons.Rounded.Groups, "المجتمع", onCommunity) }
+        if (visible(StudentFeature.POSTS)) item { MenuEntry(Icons.Rounded.Groups, "المجتمع", onCommunity) }
         item { MenuEntry(Icons.Rounded.Bolt, "مركز النشاط", onActivity) }
         item { MenuEntry(Icons.Rounded.GroupAdd, "اقتراحات المتابعة", onSuggestions) }
         if (profile?.role.equals("admin", true)) item { MenuEntry(Icons.Rounded.AdminPanelSettings, "لوحة الأدمن", onAdmin) }

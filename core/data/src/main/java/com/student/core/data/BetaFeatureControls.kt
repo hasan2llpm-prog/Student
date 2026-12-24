@@ -1,0 +1,105 @@
+package com.student.core.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+enum class FeatureAvailability(val label: String) {
+    ACTIVE("مفعّلة"), HIDDEN("مخفية"), COMING_SOON("سيتوفر قريباً"), SCHEDULED("مجدولة")
+}
+
+enum class StudentFeature(val key: String, val label: String, val defaultAvailability: FeatureAvailability = FeatureAvailability.ACTIVE) {
+    STORIES("stories", "الستوري", FeatureAvailability.HIDDEN),
+    REELS("reels", "ريلز"),
+    POSTS("posts", "المنشورات"),
+    CHATS("chats", "المحادثات"),
+    ROOMS("rooms", "الغرف الصوتية"),
+    STORE("store", "المتجر", FeatureAvailability.COMING_SOON),
+    DIAMONDS("diamonds", "الألماس والمحفظة"),
+    FILE_READER("file_reader", "قارئ الملفات"),
+    SPEECH("speech", "النطق"),
+    EDUCATION("education", "التعليم", FeatureAvailability.COMING_SOON);
+
+    companion object {
+        fun fromKey(raw: String): StudentFeature? {
+            val key = when (raw.trim().lowercase()) {
+                "story" -> "stories"
+                "reel" -> "reels"
+                "post", "community", "create" -> "posts"
+                "chat", "messages", "message" -> "chats"
+                "room", "live_rooms", "voice_rooms" -> "rooms"
+                "wallet", "diamond" -> "diamonds"
+                "files", "reader", "file", "file_viewer" -> "file_reader"
+                "voice", "tts" -> "speech"
+                "lesson", "subject" -> "education"
+                else -> raw.trim().lowercase()
+            }
+            return values().firstOrNull { it.key == key }
+        }
+    }
+}
+
+val studentFeatureZone: ZoneId = ZoneId.of("Asia/Baghdad")
+
+// PostgreSQL timestamps may use Z or +00:00. UTC is stored; Baghdad is a display zone.
+fun featureInstant(value: String?): Instant? = value?.takeIf(String::isNotBlank)?.let {
+    runCatching { Instant.parse(it) }.recoverCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
+}
+
+data class StudentFeatureControl(
+    val feature: StudentFeature,
+    val availability: FeatureAvailability = feature.defaultAvailability,
+    val customMessage: String = "",
+    val launchAt: Instant? = null,
+    val updatedAt: String? = null
+) {
+    fun effectiveAt(now: Instant): FeatureAvailability =
+        if (availability == FeatureAvailability.SCHEDULED && launchAt != null && !now.isBefore(launchAt))
+            FeatureAvailability.ACTIVE else availability
+
+    fun messageAt(now: Instant): String = customMessage.takeIf(String::isNotBlank) ?: when (effectiveAt(now)) {
+        FeatureAvailability.HIDDEN -> "هذه الميزة غير متاحة الآن"
+        FeatureAvailability.COMING_SOON -> "سيتوفر قريباً"
+        FeatureAvailability.SCHEDULED -> "سيتوفر قريباً"
+        FeatureAvailability.ACTIVE -> ""
+    }
+
+    fun json(): JSONObject = JSONObject()
+        .put("feature_key", feature.key)
+        .put("availability", availability.name)
+        .put("custom_message", customMessage)
+        .put("launch_at", launchAt?.toString() ?: JSONObject.NULL)
+        .put("updated_at", updatedAt ?: JSONObject.NULL)
+
+    companion object {
+        fun decode(row: JSONObject): StudentFeatureControl? {
+            val feature = StudentFeature.fromKey(row.optString("feature_key")) ?: return null
+            val availability = runCatching { FeatureAvailability.valueOf(row.getString("availability").uppercase()) }
+                .getOrNull() ?: return null
+            return StudentFeatureControl(
+                feature, availability,
+                row.optString("custom_message", "").take(500),
+                featureInstant(row.optString("launch_at", "")),
+                row.optString("updated_at", "").takeUnless { it.isBlank() || it == "null" }
+            )
+        }
+    }
+}
+
+data class BetaFeatureSnapshot(val serverNow: Instant, val controls: List<StudentFeatureControl>) {
+    companion object {
+        fun decode(raw: String): BetaFeatureSnapshot {
+            val obj = JSONObject(raw)
+            val now = featureInstant(obj.getString("server_now")) ?: error("Invalid feature server time")
+            val rows = obj.getJSONArray("controls")
+            val controls = (0 until rows.length()).mapNotNull { StudentFeatureControl.decode(rows.getJSONObject(it)) }
+            // Incomplete server payload must never silently replace an enforced cached policy.
+            require(StudentFeature.values().all { feature -> controls.any { it.feature == feature } }) {
+                "Incomplete feature settings"
+            }
+            return BetaFeatureSnapshot(now, controls)
+        }
+    }
+}

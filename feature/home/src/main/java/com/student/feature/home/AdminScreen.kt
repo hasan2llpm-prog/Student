@@ -29,13 +29,13 @@ import kotlinx.coroutines.withContext
 fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfile?, onBack: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
+    val featureManager = LocalStudentFeatureManager.current
     var allowed by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     var users by remember { mutableStateOf<List<AdminRecentUser>>(emptyList()) }
     var userQuery by remember { mutableStateOf("") }
     var activeUserQuery by remember { mutableStateOf("") }
     var hasMoreUsers by remember { mutableStateOf(true) }
-    var flags by remember { mutableStateOf<List<FeatureFlag>>(emptyList()) }
     var aiAlerts by remember { mutableStateOf<List<StudentNotification>>(emptyList()) }
     var tabKey by remember { mutableStateOf("dashboard") }
     var operationsSection by remember { mutableIntStateOf(0) }
@@ -62,10 +62,8 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
             if (allowed) {
                 val query = userQuery.trim()
                 val usersResult = withContext(Dispatchers.IO) { api.adminRecentUsers(session,0,query) }
-                val flagsResult = withContext(Dispatchers.IO) { api.featureFlags(session) }
                 val notificationsResult = withContext(Dispatchers.IO) { api.notifications(session, 100) }
                 usersResult.onSuccess { users = it; activeUserQuery=query; hasMoreUsers = it.size == 100 }.onFailure { message = it.message }
-                flagsResult.onSuccess { flags = it }.onFailure { if (message == null) message = it.message }
                 notificationsResult.onSuccess { rows -> aiAlerts = rows.filter { it.kind == "admin_student_ai_error" } }
                     .onFailure { if (message == null) message = it.message }
             }
@@ -205,7 +203,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdminMetricChip("المستخدمون", users.size.toString(), Modifier.weight(1f))
-                    AdminMetricChip("الميزات", flags.size.toString(), Modifier.weight(1f))
+                    AdminMetricChip("الميزات", StudentFeature.values().size.toString(), Modifier.weight(1f))
                     AdminMetricChip("الحالة", if (loading) "تحديث" else "Live", Modifier.weight(1f))
                 }
             }
@@ -316,40 +314,11 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                 }
             }
 
-            "features" -> LazyColumn(
-                contentPadding = PaddingValues(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(flags, key = { it.id.ifBlank { it.key } }) { flag ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFE9EDF3))
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(flag.name, fontWeight = FontWeight.Bold, color = StudentText)
-                                Text(flag.key, color = StudentMuted, fontSize = 10.sp)
-                            }
-                            Switch(
-                                checked = flag.enabled,
-                                onCheckedChange = { enabled ->
-                                    scope.launch {
-                                        val r = withContext(Dispatchers.IO) { api.updateFeatureFlag(session, flag.id, enabled) }
-                                        r.onSuccess {
-                                            flags = flags.map { if (it.id == flag.id) it.copy(enabled = enabled) else it }
-                                            message = "تم تحديث الميزة."
-                                        }.onFailure { message = it.message }
-                                    }
-                                }
-                            )
-                        }
-                    }
+            "features" -> if (checked && allowed && featureManager != null) {
+                AdminFeatureControlPane(featureManager) { message = it }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("إعدادات Beta غير متاحة حالياً.")
                 }
             }
 

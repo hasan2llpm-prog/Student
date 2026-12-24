@@ -59,7 +59,43 @@ fun ProfileScreen(
     var usernameCheckFailed by remember { mutableStateOf(false) }
     var confirmLock by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val media = remember(session, api) { ProfileMediaState(api, session, session.userId) }
+    val featureManager = LocalStudentFeatureManager.current
+    val postsVisible = featureManager?.isVisible(StudentFeature.POSTS) != false
+    val reelsVisible = featureManager?.isVisible(StudentFeature.REELS) != false
+    val postsActive = postsVisible && featureManager?.isActive(StudentFeature.POSTS) != false
+    val reelsActive = reelsVisible && featureManager?.isActive(StudentFeature.REELS) != false
+    val visibleTab = when {
+        tab == 0 && postsVisible -> 0
+        tab == 1 && reelsVisible -> 1
+        postsVisible -> 0
+        reelsVisible -> 1
+        else -> -1
+    }
+    var blockedFeature by remember { mutableStateOf<StudentFeature?>(null) }
+    val media = remember(session, api, postsActive, reelsActive) { ProfileMediaState(api, session, session.userId) }
+
+    fun enterFeature(feature: StudentFeature, onActive: () -> Unit) {
+        if (featureManager?.isVisible(feature) == false) return
+        if (featureManager?.isActive(feature) == false) blockedFeature = feature else onActive()
+    }
+    LaunchedEffect(visibleTab) { if (visibleTab >= 0) tab = visibleTab }
+    LaunchedEffect(postsActive, reelsActive, postsVisible, reelsVisible) {
+        if (!postsActive && selectedPost != null) {
+            selectedPost = null
+            if (postsVisible) blockedFeature = StudentFeature.POSTS
+        }
+        if (!reelsActive && selectedReel != null) {
+            selectedReel = null
+            if (reelsVisible) blockedFeature = StudentFeature.REELS
+        }
+        blockedFeature?.let { if (featureManager?.isVisible(it) == false) blockedFeature = null }
+    }
+    blockedFeature?.let { feature ->
+        if (featureManager != null && featureManager.isVisible(feature)) {
+            StudentFeatureGateDialog(featureManager, feature, onDismiss = { blockedFeature = null },
+                onAvailable = { blockedFeature = null; tab = if (feature == StudentFeature.POSTS) 0 else 1 })
+        }
+    }
 
     LaunchedEffect(session, profile?.id, profile?.username) {
         if (profile != null) {
@@ -68,10 +104,10 @@ fun ProfileScreen(
                 .onFailure { message = "تعذر تحميل إحصاءات الملف." }
         }
     }
-    LaunchedEffect(media, tab, profile?.id) {
+    LaunchedEffect(media, visibleTab, profile?.id, postsActive, reelsActive) {
         if (profile != null) {
-            if (tab == 0 && media.posts.isEmpty()) media.loadPosts()
-            if (tab == 1 && media.reels.isEmpty()) media.loadReels()
+            if (visibleTab == 0 && postsActive && media.posts.isEmpty()) media.loadPosts()
+            if (visibleTab == 1 && reelsActive && media.reels.isEmpty()) media.loadReels()
         }
     }
     LaunchedEffect(profile?.identityLockedUntil) {
@@ -120,11 +156,11 @@ fun ProfileScreen(
     }
 
     avatarPreview?.let { url -> StudentImageViewer(url, "profile-${session.userId}.jpg", { avatarPreview = null }) }
-    selectedPost?.let { post ->
+    selectedPost?.takeIf { postsActive }?.let { post ->
         PostDetailScreen(api, session, post, onBack = { selectedPost = null })
         return
     }
-    selectedReel?.let { reel ->
+    selectedReel?.takeIf { reelsActive }?.let { reel ->
         ReelsScreen(api, session, initialReelId = reel.id,
             onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null },
             profileUserId = session.userId)
@@ -296,7 +332,7 @@ fun ProfileScreen(
     ) {
         item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProfileHeader(profile, stats) { profile.avatarUrl?.let { avatarPreview = it } }
+                ProfileHeader(profile, stats, showPostsStat = postsVisible) { profile.avatarUrl?.let { avatarPreview = it } }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { editor = ProfileEditorState(profile); message = null }, modifier = Modifier.weight(1f)) {
                         Text("تعديل الملف الشخصي", fontSize = 12.sp)
@@ -315,22 +351,41 @@ fun ProfileScreen(
                 message?.let { Text(it, color = StudentMuted) }
             }
         }
-        item { ProfileTabStrip(tab) { tab = it } }
-        profileMediaGrid(tab, media, onPost = { selectedPost = it }, onReel = { selectedReel = it },
-            loadMore = { scope.launch { if (tab == 0) media.loadPosts() else media.loadReels() } },
-            emptyMessage = if (tab == 0) "لا توجد منشورات بعد." else "لا توجد ريلز بعد.")
+        if (visibleTab >= 0) {
+            item {
+                ProfileTabStrip(visibleTab, postsVisible, reelsVisible) { selected ->
+                    enterFeature(if (selected == 0) StudentFeature.POSTS else StudentFeature.REELS) { tab = selected }
+                }
+            }
+            if (visibleTab == 0 && postsActive || visibleTab == 1 && reelsActive) {
+                profileMediaGrid(visibleTab, media,
+                    onPost = { post -> enterFeature(StudentFeature.POSTS) { selectedPost = post } },
+                    onReel = { reel -> enterFeature(StudentFeature.REELS) { selectedReel = reel } },
+                    loadMore = {
+                        scope.launch {
+                            if (visibleTab == 0 && featureManager?.isActive(StudentFeature.POSTS) != false) media.loadPosts()
+                            if (visibleTab == 1 && featureManager?.isActive(StudentFeature.REELS) != false) media.loadReels()
+                        }
+                    },
+                    emptyMessage = if (visibleTab == 0) "لا توجد منشورات بعد." else "لا توجد ريلز بعد.")
+            } else if (featureManager != null) item {
+                Box(Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp)) {
+                    StudentFeatureUnavailableContent(featureManager, if (visibleTab == 0) StudentFeature.POSTS else StudentFeature.REELS)
+                }
+            }
+        }
     }
 }
 
 @Composable
-internal fun ProfileHeader(profile: StudentProfile, stats: ProfileStats?, onAvatar: () -> Unit) {
+internal fun ProfileHeader(profile: StudentProfile, stats: ProfileStats?, showPostsStat: Boolean = true, onAvatar: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.clickable(enabled = !profile.avatarUrl.isNullOrBlank(), onClick = onAvatar)) {
             StudentAvatar(profile.fullName, profile.avatarUrl, profile.profileFrameUrl, 86.dp)
         }
         Spacer(Modifier.width(16.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ProfileStat(stats?.posts, "المنشورات")
+            if (showPostsStat) ProfileStat(stats?.posts, "المنشورات")
             ProfileStat(stats?.followers, "المتابعون")
             ProfileStat(stats?.following, "يتابع")
         }
@@ -365,10 +420,15 @@ private fun ProfileStat(value: Int?, label: String) {
 }
 
 @Composable
-internal fun ProfileTabStrip(tab: Int, onSelect: (Int) -> Unit) {
-    TabRow(selectedTabIndex = tab) {
-        Tab(selected = tab == 0, onClick = { onSelect(0) }, icon = { Icon(Icons.Rounded.GridOn, null) }, text = { Text("المنشورات") })
-        Tab(selected = tab == 1, onClick = { onSelect(1) }, icon = { Icon(Icons.Rounded.SmartDisplay, null) }, text = { Text("الريلز") })
+internal fun ProfileTabStrip(tab: Int, postsVisible: Boolean, reelsVisible: Boolean, onSelect: (Int) -> Unit) {
+    val tabs = listOfNotNull(0.takeIf { postsVisible }, 1.takeIf { reelsVisible })
+    if (tabs.isEmpty()) return
+    TabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0)) {
+        tabs.forEach { key ->
+            Tab(selected = tab == key, onClick = { onSelect(key) },
+                icon = { Icon(if (key == 0) Icons.Rounded.GridOn else Icons.Rounded.SmartDisplay, null) },
+                text = { Text(if (key == 0) "المنشورات" else "الريلز") })
+        }
     }
 }
 

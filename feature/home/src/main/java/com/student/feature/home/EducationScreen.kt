@@ -14,7 +14,6 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.student.core.data.*
@@ -52,7 +51,6 @@ fun EducationScreen(api: SupabaseApi, session: StudentSession, initialStageSlug:
 private fun SchoolEducationPanel(api: SupabaseApi, session: StudentSession, initialStageSlug: String? = null, managerRole: String? = null) {
     val scope = rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
-    val uri = LocalUriHandler.current
     val context = LocalContext.current
     val offline = remember(context) { OfflineStore(context) }
     var stages by remember { mutableStateOf(offline.loadEducationStages()) }
@@ -219,7 +217,7 @@ private fun SchoolEducationPanel(api: SupabaseApi, session: StudentSession, init
             subject != null -> {
                 EducationBackHeader("المواد", subject!!.name) { subject = null; materials = emptyList() }
                 if (canPublish) TextButton(onClick = { addName=""; addDescription=""; addUrl=""; addFileUri=null; addFileName=null; showAddMaterial = true }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("+ إضافة درس أو شرح") }
-                MaterialList(materials, loading, uri)
+                MaterialList(materials, loading, api, session)
             }
             level != null -> {
                 EducationBackHeader("الصفوف", level!!.name) { level = null; subjects = emptyList() }
@@ -285,7 +283,6 @@ private fun SchoolEducationPanel(api: SupabaseApi, session: StudentSession, init
 private fun UniversityEducationPanel(api: SupabaseApi, session: StudentSession, managerRole: String? = null) {
     val cfg = LocalNativeRemoteConfig.current
     val scope = rememberCoroutineScope()
-    val uri = LocalUriHandler.current
     val context = LocalContext.current
     val offline = remember(context) { OfflineStore(context) }
     var universities by remember { mutableStateOf(offline.loadUniversityNodes("universities")) }
@@ -397,7 +394,7 @@ private fun UniversityEducationPanel(api: SupabaseApi, session: StudentSession, 
             subject != null -> {
                 EducationBackHeader("المواد", subject!!.name) { subject = null; materials = emptyList() }
                 if (canPublish) TextButton(onClick = { addName=""; addDescription=""; addUrl=""; addFileUri=null; addFileName=null; showAddMaterial=true }, modifier=Modifier.padding(horizontal=12.dp)) { Text("+ إضافة درس أو شرح") }
-                MaterialList(materials, loading, uri)
+                MaterialList(materials, loading, api, session)
             }
             level != null -> {
                 EducationBackHeader("المراحل", level!!.name) { level = null; subjects = emptyList() }
@@ -509,10 +506,13 @@ private fun NodeList(nodes: List<UniversityNode>, onClick: (UniversityNode) -> U
 }
 
 @Composable
-private fun MaterialList(materials: List<EducationMaterial>, loading: Boolean, uri: androidx.compose.ui.platform.UriHandler) {
+private fun MaterialList(materials: List<EducationMaterial>, loading: Boolean, api: SupabaseApi, session: StudentSession) {
     val cfg = LocalNativeRemoteConfig.current
-    var imagePreview by remember { mutableStateOf<String?>(null) }
-    imagePreview?.let { url -> StudentImageViewer(url = url, onDismiss = { imagePreview = null }) }
+    var selectedFile by remember { mutableStateOf<StudentFileSelection?>(null) }
+    selectedFile?.let { file ->
+        StudentFileViewer(api, session, file, onDismiss = { selectedFile = null })
+        return
+    }
     LazyColumn(contentPadding = PaddingValues(cfg.int("education.list_padding_dp", 12, 4, 24).dp), verticalArrangement = Arrangement.spacedBy(cfg.int("education.card_spacing_dp", 8, 2, 20).dp)) {
         items(materials, key = { it.id }) { m ->
             ElevatedCard(Modifier.fillMaxWidth()) {
@@ -520,17 +520,11 @@ private fun MaterialList(materials: List<EducationMaterial>, loading: Boolean, u
                     Text(m.title.ifBlank { "محتوى تعليمي" }, style = MaterialTheme.typography.titleMedium)
                     if (m.description.isNotBlank() && m.description != "null") Text(m.description)
                     m.fileUrl?.takeIf { it.isNotBlank() && it != "null" }?.let { url ->
-                        val isImage = m.materialType.equals("image", true) || Regex("\\.(jpg|jpeg|png|webp|gif)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(url)
-                        if (isImage) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                TextButton(onClick = { imagePreview = url }) { Text("عرض الصورة") }
-                                StudentFileActions(url, m.title)
-                            }
-                        } else {
-                            StudentFileActions(url, m.title)
-                        }
+                        StudentFileActions(url, m.title, m.materialType) { selectedFile = it }
                     }
-                    m.externalUrl?.takeIf { it.isNotBlank() && it != "null" }?.let { url -> StudentFileActions(url, m.title) }
+                    m.externalUrl?.takeIf { it.isNotBlank() && it != "null" }?.let { url ->
+                        StudentFileActions(url, m.title) { selectedFile = it }
+                    }
                 }
             }
         }
