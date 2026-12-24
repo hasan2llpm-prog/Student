@@ -4,6 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
+/** Only the authenticated player's server-verified eligible mutual friends. */
+data class WordDuelFriend(val id:String,val username:String,val fullName:String)
+
 data class WordDuelQuestion(val position: Int, val prompt: String, val choices: List<String>)
 
 data class WordDuelState(

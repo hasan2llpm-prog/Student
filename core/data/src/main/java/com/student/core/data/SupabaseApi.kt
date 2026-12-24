@@ -1722,20 +1722,40 @@ class SupabaseApi {
     }
 
     // Free authenticated friend duels use server-validated answers and private match state.
+    // Friend duel deadlines are short: never use the general 180-second HTTP call timeout,
+    // and never transport-retry an invitation, response, or answer automatically.
+    private fun duelRpcRaw(session:StudentSession,name:String,args:JSONObject,timeoutSeconds:Long):String =
+        requestJson(session,"rpc/$name","POST",args,null,timeoutSeconds=timeoutSeconds,allowRetryOnConnectionFailure=false)
+
+    fun wordDuelFriends(session:StudentSession,limit:Int=50):Result<List<WordDuelFriend>> = runCatching {
+        val raw=duelRpcRaw(session,"student_duel_friends_beta_v1",JSONObject().put("p_limit",limit.coerceIn(1,50)),8L)
+        val rows=JSONArray(raw)
+        buildList {
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val id=row.optString("id")
+                val username=row.optString("username").trim()
+                if(id!=session.userId&&runCatching{java.util.UUID.fromString(id)}.isSuccess&&username.isNotBlank()){
+                    add(WordDuelFriend(id,username,row.optString("full_name").ifBlank{username}))
+                }
+            }
+        }.distinctBy{it.id}
+    }
+
     fun wordDuelLobby(session: StudentSession): Result<List<WordDuelState>> = runCatching {
-        WordDuelState.decodeLobby(rpcRaw(session, "student_duel_lobby_beta_v1", JSONObject()))
+        WordDuelState.decodeLobby(duelRpcRaw(session,"student_duel_lobby_beta_v1",JSONObject(),8L))
     }
     fun inviteWordDuel(session: StudentSession, username: String): Result<WordDuelState> = runCatching {
-        WordDuelState.decode(rpcRaw(session,"student_duel_invite_beta_v1",JSONObject().put("p_username",username)))
+        WordDuelState.decode(duelRpcRaw(session,"student_duel_invite_beta_v1",JSONObject().put("p_username",username),12L))
     }
     fun wordDuelSnapshot(session: StudentSession, id: String): Result<WordDuelState> = runCatching {
-        WordDuelState.decode(rpcRaw(session,"student_duel_snapshot_beta_v1",JSONObject().put("p_duel",id)))
+        WordDuelState.decode(duelRpcRaw(session,"student_duel_snapshot_beta_v1",JSONObject().put("p_duel",id),8L))
     }
     fun respondWordDuel(session: StudentSession,id:String,action:String):Result<WordDuelState> = runCatching {
-        WordDuelState.decode(rpcRaw(session,"student_duel_respond_beta_v1",JSONObject().put("p_duel",id).put("p_action",action)))
+        WordDuelState.decode(duelRpcRaw(session,"student_duel_respond_beta_v1",JSONObject().put("p_duel",id).put("p_action",action),12L))
     }
     fun answerWordDuel(session: StudentSession,id:String,position:Int,option:Int):Result<WordDuelState> = runCatching {
-        WordDuelState.decode(rpcRaw(session,"student_duel_answer_beta_v1",JSONObject().put("p_duel",id).put("p_position",position).put("p_option_index",option)))
+        WordDuelState.decode(duelRpcRaw(session,"student_duel_answer_beta_v1",JSONObject().put("p_duel",id).put("p_position",position).put("p_option_index",option),12L))
     }
     fun observeWordDuel(session:StudentSession,id:String,onChange:()->Unit,onDisconnect:()->Unit):Closeable =
         observeMessageChanges(session,"student_word_duels_beta_v1","id",id,onChange,onDisconnect,true)

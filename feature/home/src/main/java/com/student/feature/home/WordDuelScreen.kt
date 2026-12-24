@@ -300,10 +300,15 @@ private fun duelStatusLabel(state: WordDuelState, uid: String): String = when (s
 
 private fun duelError(message: String?): String = when {
     message?.contains("duel_feature_disabled", true) == true -> "المبارزة المباشرة مغلقة حالياً من الإدارة."
-    message?.contains("duel_friend_unavailable", true) == true -> "لا توجد متابعة متبادلة مع هذا الحساب، أو الحساب غير متاح."
+    message?.contains("duel_friend_unavailable", true) == true -> "تحقق من اسم المستخدم والمتابعة المتبادلة. لا يمكن دعوة حساب محظور أو غير متاح."
     message?.contains("duel_friend_busy", true) == true -> "هناك مبارزة أو دعوة معلقة بالفعل."
-    message?.contains("duel_word_bank_unavailable", true) == true -> "بنك الكلمات على خادم Beta غير متاح حالياً."
-    else -> "تعذر الاتصال بخادم المبارزة. حاول مجدداً."
+    message?.contains("duel_word_bank_unavailable", true) == true -> "بنك كلمات التحدي غير متاح حالياً."
+    message?.contains("duel_invalid_friend", true) == true -> "تحقق من اسم المستخدم."
+    message?.contains("duel_not_participant", true) == true -> "هذه المبارزة ليست لحسابك."
+    message?.contains("duel_not_started", true) == true -> "انتظر بدء التحدي."
+    message?.contains("duel_wrong_question_position", true) == true ||
+        message?.contains("duel_answer_already_recorded", true) == true -> "جارٍ مزامنة السؤال مع الخادم."
+    else -> "تعذر الاتصال بالتحدي. أعد المحاولة."
 }
 
 @Composable
@@ -316,6 +321,24 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
     var loading by remember { mutableStateOf(true) }
     var inviting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var inviteError by remember { mutableStateOf<String?>(null) }
+    var friends by remember(session.userId) { mutableStateOf<List<WordDuelFriend>?>(null) }
+    var friendsLoading by remember(session.userId) { mutableStateOf(true) }
+    var friendsError by remember(session.userId) { mutableStateOf(false) }
+    var friendListRevision by remember(session.userId) { mutableIntStateOf(0) }
+    var friendPickerOpen by remember { mutableStateOf(false) }
+
+    // One bounded, caller-scoped list request. No global profile search and
+    // no per-follower eligibility requests; the server checks mutual follows.
+    LaunchedEffect(session.userId, friendListRevision) {
+        friendsLoading = true
+        friendsError = false
+        try {
+            withContext(Dispatchers.IO) { api.wordDuelFriends(session) }
+                .onSuccess { friends = it }
+                .onFailure { friendsError = true }
+        } finally { friendsLoading = false }
+    }
 
     LaunchedEffect(session.userId) {
         coroutineScope {
@@ -323,14 +346,19 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
                 requests.trySend(Unit)
                 for (ignored in requests) {
                     loading = true
-                    withContext(Dispatchers.IO) { api.wordDuelLobby(session) }
-                        .onSuccess { matches = it; ready = true; error = null }
-                        .onFailure { error = "المبارزة المباشرة غير متاحة على خادم Beta الآن. يمكنك اللعب مع البوت دون إنترنت." }
-                    loading = false
+                    try {
+                        withContext(Dispatchers.IO) { api.wordDuelLobby(session) }
+                            .onSuccess { matches = it; ready = true; error = null }
+                            .onFailure { error = "تعذر تحميل الدعوات. أعد المحاولة، أو العب مع البوت دون إنترنت." }
+                    } finally { loading = false }
                 }
             }
             launch {
-                while (isActive) { delay(5_000); if (ready) requests.trySend(Unit) }
+                while (isActive) {
+                    delay(if (ready) 5_000L else 15_000L)
+                    // Recover automatically after an initial offline failure.
+                    requests.trySend(Unit)
+                }
             }
         }
     }
@@ -349,29 +377,91 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
         }
     }
 
+    if (friendPickerOpen) {
+        AlertDialog(
+            onDismissRequest = { friendPickerOpen = false },
+            title = { Text("اختر صديقاً") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(friends.orEmpty(), key = { it.id }) { friend ->
+                        TextButton(
+                            onClick = {
+                                username = friend.username
+                                inviteError = null
+                                friendPickerOpen = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(friend.fullName.ifBlank { friend.username }, fontWeight = FontWeight.Bold)
+                                Text("@${friend.username}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { friendPickerOpen = false }) { Text("إغلاق") } }
+        )
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             DuelCard {
                 Text("تحدي صديق حقيقي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Text("اسم صديق بمتابعة متبادلة. تبدأ بعد موافقته.")
-                OutlinedTextField(value = username, onValueChange = { username = it.take(31) },
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        onClick = { friendPickerOpen = true },
+                        enabled = !inviting && friends.orEmpty().isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.People, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("اختر صديقاً")
+                    }
+                    IconButton(onClick = { friendListRevision++ }, enabled = !friendsLoading) {
+                        if (friendsLoading) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Rounded.Refresh, "تحديث الأصدقاء")
+                    }
+                }
+                if (friendsError) {
+                    Text("تعذر جلب الأصدقاء. أدخل اسم المستخدم.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (!friendsLoading && friends?.isEmpty() == true) {
+                    Text("لا يوجد أصدقاء بمتابعة متبادلة.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedTextField(value = username, onValueChange = { username = it.take(31); inviteError = null },
                     label = { Text("اسم المستخدم @") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), shape = RoundedCornerShape(14.dp),
                     enabled = ready && !inviting)
                 Button(onClick = {
-                    scope.launch {
-                        inviting = true; error = null
-                        withContext(Dispatchers.IO) { api.inviteWordDuel(session, username.trim()) }
-                            .onSuccess { onOpen(it.id) }.onFailure { error = duelError(it.message) }
-                        inviting = false
+                    if (!inviting) {
+                        inviting = true
+                        inviteError = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { api.inviteWordDuel(session, username.trim()) }
+                                    .onSuccess { onOpen(it.id) }
+                                    .onFailure {
+                                        inviteError = duelError(it.message)
+                                        // If a request timed out after committing, the lobby
+                                        // discovers the invitation without creating another.
+                                        requests.trySend(Unit)
+                                    }
+                            } finally { inviting = false }
+                        }
                     }
                 }, enabled = ready && !inviting && username.trim().trimStart('@').matches(Regex("[A-Za-z0-9_]{3,30}")),
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Text(if (inviting) "جارٍ إرسال الطلب…" else "أرسل دعوة مجانية")
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(24.dp))
+                if (loading && !ready) CircularProgressIndicator(Modifier.size(24.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                inviteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 OutlinedButton(onClick = { requests.trySend(Unit) }, enabled = !loading,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("تحديث الدعوات")
@@ -408,14 +498,32 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
     var loading by remember(id) { mutableStateOf(true) }
     var busy by remember(id) { mutableStateOf(false) }
     var error by remember(id) { mutableStateOf<String?>(null) }
+    var actionError by remember(id) { mutableStateOf<String?>(null) }
+    var checkingAnswer by remember(id) { mutableStateOf(false) }
     var feedback by remember(id) { mutableStateOf<String?>(null) }
 
-    fun apply(next: WordDuelState, started: Long) {
-        // A delayed snapshot must not overwrite a newer server answer.
-        if (match?.serverNow?.isAfter(next.serverNow) == true) return
+    fun apply(next: WordDuelState, started: Long): Boolean {
+        // An older poll must never rewind score/questions or turn a finished
+        // match back into an active one. State progress wins over an older
+        // statement timestamp when accepting a challenge took server time.
+        val previous = match
+        if (previous != null) {
+            val nonterminal = setOf("pending", "active")
+            if ((previous.status !in nonterminal && next.status in nonterminal) ||
+                (previous.status == "active" && next.status == "pending") ||
+                next.myAnswered < previous.myAnswered ||
+                next.inviterScore < previous.inviterScore ||
+                next.inviteeScore < previous.inviteeScore) return false
+            val unchanged = next.status == previous.status &&
+                next.myAnswered == previous.myAnswered &&
+                next.inviterScore == previous.inviterScore &&
+                next.inviteeScore == previous.inviteeScore
+            if (unchanged && previous.serverNow.isAfter(next.serverNow)) return false
+        }
         val received = SystemClock.elapsedRealtime()
-        clock = DuelClock(next.serverNow, started + (received - started) / 2)
+        clock = DuelClock(next.serverNow, received - ((received - started) / 2).coerceIn(0L, 250L))
         match = next; tick = received
+        return true
     }
 
     LaunchedEffect(id) {
@@ -424,16 +532,25 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
                 refreshes.trySend(Unit)
                 for (unused in refreshes) {
                     val started = SystemClock.elapsedRealtime()
-                    withContext(Dispatchers.IO) { api.wordDuelSnapshot(session, id) }
-                        .onSuccess { apply(it, started); error = null }
-                        .onFailure { error = "تعذر تحديث المبارزة. النتيجة لا تزال غير مؤكدة." }
-                    loading = false
+                    try {
+                        withContext(Dispatchers.IO) { api.wordDuelSnapshot(session, id) }
+                            .onSuccess {
+                                if (apply(it, started)) {
+                                    error = null
+                                    if (checkingAnswer && !busy) {
+                                        checkingAnswer = false
+                                        actionError = null
+                                    }
+                                }
+                            }
+                            .onFailure { error = "تعذر تحديث المبارزة. أعد الاتصال." }
+                    } finally { loading = false }
                 }
             }
             launch {
                 while (isActive) {
-                    delay(2_500)
-                    if (match?.status in listOf("pending", "active")) refreshes.trySend(Unit)
+                    delay(if (match == null) 15_000L else 2_500L)
+                    if (match == null || match?.status in listOf("pending", "active")) refreshes.trySend(Unit)
                 }
             }
         }
@@ -474,23 +591,25 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
     }
     fun respond(action: String) {
         if (busy) return
+        busy = true
+        actionError = null
         scope.launch {
-            busy = true
-            val started = SystemClock.elapsedRealtime()
-            withContext(Dispatchers.IO) { api.respondWordDuel(session, id, action) }
-                .onSuccess { apply(it, started); error = null }
-                .onFailure { error = duelError(it.message); refreshes.trySend(Unit) }
-            busy = false
+            try {
+                val started = SystemClock.elapsedRealtime()
+                withContext(Dispatchers.IO) { api.respondWordDuel(session, id, action) }
+                    .onSuccess { apply(it, started); error = null }
+                    .onFailure { actionError = duelError(it.message); refreshes.trySend(Unit) }
+            } finally { busy = false }
         }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("الدعوات") }
         if (loading) CircularProgressIndicator(Modifier.size(26.dp))
-        error?.let {
+        (error ?: actionError)?.let {
             DuelCard {
                 Text(it, color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { loading = true; refreshes.trySend(Unit) }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("إعادة الاتصال") }
+                OutlinedButton(onClick = { loading = true; refreshes.trySend(Unit) }, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth()) { Text("إعادة الاتصال") }
             }
         }
         if (current == null) return@Column
@@ -518,20 +637,29 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
                 } else {
                     val question = current.question
                     if (question == null) DuelCard { Text("بانتظار السؤال التالي أو انتهاء التحدي.") }
-                    else DuelChoices(question.prompt, question.choices, !busy) { choice ->
-                        if (busy || match?.question?.position != question.position || timedOut) return@DuelChoices
+                    else DuelChoices(question.prompt, question.choices, !busy && !checkingAnswer) { choice ->
+                        val liveNow = clock?.now(SystemClock.elapsedRealtime()) ?: Instant.now()
+                        if (busy || checkingAnswer || match?.question?.position != question.position ||
+                            ends?.let { !liveNow.isBefore(it) } != false) return@DuelChoices
+                        busy = true
+                        actionError = null
                         scope.launch {
-                            busy = true
-                            val started = SystemClock.elapsedRealtime()
-                            withContext(Dispatchers.IO) { api.answerWordDuel(session,id,question.position,choice) }
-                                .onSuccess { next ->
-                                    apply(next, started); error = null
-                                    feedback = next.lastCorrect?.let { if(it) "إجابة صحيحة" else "إجابة خاطئة" }
-                                }.onFailure {
-                                    error = "تعذر إرسال الإجابة. جارٍ التأكد من الخادم."
-                                    refreshes.trySend(Unit)
-                                }
-                            busy = false
+                            try {
+                                val started = SystemClock.elapsedRealtime()
+                                withContext(Dispatchers.IO) { api.answerWordDuel(session,id,question.position,choice) }
+                                    .onSuccess { next ->
+                                        apply(next, started); error = null
+                                        feedback = next.lastCorrect?.let { if(it) "إجابة صحيحة" else "إجابة خاطئة" }
+                                    }.onFailure {
+                                        checkingAnswer = true
+                                        actionError = "تعذر تأكيد الإجابة. جارٍ المزامنة."
+                                        // Do not accept another choice until a server snapshot
+                                        // determines if this one committed despite a timeout.
+                                    }
+                            } finally {
+                                busy = false
+                                if (checkingAnswer) refreshes.trySend(Unit)
+                            }
                         }
                     }
                 }

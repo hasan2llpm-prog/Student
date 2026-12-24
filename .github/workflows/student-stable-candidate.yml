@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: student-stable-candidate-v2111-chat-final
+  group: student-stable-candidate-v2111-chat-friend-final
   cancel-in-progress: false
 jobs:
   candidate:
@@ -138,4 +138,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Final candidate: chat repair, scoped account blocks, visual guessing and offline Word Duel bot; no release or production changes.
+# Final combined candidate: chat repair, visual guessing, offline bot and friend duel picker/timeouts. No release or config updates.
