@@ -682,7 +682,7 @@ data class VoiceRoomItem(
     val expiresAt: String? = null
 )
 
-data class StudyRoomStatus(val active: Boolean, val ownerId: String, val roomRole: String, val micState: String, val memberCount: Int, val expiresAt: String?, val reason: String?)
+data class StudyRoomStatus(val active: Boolean, val ownerId: String, val roomRole: String, val micState: String, val memberCount: Int, val expiresAt: String?, val reason: String?, val unlockedMics: Int = 0)
 
 data class StudyRoomFile(val id: String, val roomId: String, val uploaderId: String, val objectPath: String, val fileName: String, val mimeType: String, val fileSize: Long, val createdAt: String)
 

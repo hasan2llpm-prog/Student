@@ -5,20 +5,32 @@ const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+function provider(study: boolean) {
+  const prefix = study ? "STUDY_LIVEKIT_" : "LIVEKIT_";
+  const url = Deno.env.get(prefix + "URL") || "";
+  const apiKey = Deno.env.get(prefix + "API_KEY") || "";
+  const apiSecret = Deno.env.get(prefix + "API_SECRET") || "";
+  if (!url || !apiKey || !apiSecret) throw new Error(study ? "study_livekit_not_configured" : "livekit_not_configured");
+  // Explicit isolated Beta credentials; never fall back to shared/Stable secrets.
+  if (study && !/^wss:\/\/|^https:\/\//i.test(url)) throw new Error("study_livekit_insecure_url");
+  if (study && Deno.env.get("LIVEKIT_URL") === url) throw new Error("study_livekit_must_be_isolated");
+  return { url, apiKey, apiSecret };
+}
+function roomService(config: ReturnType<typeof provider>) {
+  return new RoomServiceClient(config.url.replace(/^wss:/, "https:").replace(/^ws:/, "http:"), config.apiKey, config.apiSecret);
+}
+const betaRoom = /^student-study-beta-[0-9a-f]{32}$/;
+const betaIdentity = /^u_[0-9a-f]{32}_s_[0-9a-f]{32}$/;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: cors });
   try {
     const authHeader = req.headers.get("Authorization") ?? "";
     if (!authHeader.startsWith("Bearer ")) throw new Error("auth_required");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const livekitUrl = Deno.env.get("LIVEKIT_URL")!;
-    const apiKey = Deno.env.get("LIVEKIT_API_KEY")!;
-    const apiSecret = Deno.env.get("LIVEKIT_API_SECRET")!;
-    if (!livekitUrl || !apiKey || !apiSecret) throw new Error("livekit_not_configured");
-
     const supabase = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
     const { data: userData, error: userError } = await supabase.auth.getUser();
     if (userError || !userData.user) throw new Error("auth_required");
@@ -29,14 +41,19 @@ Deno.serve(async (req) => {
     if (action === "end_study_room") {
       const { data: roomName, error: endError } = await supabase.rpc("student_study_room_end_beta", { p_room_id: room_id });
       if (endError || !roomName) throw new Error(endError?.message ?? "room_not_found");
-      // The database transaction has already closed the room and revoked its memberships.
-      // LiveKit deletion is best effort; clients also observe closure and disconnect.
+      // DB is authoritative. Reconciliation worker retries against the persistent
+      // closed-room tombstone even if this immediate audio action fails.
       let audioClosed = false;
       try {
-        const service = new RoomServiceClient(livekitUrl.replace(/^wss:/, "https:").replace(/^ws:/, "http:"), apiKey, apiSecret);
+        if (!betaRoom.test(roomName)) throw new Error("study_room_name_invalid");
+        const service = roomService(provider(true));
+        const participants = await service.listParticipants(roomName).catch(() => []);
+        for (const participant of participants) {
+          await service.removeParticipant(roomName, participant.identity).catch(() => {});
+        }
         await service.deleteRoom(roomName);
         audioClosed = true;
-      } catch (error) { console.error("study_room_livekit_delete_failed", error instanceof Error ? error.message : "unknown"); }
+      } catch { console.error("study_room_livekit_delete_failed"); }
       return new Response(JSON.stringify({closed:true,audio_closed:audioClosed}), {
         headers: {...cors,"Content-Type":"application/json"},
       });
@@ -44,13 +61,27 @@ Deno.serve(async (req) => {
     if (action !== "token" && action !== "study_token") throw new Error("unknown_action");
 
     const { data: ctx, error: ctxError } = await supabase.rpc("student_voice_room_token_context_v24", { p_room_id: room_id });
-    if (ctxError) throw new Error(ctxError.message);
+    if (ctxError || !ctx) throw new Error(ctxError?.message ?? "room_not_found");
 
-    const identity = `u_${userData.user.id.replaceAll("-", "")}`; // pseudonymous identity; no name/email/phone
-    const at = new AccessToken(apiKey, apiSecret, {
+    const study = ctx.study_room_beta === true;
+    const config = provider(study);
+    const compactUser = userData.user.id.replaceAll("-", "");
+    const identity = study ? String(ctx.audio_identity || "") : `u_${compactUser}`;
+    let ttl = "2h";
+    if (study) {
+      if (!betaRoom.test(String(ctx.room_name)) || !betaIdentity.test(identity) || !identity.startsWith(`u_${compactUser}_s_`)) {
+        throw new Error("invalid_study_audio_session");
+      }
+      const remains = Math.floor((Date.parse(String(ctx.expires_at)) - Date.now()) / 1000);
+      if (!Number.isFinite(remains) || remains <= 0) throw new Error("room_expired");
+      // Admission TTL is NOT connected-session termination. Worker removes stale
+      // identities and deletes closed LiveKit sessions, with cooperative UI fallback.
+      ttl = `${Math.min(120, remains)}s`;
+    }
+    const at = new AccessToken(config.apiKey, config.apiSecret, {
       identity,
       name: "Student user",
-      ttl: ctx.study_room_beta === true ? "5m" : "2h",
+      ttl,
       metadata: JSON.stringify({ user_id: userData.user.id, room_role: ctx.room_role }),
     });
     at.addGrant({
@@ -58,10 +89,10 @@ Deno.serve(async (req) => {
       room: ctx.room_name,
       canSubscribe: true,
       canPublish: Boolean(ctx.can_publish),
-      canPublishData: ctx.study_room_beta !== true,
+      canPublishData: !study,
     });
     const token = await at.toJwt();
-    return new Response(JSON.stringify({ url: livekitUrl, token, can_publish: Boolean(ctx.can_publish), room_role: ctx.room_role }), {
+    return new Response(JSON.stringify({ url: config.url, token, can_publish: Boolean(ctx.can_publish), room_role: ctx.room_role }), {
       headers: { ...cors, "Content-Type": "application/json" },
     });
   } catch (e) {

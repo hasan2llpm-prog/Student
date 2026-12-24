@@ -279,6 +279,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     var status by remember { mutableStateOf<StudyRoomStatus?>(null) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var publishGranted by remember { mutableStateOf(false) }
+    var stageSyncRequested by remember { mutableStateOf<Boolean?>(null) }
     var connecting by remember { mutableStateOf(false) }
     var confirmExit by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
@@ -300,7 +301,9 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     }
     val me = members.firstOrNull { it.userId == session.userId }
     val canManage = joined && me?.roomRole in setOf("owner","moderator")
-    val canSpeak = joined && (me?.micState == "speaker" || me?.roomRole in setOf("owner","moderator"))
+    val canSpeak = joined && if (roomInfo.isStudyRoom) {
+        me?.micState == "speaker" && me?.micSlot?.let { it in 1..unlockedMics } == true && status?.active != false
+    } else (me?.micState == "speaker" || me?.roomRole in setOf("owner","moderator"))
     val isOwner = joined && ownerId == session.userId
 
     fun refreshMembers() { refreshNonce++ }
@@ -318,6 +321,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
         if (connected || connecting || !joined) return
         connecting=true
         withContext(Dispatchers.IO){ api.voiceRoomToken(session,roomInfo.id,roomInfo.isStudyRoom) }.onSuccess { token ->
+            if (!joined) { connecting=false; return@onSuccess }
             val lk = LiveKit.create(context.applicationContext)
             try {
                 liveKitEventsJob?.cancel()
@@ -327,7 +331,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                             // LiveKit issues pseudonymous u_ + compact UUID identities.
                             speakingUserIds = event.speakers.mapNotNull { speaker ->
                                 speaker.identity?.value?.let { raw ->
-                                    val value=raw.removePrefix("u_")
+                                    val value=raw.removePrefix("u_").substringBefore("_s_")
                                     if(value.length==32) value.substring(0,8)+"-"+value.substring(8,12)+"-"+value.substring(12,16)+"-"+value.substring(16,20)+"-"+value.substring(20) else value
                                 }
                             }.toSet()
@@ -337,7 +341,13 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                 }
                 voiceRoom=lk
                 lk.connect(token.url,token.token)
-                connected=true;publishGranted=token.canPublish
+                if (!joined) {
+                    runCatching { lk.disconnect() }
+                    if (voiceRoom===lk) voiceRoom=null
+                    connected=false;publishGranted=false
+                } else {
+                    connected=true;publishGranted=token.canPublish
+                }
             } catch(t:Throwable) {
                 runCatching{lk.disconnect()}
                 if(voiceRoom===lk)voiceRoom=null
@@ -398,14 +408,20 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                 status=fresh
                 if(!fresh.active){
                     joined=false;disconnectAudio();message="انتهت الغرفة أو غادرتها.";reader?.second?.delete();reader=null
-                }else{ownerId=fresh.ownerId;refreshNonce++}
+                }else{
+                    ownerId=fresh.ownerId
+                    if (fresh.unlockedMics in 5..10) unlockedMics=fresh.unlockedMics
+                    refreshNonce++
+                }
             }.onFailure{message=friendlyRoomError(it.message)}
             delay(10000)
         }
     }
     // Reissue a server-authorized LiveKit token when speaker permissions change.
-    LaunchedEffect(canSpeak) {
-        if(joined && connected && canSpeak!=publishGranted){
+    LaunchedEffect(canSpeak, connected) {
+        if (connected && canSpeak==publishGranted) stageSyncRequested=null
+        if(joined && connected && canSpeak!=publishGranted && stageSyncRequested!=canSpeak){
+            stageSyncRequested=canSpeak
             runCatching{voiceRoom?.localParticipant?.setMicrophoneEnabled(false)}
             disconnectAudio();connectVoice()
         }
@@ -428,7 +444,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scope.launch {
-            if (canSpeak && connected) runCatching { voiceRoom?.localParticipant?.setMicrophoneEnabled(true) }
+            if (canSpeak && connected && publishGranted) runCatching { voiceRoom?.localParticipant?.setMicrophoneEnabled(true) }
                 .onSuccess { micOn=true }.onFailure{message=friendlyRoomError(it.message)}
         }
     }
@@ -511,7 +527,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    if (!keyboardVisible) MembersSidebar(members=members.filter{it.micState!="speaker"&&it.roomRole!="owner"},session=session,onOpenProfile=onOpenProfile,onFollow={member->
+                    if (!keyboardVisible) MembersSidebar(members=members.filter{it.micState!="speaker"&&(roomInfo.isStudyRoom||it.roomRole!="owner")},session=session,onOpenProfile=onOpenProfile,onFollow={member->
                         scope.launch { val next=!member.isFollowing; withContext(Dispatchers.IO){api.setFollowing(session,member.userId,next)}.onSuccess{refreshMembers()}.onFailure{message=friendlyRoomError(it.message)} }
                     })
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -572,9 +588,9 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp,Alignment.CenterHorizontally)){
                                 if(diamondsVisible)FilledTonalIconButton(onClick={gate(StudentFeature.DIAMONDS){showGifts=true}},colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=RoomStagePanel,contentColor=RoomStageAccent),modifier=Modifier.size(48.dp)){Icon(Icons.Rounded.CardGiftcard,"هدايا")}
                                 FilledTonalIconButton(onClick={ scope.launch { if(!connected) connectVoice() else disconnectAudio() } },colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=RoomStagePanel,contentColor=RoomStageInk),modifier=Modifier.size(48.dp)){Icon(if(connected)Icons.Rounded.WifiOff else Icons.Rounded.GraphicEq,if(connected)"قطع الصوت" else "الاتصال بالصوت")}
-                                FilledIconButton(enabled=canSpeak,colors=IconButtonDefaults.filledIconButtonColors(containerColor=RoomStageAccent,contentColor=RoomStageBackground),modifier=Modifier.size(48.dp),onClick={
+                                FilledIconButton(enabled=canSpeak&&(!connected||publishGranted),colors=IconButtonDefaults.filledIconButtonColors(containerColor=RoomStageAccent,contentColor=RoomStageBackground),modifier=Modifier.size(48.dp),onClick={
                                     if(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    else scope.launch { val next=!micOn; if(next&&!connected)connectVoice();runCatching{check(connected&&voiceRoom!=null);voiceRoom!!.localParticipant.setMicrophoneEnabled(next)}.onSuccess{micOn=next}.onFailure{message=friendlyRoomError(it.message)} }
+                                    else scope.launch { val next=!micOn; if(next&&!connected)connectVoice();runCatching{check(connected&&voiceRoom!=null&&(!next||(canSpeak&&publishGranted)));voiceRoom!!.localParticipant.setMicrophoneEnabled(next)}.onSuccess{micOn=next}.onFailure{message=friendlyRoomError(it.message)} }
                                 }){Icon(if(micOn)Icons.Rounded.Mic else Icons.Rounded.MicOff,if(micOn)"كتم المايك" else "تشغيل المايك")}
                             }
                         }

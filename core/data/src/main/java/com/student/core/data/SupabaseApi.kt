@@ -3708,7 +3708,7 @@ class SupabaseApi {
     fun studyRoomStatus(session: StudentSession, roomId: String): Result<StudyRoomStatus> = runCatching {
         val o = parseObjectFromRpc(rpcRaw(session,"student_study_room_status_beta",JSONObject().put("p_room_id",roomId)))
         StudyRoomStatus(o.optBoolean("active",false),o.optString("owner_id"),o.optString("room_role"),o.optString("mic_state"),
-            o.optInt("member_count"),nullable(o,"expires_at"),nullable(o,"reason"))
+            o.optInt("member_count"),nullable(o,"expires_at"),nullable(o,"reason"),o.optInt("unlocked_mics",0))
     }
 
     fun leaveStudyRoom(session: StudentSession, roomId: String): Result<Unit> = runCatching {
