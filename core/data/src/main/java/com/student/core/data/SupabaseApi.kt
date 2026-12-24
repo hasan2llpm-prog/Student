@@ -240,7 +240,17 @@ class SupabaseApi {
     fun profile(session: StudentSession): Result<StudentProfile> = runCatching {
         val arr = getArray(session, "profiles?id=eq.${session.userId}&select=*&limit=1")
         if (arr.length() == 0) throw IllegalStateException("تعذر العثور على ملف الحساب.")
-        parseProfile(arr.getJSONObject(0), session.email)
+        val base = parseProfile(arr.getJSONObject(0), session.email)
+        val identity = runCatching { parseObjectFromRpc(rpcRaw(session, "student_own_profile_identity_beta", JSONObject())) }
+        identity.fold(onSuccess = { own ->
+            check(own.has("requires_identity_v2") && own.has("identity_locked_until") && own.has("gender")) { "تعذر التحقق من بيانات تثبيت الحساب." }
+            base.copy(gender = first(own, "gender"), identityLockedUntil = nullable(own, "identity_locked_until"),
+                requiresIdentityV2 = own.optBoolean("requires_identity_v2", false))
+        }, onFailure = { error ->
+            val raw = error.message.orEmpty()
+            if (raw.contains("student_own_profile_identity_beta", ignoreCase = true) &&
+                raw.contains("could not find the function", ignoreCase = true)) base else throw error
+        })
     }
 
     fun profileById(session: StudentSession, userId: String): Result<StudentProfile> = runCatching {
@@ -262,6 +272,15 @@ class SupabaseApi {
         requestedRole: String? = null,
         avatarUrl: String? = null
     ): Result<Unit> = runCatching {
+        if (gender != null || requestedRole != null || avatarUrl != null) {
+            rpcRaw(session, "student_update_profile_identity_v2", JSONObject()
+                .put("p_name", fullName).put("p_username", username).put("p_bio", bio)
+                .put("p_account_status", accountStatus).put("p_governorate", governorate)
+                .put("p_school", schoolName).put("p_university", universityName)
+                .put("p_gender", gender ?: JSONObject.NULL).put("p_requested_role", requestedRole ?: JSONObject.NULL)
+                .put("p_avatar_url", avatarUrl ?: JSONObject.NULL))
+            return@runCatching Unit
+        }
         val body = JSONObject()
             .put("full_name", fullName)
             .put("username", username)
@@ -270,9 +289,6 @@ class SupabaseApi {
             .put("governorate", governorate.trim().ifBlank { JSONObject.NULL })
             .put("school_name", schoolName.trim().ifBlank { JSONObject.NULL })
             .put("university_name", universityName.trim().ifBlank { JSONObject.NULL })
-        gender?.let { body.put("gender", it) }
-        requestedRole?.let { body.put("requested_role", it) }
-        avatarUrl?.let { body.put("avatar_url", it) }
         requestJson(session, "profiles?id=eq.${session.userId}", "PATCH", body, "return=minimal")
         Unit
     }
@@ -3476,13 +3492,17 @@ class SupabaseApi {
         customBadgeColor = nullable(o, "custom_badge_color"),
         createdAt = nullable(o, "created_at"),
         lastActiveAt = nullable(o, "last_active_at"),
-        requestedRole = nullable(o, "requested_role"),
+        requestedRole = nullable(o, "requested_role")?.takeIf { it in setOf("student", "teacher") }
+            ?: if (o.optBoolean("account_type_selected", false) && nullable(o, "role_selected_at") != null) {
+                when (first(o, "role").lowercase()) {
+                    "teacher", "instructor", "professor" -> "teacher"
+                    "student" -> "student"
+                    else -> null
+                }
+            } else null,
         governorate = first(o, "governorate"),
         schoolName = first(o, "school_name"),
-        universityName = first(o, "university_name"),
-        gender = first(o, "gender"),
-        identityLockedUntil = nullable(o, "identity_locked_until"),
-        requiresIdentityV2 = o.optBoolean("requires_identity_v2", false)
+        universityName = first(o, "university_name")
     )
 
 

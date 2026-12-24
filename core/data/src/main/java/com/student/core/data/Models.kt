@@ -44,11 +44,12 @@ data class StudentProfile(
         StudentProfileIdentity.remainingMillis(identityLockedUntil, nowMillis)
 
     val hasRequiredIdentity: Boolean get() =
-        fullName.trim().length >= 2 && fullName.trim() !in setOf("مستخدم","طالب","Student") &&
+        fullName.trim().length >= 2 && fullName.trim().lowercase() !in setOf("مستخدم","طالب","student") &&
         username.trim().matches(Regex("[A-Za-z0-9_]{3,30}")) && username.lowercase() != "student" &&
         !avatarUrl.isNullOrBlank() && governorate.isNotBlank() &&
-        (requestedRole in setOf("student","teacher") || role in setOf("admin","teacher")) &&
-        (!requiresIdentityV2 || (gender in setOf("male", "female") && identityLockedUntil != null))
+        (if (requiresIdentityV2) requestedRole in setOf("student","teacher") &&
+            gender in setOf("male","female") && identityLockedUntil != null
+         else requestedRole in setOf("student","teacher") || role.lowercase() in setOf("student","teacher","admin","instructor","professor"))
 }
 
 data class PostItem(

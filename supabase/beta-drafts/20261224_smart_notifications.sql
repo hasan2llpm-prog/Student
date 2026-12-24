@@ -229,4 +229,12 @@ returns integer language sql stable security invoker set search_path=public as $
 $$;
 revoke all on function public.student_smart_notification_unread_beta() from public,anon;
 grant execute on function public.student_smart_notification_unread_beta() to authenticated;
+-- Isolated Beta only: receipt writes replace shared notification-row updates.
+-- Restrictive policy combines with existing permissive rules, keeping admin controls.
+drop policy if exists student_beta_notification_update_guard on public.notifications;
+create policy student_beta_notification_update_guard on public.notifications as restrictive
+for update to authenticated
+using (public.current_user_is_admin() or (user_id=auth.uid() and not coalesce(is_broadcast,false)))
+with check (public.current_user_is_admin() or (user_id=auth.uid() and not coalesce(is_broadcast,false)));
+
 commit;

@@ -1,31 +1,6 @@
--- Draft for isolated Beta. Review and apply only after approval.
+-- Draft for isolated Beta. The former 5-argument identity RPC is superseded by 20261224_profile_identity_lock_v2.sql and must not be installed.
+-- Do not apply the naming trigger to shared production as part of legacy cleanup.
 begin;
-create or replace function public.student_complete_profile_beta(
- p_name text,p_username text,p_governorate text,p_requested_role text,p_avatar_url text
-) returns void language plpgsql security definer set search_path=public as $$
-declare uid uuid:=auth.uid(); existing_role text; existing_username text;
-begin
- if uid is null then raise exception 'unauthorized' using errcode='42501'; end if;
- select role,username into existing_role,existing_username from public.profiles where id=uid for update;
- if not found then raise exception 'profile_not_found'; end if;
- if length(trim(coalesce(p_name,''))) not between 2 and 100 or lower(trim(p_name)) in ('student','مستخدم','طالب') then raise exception 'real_name_required'; end if;
- if p_username is null or p_username !~ '^[a-z0-9_]{3,30}$' or p_username='student' then raise exception 'username_required'; end if;
- if length(trim(coalesce(p_governorate,''))) not between 2 and 80 then raise exception 'governorate_required'; end if;
- if coalesce(p_requested_role,'') not in ('student','teacher') then raise exception 'role_required'; end if;
- if coalesce(p_avatar_url,'') !~ '^https://[^/]+/.+' then raise exception 'avatar_required'; end if;
- -- Require an existing avatar or an upload belonging to this account.
- if not exists(select 1 from public.profiles where id=uid and avatar_url=p_avatar_url)
-   and not exists(select 1 from storage.objects where bucket_id='avatars' and name like uid::text||'/%'
-      and p_avatar_url like '%/avatars/'||name) then
-   raise exception 'avatar_not_owned' using errcode='42501';
- end if;
- update public.profiles set full_name=trim(p_name),username=p_username,governorate=trim(p_governorate),
-    requested_role=case when existing_role='teacher' then 'teacher' else p_requested_role end,avatar_url=p_avatar_url
- where id=uid;
- -- actual role, verification, balances, and administration permissions are untouched.
-end $$;
-revoke all on function public.student_complete_profile_beta(text,text,text,text,text) from public,anon;
-grant execute on function public.student_complete_profile_beta(text,text,text,text,text) to authenticated;
 
 -- Canonical actor name and destinations added before the existing guard and push hooks.
 create or replace function public.student_beta_named_notification()
