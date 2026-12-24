@@ -1753,10 +1753,24 @@ class SupabaseApi {
         val raw=rpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
     }
 
-    // Versioned free creation endpoint; never fall back to the paid Stable RPC.
-    fun createSocialRoomBeta(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
+    /** Do not invent prices if the settings row is missing or malformed. */
+    fun socialRoomCreationQuote(session: StudentSession): Result<Pair<StudentProfile, SocialRoomSettings>> = runCatching {
+        val own=profile(session).getOrThrow()
+        val rows=getArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1")
+        check(rows.length()==1) { "تعذر تحميل تكلفة الإنشاء من الخادم." }
+        val row=rows.getJSONObject(0)
+        val group=row.getInt("group_price_diamonds")
+        val channel=row.getInt("channel_price_diamonds")
+        val max=row.getInt("max_members")
+        check(group>=0 && channel>=0 && max>0) { "تكلفة الإنشاء غير صالحة." }
+        own to SocialRoomSettings(group,channel,max)
+    }
+
+    // Server must reject an outdated quote before any debit. Never fall back to an unquoted endpoint.
+    fun createSocialRoomBeta(session: StudentSession, kind: String, name: String, description: String, expectedPrice: Int, isPublic: Boolean=true): Result<String> = runCatching {
         require(kind in setOf("group", "channel") && name.trim().length in 2..100) { "room_name_required" }
-        val raw=rpcRaw(session,"student_create_social_room_beta_v2",JSONObject().put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic))
+        require(expectedPrice>=0) { "room_price_changed" }
+        val raw=rpcRaw(session,"student_create_social_room_beta_v3",JSONObject().put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic).put("p_expected_price",expectedPrice))
         raw.trim().trim('"').also { require(runCatching { java.util.UUID.fromString(it) }.isSuccess) { "تعذر تأكيد إنشاء المجموعة." } }
     }
 

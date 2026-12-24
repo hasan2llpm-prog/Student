@@ -139,6 +139,10 @@ fun MessagesScreen(
     var createRoomOpen by remember { mutableStateOf(false) }
     var createRoomBusy by remember { mutableStateOf(false) }
     var createRoomError by remember { mutableStateOf<String?>(null) }
+    var createRoomQuote by remember(session.userId) { mutableStateOf<Pair<StudentProfile, SocialRoomSettings>?>(null) }
+    var createRoomQuoteLoading by remember { mutableStateOf(false) }
+    var createRoomQuoteRefresh by remember { mutableIntStateOf(0) }
+    val roomFeatureManager=LocalStudentFeatureManager.current
     var attachmentSheetOpen by remember { mutableStateOf(false) }
     var forwardMessage by remember { mutableStateOf<MessageItem?>(null) }
     var recording by remember { mutableStateOf(false) }
@@ -644,11 +648,22 @@ fun MessagesScreen(
     }
 
     if (createRoomOpen) {
-        CreateRoomDialog(createRoomBusy,createRoomError,onDismiss = { if(!createRoomBusy) { createRoomOpen=false; createRoomError=null } }, onCreate = { kind,name,desc ->
+        LaunchedEffect(session.userId, createRoomQuoteRefresh) {
+            createRoomQuote=null
+            createRoomQuoteLoading=true
+            try {
+                val quote=withContext(Dispatchers.IO){api.socialRoomCreationQuote(session)}
+                quote.onSuccess{createRoomQuote=it}.onFailure{createRoomError="تعذر تحميل السعر. حدّث السعر قبل الإنشاء."}
+            } finally { createRoomQuoteLoading=false }
+        }
+        CreateRoomDialog(createRoomBusy,createRoomError,createRoomQuote,createRoomQuoteLoading,
+            diamondsAvailable=roomFeatureManager?.isActive(StudentFeature.DIAMONDS)!=false,
+            onRefreshQuote={createRoomError=null;createRoomQuote=null;createRoomQuoteRefresh++},
+            onDismiss = { if(!createRoomBusy) { createRoomOpen=false; createRoomError=null; createRoomQuote=null } }, onCreate = { kind,name,desc,price ->
             scope.launch {
                 if(createRoomBusy) return@launch
                 createRoomBusy=true; createRoomError=null
-                val r = withContext(Dispatchers.IO) { api.createSocialRoomBeta(session, kind, name, desc, true) }
+                val r = withContext(Dispatchers.IO) { api.createSocialRoomBeta(session, kind, name, desc, price, true) }
                 r.onSuccess { id ->
                     // Open only an actual room returned by the server.
                     createRoomOpen=false; tab=1
@@ -657,7 +672,13 @@ fun MessagesScreen(
                         rooms=rows;cache.saveRooms(rows)
                         rows.firstOrNull { it.id==id }?.let(::openRoom) ?: run { error="تم إنشاء المجموعة، حدّث القائمة لفتحها." }
                     }.onFailure { error="تم إنشاء المجموعة لكن تعذر تحديث القائمة. حدّث قائمة المجموعات." }
-                }.onFailure { createRoomError=friendlyRoomError(it.message) }
+                }.onFailure {
+                    createRoomError=friendlyRoomError(it.message)
+                    if(it.message.orEmpty().contains("room_price_changed",true)){
+                        createRoomQuote=null
+                        createRoomQuoteRefresh++
+                    }
+                }
                 createRoomBusy=false
             }
         })
@@ -833,7 +854,7 @@ fun MessagesScreen(
         )
         else -> MessagesHomeList(
             tab=tab,onTab={tab=it},userId=session.userId,conversations=conversations,followers=followers,rooms=rooms,busy=busy,error=error,
-            onRefresh={loadConversations();loadFollowers();loadRooms()},onCreateRoom={createRoomError=null;createRoomOpen=true},
+            onRefresh={loadConversations();loadFollowers();loadRooms()},onCreateRoom={createRoomError=null;createRoomQuote=null;createRoomOpen=true},
             onOpenConversation=::openDirect,onDeleteConversation={deleteConversation=it},
             onOpenRoom=::openRoom,onOpenProfile=onOpenProfile
         )
@@ -1334,22 +1355,49 @@ private fun presenceText(lastActiveAt: String?): String {
 
 @Composable private fun EmptyMessageState(title:String,sub:String){Box(Modifier.fillMaxWidth().padding(vertical=70.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=ChatAccent,modifier=Modifier.size(38.dp));Spacer(Modifier.height(7.dp));Text(title,fontWeight=FontWeight.Bold);Text(sub,color=ChatMuted,fontSize=11.sp)}}}
 
-@Composable private fun CreateRoomDialog(busy:Boolean,error:String?,onDismiss:()->Unit,onCreate:(String,String,String)->Unit) {
+@Composable private fun CreateRoomDialog(
+    busy:Boolean,error:String?,quote:Pair<StudentProfile,SocialRoomSettings>?,quoteLoading:Boolean,
+    diamondsAvailable:Boolean,onRefreshQuote:()->Unit,onDismiss:()->Unit,onCreate:(String,String,String,Int)->Unit
+) {
     var kind by remember { mutableStateOf("group") }
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest={if(!busy)onDismiss()},modifier=Modifier.imePadding().navigationBarsPadding(),title={Text("إنشاء مجموعة أو قناة")},
-        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                FilterChip(kind=="group",{kind="group"},{Text("مجموعة")})
-                FilterChip(kind=="channel",{kind="channel"},{Text("قناة")})
-            }
-            Text("الإنشاء مجاني للحسابات المسموح لها، دون خصم ألماس.",color=ChatMuted)
-            error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
-            OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)
-        }},confirmButton={Button(onClick={onCreate(kind,name.trim(),desc.trim())},enabled=!busy&&name.trim().length in 2..100){if(busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("إنشاء")}},
-        dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("إلغاء")}})
+    var confirming by remember { mutableStateOf(false) }
+    val own=quote?.first
+    val settings=quote?.second
+    val admin=own?.role?.equals("admin",ignoreCase=true)==true
+    val eligible=admin||own?.isVerified==true
+    fun quotedPrice(k:String):Int?=settings?.let{if(admin)0 else if(k=="group")it.groupPriceDiamonds else it.channelPriceDiamonds}
+    val price=quotedPrice(kind)
+    val label=if(kind=="group")"المجموعة" else "القناة"
+    val canConfirm=!busy&&!quoteLoading&&eligible&&price!=null&&(price==0||diamondsAvailable)&&name.trim().length in 2..100
+    if(confirming && canConfirm && price!=null){
+        AlertDialog(onDismissRequest={confirming=false},title={Text("تأكيد إنشاء $label")},
+            text={Text(if(price==0)"سيتم إنشاء $label مجانًا." else "سيُخصم $price ألماسة من رصيدك لإنشاء $label. هل تؤكد؟")},
+            confirmButton={Button(onClick={confirming=false;onCreate(kind,name.trim(),desc.trim(),price)}){
+                Text(if(price==0)"تأكيد الإنشاء" else "تأكيد خصم $price ألماسة")
+            }},dismissButton={TextButton(onClick={confirming=false}){Text("مراجعة")}})
+    }else{
+        AlertDialog(onDismissRequest={if(!busy)onDismiss()},modifier=Modifier.imePadding().navigationBarsPadding(),title={Text("إنشاء مجموعة أو قناة")},
+            text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(kind=="group",{kind="group"},{Text("مجموعة"+(quotedPrice("group")?.let{" • $it 💎"}?:""))},enabled=!busy)
+                    FilterChip(kind=="channel",{kind="channel"},{Text("قناة"+(quotedPrice("channel")?.let{" • $it 💎"}?:""))},enabled=!busy)
+                }
+                when{
+                    quoteLoading->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("جارٍ تحميل السعر…")}
+                    quote==null->TextButton(onClick=onRefreshQuote,enabled=!busy){Text("إعادة تحميل السعر")}
+                    !eligible->Text("إنشاء المجموعات والقنوات متاح للحسابات الموثقة أو الإدارة.",color=MaterialTheme.colorScheme.error)
+                    price==0->Text("الإنشاء مجاني لهذا الحساب.",color=ChatMuted)
+                    !diamondsAvailable->Text("إنشاء المجموعات المدفوعة غير متاح حاليًا.",color=ChatMuted)
+                    else->Text("السعر الحالي: $price ألماسة. يُخصم الرصيد بعد تأكيدك فقط.",color=ChatMuted)
+                }
+                error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
+                OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+                OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2,enabled=!busy)
+            }},confirmButton={Button(onClick={confirming=true},enabled=canConfirm){if(busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("متابعة")}},
+            dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("إلغاء")}})
+    }
 }
 @Composable private fun RoomManageDialog(
     room:SocialRoomItem,members:List<SocialRoomMember>,busy:Boolean,onDismiss:()->Unit,onRefreshMembers:()->Unit,onPickAvatar:()->Unit,
@@ -1453,4 +1501,4 @@ private fun Modifier.swipeToChatReply(key:String,onReply:()->Unit): Modifier = p
 }
 
 private fun roleLabel(role:String)=if(role.equals("teacher",true))"مدرس" else "طالب"
-private fun friendlyRoomError(msg:String?):String=when{msg.orEmpty().contains("Could not find the function",true) -> "خدمة إنشاء المجموعات بانتظار تفعيل تحديث السيرفر. لم تُخصم ألماس.";msg.orEmpty().contains("room_name_required") -> "يجب إدخال اسم من حرفين إلى 100 حرف.";msg.orEmpty().contains("account_blocked") -> "الحساب غير مسموح له بإنشاء مجموعة.";msg.orEmpty().contains("verification_required") -> "يجب توثيق الحساب أولاً لإنشاء مجموعة أو قناة.";msg.orEmpty().contains("insufficient_diamonds") -> "رصيد الألماس غير كافٍ.";else -> msg?:"تعذر إنشاء المجموعة."}
+private fun friendlyRoomError(msg:String?):String=when{msg.orEmpty().contains("Could not find the function",true) -> "خدمة إنشاء المجموعات بانتظار تفعيل تحديث السيرفر. لم تُخصم ألماس.";msg.orEmpty().contains("room_price_changed",true) -> "تغيّر السعر؛ تأكد من السعر الجديد قبل الإنشاء. لم يتم الخصم.";msg.orEmpty().contains("room_name_required") -> "يجب إدخال اسم من حرفين إلى 100 حرف.";msg.orEmpty().contains("account_blocked") -> "الحساب غير مسموح له بإنشاء مجموعة.";msg.orEmpty().contains("verification_required") -> "يجب توثيق الحساب أولاً لإنشاء مجموعة أو قناة.";msg.orEmpty().contains("insufficient_diamonds") -> "رصيد الألماس غير كافٍ.";else -> msg?:"تعذر إنشاء المجموعة."}
