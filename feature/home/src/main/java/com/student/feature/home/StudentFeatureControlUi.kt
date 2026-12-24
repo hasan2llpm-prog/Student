@@ -88,6 +88,12 @@ private fun studentFeatureIcon(feature: StudentFeature): ImageVector = when (fea
     StudentFeature.FILE_READER -> Icons.Rounded.Description
     StudentFeature.SPEECH -> Icons.Rounded.RecordVoiceOver
     StudentFeature.EDUCATION -> Icons.Rounded.School
+    StudentFeature.GAME_HUB -> Icons.Rounded.SportsEsports
+    StudentFeature.GUESS_GAME -> Icons.Rounded.Psychology
+    StudentFeature.WORD_DUEL -> Icons.Rounded.Groups
+    StudentFeature.CONTEXT_RUN -> Icons.Rounded.Timer
+    StudentFeature.LISTEN_SPELL -> Icons.Rounded.Headphones
+    StudentFeature.GUESS_GAME_DIAMONDS -> Icons.Rounded.Diamond
 }
 
 @Composable

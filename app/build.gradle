@@ -26,6 +26,8 @@ android {
             // Beta must be installable beside Stable for safe testing.
             applicationIdSuffix ".beta"
             versionNameSuffix "-beta"
+            // Physical Android phones: retain ARM 32/64 native libraries, omit emulator ABIs.
+            ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
             manifestPlaceholders = [appLabel: "Student Beta"]
         }
     }
