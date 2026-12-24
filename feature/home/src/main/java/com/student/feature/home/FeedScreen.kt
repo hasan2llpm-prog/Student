@@ -67,28 +67,107 @@ fun FeedScreen(
     onOpenRemoteTarget: (String) -> Unit,
     onOpenLiker: (String) -> Unit = {}
 ) {
-    val cfg=LocalNativeRemoteConfig.current
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        if(cfg.bool("english.feature_translation",true)) Card(
-            modifier=Modifier.fillMaxWidth().clickable(onClick=onOpenStudentAi),
-            shape=RoundedCornerShape(20.dp),
-            colors=CardDefaults.cardColors(containerColor=Color.White)
-        ){Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){
-            Icon(Icons.Rounded.Translate,null,Modifier.size(36.dp),tint=StudentBlue)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)){Text("الترجمة الاحترافية",fontWeight=FontWeight.Bold,fontSize=20.sp);Text("ترجمة النصوص",color=StudentMuted)}
-            Icon(Icons.Rounded.ChevronRight,null,tint=StudentMuted)
-        }}
-        if(cfg.bool("english.feature_vocabulary",true)) Card(
-            modifier=Modifier.fillMaxWidth().clickable{onOpenEnglishSection("vocabulary")},
-            shape=RoundedCornerShape(20.dp),
-            colors=CardDefaults.cardColors(containerColor=Color.White)
-        ){Row(Modifier.padding(22.dp),verticalAlignment=Alignment.CenterVertically){
-            Icon(Icons.Rounded.MenuBook,null,Modifier.size(36.dp),tint=StudentTeal)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)){Text("المفردات",fontWeight=FontWeight.Bold,fontSize=20.sp);Text("كلمات وتمارين اللغة الإنجليزية",color=StudentMuted)}
-            Icon(Icons.Rounded.ChevronRight,null,tint=StudentMuted)
-        }}
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val cfg = LocalNativeRemoteConfig.current
+    var stories by remember { mutableStateOf<List<StoryItem>>(emptyList()) }
+    var ads by remember { mutableStateOf<List<HomeAd>>(emptyList()) }
+    var featureFlags by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var remoteModules by remember { mutableStateOf<List<RemoteModuleItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var pullDistance by remember { mutableFloatStateOf(0f) }
+    var pullRefreshing by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            val loaded = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val adsJob = async { api.homeAds(session) }
+                    val flagsJob = async { api.featureFlags(session) }
+                    val controlsJob = async { api.v14FeatureControls(session) }
+                    val modulesJob = async { api.remoteModules(session) }
+                    Triple(
+                        Pair(adsJob.await(), flagsJob.await()),
+                        controlsJob.await(),
+                        modulesJob.await()
+                    )
+                }
+            }
+            loaded.first.first.onSuccess { ads = it }
+            loaded.first.second.onSuccess { flags -> featureFlags = flags.associate { it.key.lowercase() to it.enabled } }
+            loaded.second.onSuccess { controls ->
+                featureFlags = featureFlags + controls.mapKeys { (key, _) -> "english_${key.lowercase()}" }
+            }
+            loaded.third.onSuccess { remoteModules = it }
+            withContext(Dispatchers.IO) { api.stories(session) }.onSuccess { stories = it }
+            loading = false
+            pullRefreshing = false
+        }
+    }
+    val pullRefreshConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && listState.firstVisibleItemIndex == 0 && !pullRefreshing) {
+                    pullDistance += available.y
+                    if (pullDistance >= 180f) {
+                        pullDistance = 0f
+                        pullRefreshing = true
+                        refresh()
+                    }
+                } else if (available.y < 0f) pullDistance = 0f
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(session.userId) { refresh() }
+    LaunchedEffect(session.userId, cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L)) {
+        while (true) {
+            delay(cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L) * 1000L)
+            withContext(Dispatchers.IO) { api.remoteModules(session) }.onSuccess { remoteModules = it }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().background(Color(0xFFF9F9FB)).nestedScroll(pullRefreshConnection),
+        contentPadding = PaddingValues(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (pullRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = StudentTeal) }
+        item {
+            HomeStoriesRow(
+                stories = stories,
+                profile = profile,
+                onOpenStory = { onOpenStories(it) },
+                onCreateStory = onCreateStory
+            )
+        }
+        if (cfg.bool("home.show_features", true)) {
+            item {
+                Spacer(Modifier.height(cfg.int("home.features_top_space_dp", 4, 0, 24).dp))
+                EnglishHomeFeatureGrid(
+                    featureFlags = featureFlags,
+                    onTranslation = onOpenStudentAi,
+                    onOpenSection = onOpenEnglishSection,
+                    onOpenReports = onOpenAcademicReports,
+                    onOpenAskAi = onOpenAskAi,
+                    onOpenRooms = onOpenRooms
+                )
+            }
+        }
+        if (cfg.bool("home.show_remote_modules", true) && remoteModules.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(cfg.int("home.remote_modules_top_space_dp", 10, 0, 40).dp))
+                RemoteModulesRow(remoteModules, onOpenRemoteTarget)
+            }
+        }
+        if (cfg.bool("home.show_ads", true) && ads.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(cfg.int("home.ads_top_space_dp", 10, 0, 50).dp))
+                HomeAdsCarousel(ads)
+            }
+        }
     }
 }
 
