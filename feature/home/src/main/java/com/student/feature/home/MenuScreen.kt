@@ -44,16 +44,16 @@ fun MenuScreen(
     val manager = LocalStudentFeatureManager.current
     fun visible(feature: StudentFeature) = manager?.isVisible(feature) != false
     LazyColumn(
-        Modifier.fillMaxSize().background(Color(0xFFF5F7FA)),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onProfile),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, StudentBorder)
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     StudentAvatar(profile?.fullName ?: "Student", profile?.avatarUrl, profile?.profileFrameUrl, 58.dp)
@@ -101,18 +101,18 @@ private fun MenuEntry(icon: ImageVector, title: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.dp, StudentBorder)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFE1F3F0)) {
-                Icon(icon, null, tint = StudentTeal, modifier = Modifier.padding(8.dp))
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(8.dp))
             }
             Text(title, style = MaterialTheme.typography.titleMedium, color = StudentText, modifier = Modifier.weight(1f))
-            Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF9AA3AF))
+            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

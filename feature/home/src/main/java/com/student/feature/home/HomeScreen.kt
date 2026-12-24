@@ -2,6 +2,14 @@ package com.student.feature.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -9,12 +17,19 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
@@ -371,7 +386,7 @@ fun HomeScreen(
         }
     }
     Scaffold(
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (showTopBar) StudentNativeTopBar(
                 title = title,
@@ -385,19 +400,27 @@ fun HomeScreen(
             )
         },
         bottomBar = {
-            if (showBottomBar) NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
-                StudentBottomItem(Icons.Rounded.Home, "الرئيسية", route == StudentRoute.HOME) { selectRoot(StudentRoute.HOME) }
-                StudentBottomItem(Icons.Rounded.Search, "البحث", route == StudentRoute.SEARCH) { selectRoot(StudentRoute.SEARCH) }
-                if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Rounded.Storefront, "المتجر", route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
-                if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Rounded.SmartDisplay, "Reels", route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
-                if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Rounded.Send, "الرسائل", route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
+            if (showBottomBar) Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, shadowElevation = 1.dp) {
+                Column(Modifier.navigationBarsPadding()) {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StudentBottomItem(Icons.Outlined.Home, Icons.Filled.Home, "الرئيسية", route == StudentRoute.HOME) { selectRoot(StudentRoute.HOME) }
+                        StudentBottomItem(Icons.Outlined.Search, Icons.Filled.Search, "البحث", route == StudentRoute.SEARCH) { selectRoot(StudentRoute.SEARCH) }
+                        if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Outlined.Storefront, Icons.Filled.Storefront, "المتجر", route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
+                        if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, "Reels", route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
+                        if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Outlined.Send, Icons.Filled.Send, "الرسائل", route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
+                    }
+                }
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).background(Color.White).nestedScroll(pullRefreshConnection)) {
+        Column(Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background).nestedScroll(pullRefreshConnection)) {
             if (offlineMode) {
-                Surface(color = Color(0xFFFFF5DF), modifier = Modifier.fillMaxWidth()) {
-                    Text("وضع Offline — يتم عرض آخر بيانات محفوظة وستتم المزامنة عند عودة الإنترنت", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Color(0xFF8A5A0A), fontSize = 12.sp)
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Text("وضع Offline — يتم عرض آخر بيانات محفوظة وستتم المزامنة عند عودة الإنترنت", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, fontSize = 12.sp)
                 }
             }
             rootMessage?.takeIf { it.isNotBlank() && !offlineMode }?.let {
@@ -535,7 +558,7 @@ private fun StudentNativeTopBar(
     val menuSize = cfg.int("navigation.menu_icon_size_dp", 34, 18, 44).dp
     val badgeMax = cfg.int("notifications.badge_max", 99, 9, 999)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Surface(color = Color(0xFFF5F7FA), shadowElevation = 0.dp) {
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 0.dp) {
             Column {
                 Box(Modifier.fillMaxWidth().height(if (home) homeHeight else normalHeight).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                     BadgedBox(
@@ -553,28 +576,35 @@ private fun StudentNativeTopBar(
                         Icon(if (canGoBack) Icons.Rounded.ArrowBack else Icons.Rounded.Menu, if (canGoBack) "رجوع" else "القائمة", tint = StudentText, modifier = Modifier.size(menuSize))
                     }
                 }
-                HorizontalDivider(color = StudentBorder.copy(alpha = 0.8f))
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.StudentBottomItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RowScope.StudentBottomItem(outlined: ImageVector, filled: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     val cfg = LocalNativeRemoteConfig.current
-    val iconSize = cfg.int("navigation.bottom_icon_size_dp", 30, 18, 42).dp
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = { Icon(icon, label, modifier = Modifier.size(iconSize)) },
-        label = { Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold) },
-        alwaysShowLabel = false,
-        colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = StudentBlue,
-            selectedTextColor = StudentBlue,
-            indicatorColor = StudentSoft,
-            unselectedIconColor = StudentMuted,
-            unselectedTextColor = StudentMuted
-        )
+    val iconSize = cfg.int("navigation.bottom_icon_size_dp", 25, 20, 30).dp
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(170), label = "nav-press")
+    val tint by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        tween(180), label = "nav-color"
     )
+    Column(
+        Modifier.weight(1f).heightIn(min = 54.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(16.dp))
+            .semantics { this.selected = selected }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(if (selected) filled else outlined, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        Text(label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Box(Modifier.padding(top = 2.dp).size(4.dp).background(if (selected) tint else Color.Transparent, CircleShape))
+    }
 }

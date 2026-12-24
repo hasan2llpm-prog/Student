@@ -149,7 +149,7 @@ fun FeedScreen(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().background(Color(0xFFF9F9FB)).nestedScroll(pullRefreshConnection),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(pullRefreshConnection),
         contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -242,7 +242,7 @@ private fun HomeStoriesRow(
     val mine = stories.filter { it.userId == profile?.id }.sortedBy { it.createdAt }
     val ring = Brush.sweepGradient(listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5), Color(0xFFFEDA75)))
     Column(
-        Modifier.fillMaxWidth().background(Color.White).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LazyRow(
@@ -259,7 +259,7 @@ private fun HomeStoriesRow(
                         ) {
                             StudentAvatar(profile?.fullName ?: "أنت", profile?.avatarUrl, profile?.profileFrameUrl, 58.dp)
                         }
-                        Surface(shape = CircleShape, color = Color(0xFF1684F8), border = BorderStroke(2.dp, Color.White),
+                        Surface(shape = CircleShape, color = Color(0xFF1684F8), border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
                             modifier = Modifier.size(24.dp).clickable(onClick = onCreateStory)) {
                             Icon(Icons.Rounded.Add, "إضافة قصة", tint = Color.White, modifier = Modifier.padding(3.dp))
                         }
@@ -317,8 +317,8 @@ private fun HomeCommunityStrip(
                 Card(
                     modifier = Modifier.width(108.dp).fillMaxHeight().clickable(onClick = onCreatePost),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF3F8FF)),
-                    border = BorderStroke(1.dp, Color(0xFFDCE9F7))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         StudentAvatar(profile?.fullName ?: "مستخدم", profile?.avatarUrl, profile?.profileFrameUrl, 42.dp)
@@ -332,8 +332,8 @@ private fun HomeCommunityStrip(
                 Card(
                     modifier = Modifier.width(150.dp).fillMaxHeight().clickable { onOpenCommunity(post.id) },
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Color(0xFFE6EAF0))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         when {
@@ -390,8 +390,8 @@ private fun EnglishHomeFeatureGrid(
     }
     val rows = all.chunked(4)
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         rows.forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -405,15 +405,15 @@ private fun EnglishHomeFeatureGrid(
 @Composable
 private fun EnglishHomeCompactCard(label:String, icon:ImageVector, onClick:()->Unit, modifier:Modifier=Modifier) {
     Card(
-        modifier = modifier.height(62.dp).clickable(onClick=onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE6EAF0))
+        modifier = modifier.height(74.dp).clickable(onClick=onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.fillMaxSize().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon,null,tint=StudentBlue,modifier=Modifier.size(22.dp))
             Spacer(Modifier.height(3.dp))
-            Text(label,color=StudentText,fontSize=9.sp,fontWeight=FontWeight.Bold,maxLines=1)
+            Text(label,color=StudentText,fontSize=11.sp,fontWeight=FontWeight.SemiBold,maxLines=2)
         }
     }
 }
@@ -541,8 +541,8 @@ private fun HomeAdsCarousel(ads: List<HomeAd>) {
                     ad.actionUrl?.let { runCatching { uri.openUri(it) } }
                 },
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F8FB)),
-                border = BorderStroke(1.dp, Color(0xFFE8E8E8))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (!ad.imageUrl.isNullOrBlank()) {
@@ -582,8 +582,8 @@ private fun RemoteModulesRow(modules: List<RemoteModuleItem>, onOpen: (String) -
                 modifier = Modifier.width(cfg.int("home.remote_module_width_dp", 130, 90, 220).dp)
                     .clickable { onOpen(item.target) },
                 shape = RoundedCornerShape(cfg.int("home.remote_module_radius_dp", 16, 6, 32).dp),
-                color = Color(0xFFF7F7FB),
-                border = BorderStroke(1.dp, Color(0xFFE5E5EF))
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.Start) {
                     Icon(remoteModuleIcon(item.iconKey), null, tint = StudentBlue, modifier = Modifier.size(24.dp))
