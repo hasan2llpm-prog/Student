@@ -65,6 +65,10 @@ jobs:
           APK=app/build/outputs/apk/beta/release/app-beta-release.apk
           TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           test -s "$APK"
+          cp "$APK" dist/Student-v2.11.2-beta.apk
+          (cd dist && sha256sum Student-v2.11.2-beta.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          stat -c '%s' dist/Student-v2.11.2-beta.apk
           unzip -tq "$APK"
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/beta-certs.txt"
@@ -77,21 +81,19 @@ jobs:
           s=pathlib.Path("dist/apk-badging.txt").read_text()
           line=s.splitlines()[0]
           assert "versionCode='53'" in line and "versionName='2.11.2-beta'" in line, line
-          assert "sdkVersion:'24'" in s and "targetSdkVersion:'36'" in s, s
+          assert re.search(r"(?m)^(?:sdkVersion|minSdkVersion):'24'$", s) and "targetSdkVersion:'36'" in s, s
           abi=next(x for x in s.splitlines() if x.startswith("native-code:"))
           assert "'armeabi-v7a'" in abi and "'arm64-v8a'" in abi, abi
           assert "'x86'" not in abi and "'x86_64'" not in abi, abi
           print(line); print(abi)
           PY
           "$TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
-          ! grep -q 'StudentMessagingService' "$RUNNER_TEMP/manifest.txt"
-          ! grep -q 'UpdateDownloadReceiver' "$RUNNER_TEMP/manifest.txt"
-          ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/manifest.txt"
-          cp "$APK" dist/Student-v2.11.2-beta.apk
-          (cd dist && sha256sum Student-v2.11.2-beta.apk > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
-          stat -c '%s' dist/Student-v2.11.2-beta.apk
-      - name: Keep signed Beta artifact only; do not publish
+          if grep -E 'StudentMessagingService|UpdateDownloadReceiver|android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/manifest.txt"; then
+            echo 'Unexpected production push/update component in Beta manifest.' >&2
+            exit 1
+          fi
+      - name: Keep private Beta artifact even if verification needs review; never publish automatically
+        if: always() && hashFiles('dist/Student-v2.11.2-beta.apk') != ''
         uses: actions/upload-artifact@v4
         with:
           name: Student-v2.11.2-beta-signed-candidate
@@ -102,3 +104,5 @@ jobs:
 # Recheck actual notification permission guards after lint identified common-source notification calls.
 
 # Keep permission declared for common source static analysis; Beta never requests or registers it.
+
+# Accept aapt2's actual minSdkVersion label without weakening the strict API level check.
