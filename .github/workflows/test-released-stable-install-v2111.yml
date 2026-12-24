@@ -1,0 +1,115 @@
+name: Test exact released Stable v2.11.1 APK installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-apk-install-qa-v2111]
+    paths:
+      - '.github/workflows/test-released-stable-install-v2111.yml'
+permissions:
+  contents: read
+concurrency:
+  group: student-stable-install-qa-v2111
+  cancel-in-progress: false
+jobs:
+  test-released-apk:
+    if: github.ref == 'refs/heads/stable-apk-install-qa-v2111'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CURRENT_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.1/Student-v2.11.1.apk
+      CURRENT_SHA256: f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a
+      PRIOR_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.0/Student-v2.11.0.apk
+      PRIOR_SHA256: b1e0983431f0f010b73061af28b917920558171fda1a06da80a089e192983d94
+      IMAGE: 'system-images;android-35;google_apis;x86_64'
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+          accept-android-sdk-licenses: true
+      - name: Validate exact public APKs, signing, manifest and ZIP alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-all-errors "$CURRENT_URL" -o current.apk
+          curl --fail --location --retry 3 --retry-all-errors "$PRIOR_URL" -o prior.apk
+          printf '%s  %s\n' "$CURRENT_SHA256" current.apk "$PRIOR_SHA256" prior.apk | sha256sum -c -
+          test "$(stat -c%s current.apk)" = 182291793
+          unzip -tq current.apk
+          unzip -tq prior.apk
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          for file in current prior; do
+            "$TOOLS/aapt2" dump badging "$file.apk" > "$file-badging.txt"
+            sed -n '1p;/^sdkVersion:/p;/^targetSdkVersion:/p;/^native-code:/p' "$file-badging.txt"
+            test "$("$TOOLS/aapt2" dump packagename "$file.apk")" = com.studentiraq.app
+            "$TOOLS/apksigner" verify --verbose --print-certs "$file.apk" > "$file-certs.txt"
+            grep -E '^Verified using|^Signer #[0-9]+ certificate SHA-256 digest:' "$file-certs.txt"
+            grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$file-certs.txt" | sort > "$file-sha.txt"
+            test -s "$file-sha.txt"
+            if "$TOOLS/zipalign" -c -P 4 4 "$file.apk"; then
+            echo "$file: native ZIP 4KiB alignment passed."
+          else
+            echo "::warning::$file native ZIP 4KiB alignment not verified; continuing to actual install test."
+          fi
+            if "$TOOLS/zipalign" -c -P 16 4 "$file.apk"; then
+              echo "$file: native ZIP 16KiB alignment passed."
+            else
+              echo "::warning::$file did not pass 16KiB ZIP alignment; report separately, do not alter APK."
+            fi
+          done
+          grep -q "versionCode='52'" current-badging.txt
+          grep -q "versionCode='51'" prior-badging.txt
+          diff -u prior-sha.txt current-sha.txt
+      - name: Boot disposable standard Android API 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm || { echo "::error::KVM unavailable: static checks passed, actual install could not be tested."; exit 1; }
+          if [ ! -w /dev/kvm ]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod 660 /dev/kvm
+          fi
+          sdkmanager "emulator" "$IMAGE"
+          echo no | avdmanager create avd --force --name student-install-qa --package "$IMAGE"
+          "$ANDROID_HOME/emulator/emulator" -avd student-install-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-front none -camera-back none -accel on > "$RUNNER_TEMP/student-emulator.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/student-emulator.pid"
+          timeout 600 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then
+              adb shell getprop ro.build.version.sdk
+              adb shell getprop ro.product.cpu.abilist
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Emulator did not boot"
+          tail -80 "$RUNNER_TEMP/student-emulator.log"
+          exit 1
+      - name: Fresh install and in-place upgrade on disposable emulator only
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'adb logcat -d -s PackageManager PackageInstaller PackageInstallerSession installd | tail -250 || true' ERR
+          adb install --no-streaming current.apk
+          adb shell dumpsys package com.studentiraq.app > current-installed.txt
+          grep -m1 'versionCode=52' current-installed.txt
+          echo 'Fresh installation of exact v2.11.1 public APK succeeded.'
+          # This is a newly created disposable test emulator, not the user's device.
+          # Remove only the just-installed test app to test an old-to-new upgrade.
+          adb uninstall com.studentiraq.app
+          adb install --no-streaming prior.apk
+          adb shell dumpsys package com.studentiraq.app > prior-installed.txt
+          grep -m1 'versionCode=51' prior-installed.txt
+          adb install --no-streaming -r current.apk
+          adb shell dumpsys package com.studentiraq.app > current-installed.txt
+          grep -m1 'versionCode=52' current-installed.txt
+          echo 'In-place upgrade from exact v2.11.0 public APK succeeded. No application was launched or signed in.'
+      - name: Stop disposable emulator
+        if: always()
+        shell: bash
+        run: |
+          adb emu kill || true
+          if [ -f "$RUNNER_TEMP/student-emulator.pid" ]; then kill "$(cat "$RUNNER_TEMP/student-emulator.pid")" 2>/dev/null || true; fi
