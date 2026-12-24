@@ -71,8 +71,7 @@ fun TeacherPortalScreen(api: SupabaseApi, session: StudentSession, profile: Stud
         StudentOutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("لماذا تتقدم كمدرس؟", fontWeight = FontWeight.Black, color = StudentBlue)
-                Text("بعد قبول الإدارة يصبح حسابك مدرسًا رسميًا في Student، وتظهر صفة مدرس بجانب اسمك وشارة المدرس الحمراء.", color = StudentMuted)
-                Text("بعد إطلاق نظام التعليم الكامل ستحصل على صلاحيات نشر الدروس والملفات والشرح، إدارة محتواك التعليمي، والوصول إلى أدوات المدرسين الجديدة التي نفعّلها من السيرفر.", color = StudentMuted)
+                Text("بعد القبول تحصل على صفة مدرس والتوثيق الأحمر.", color = StudentMuted)
                 Text("التقديم مجاني، والقبول يتم بعد مراجعة المعلومات من الإدارة.", color = Color(0xFF16803C), fontWeight = FontWeight.Bold)
             }
         }
@@ -119,7 +118,7 @@ private fun TeacherEducationPublisher(api: SupabaseApi, session: StudentSession,
     StudentOutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("إضافة درس/شرح", fontWeight = FontWeight.Black)
-            Text("يُنشر مباشرة من Supabase بعد تحقق الخادم من صلاحية المدرس؛ لا يحتاج إصدار APK جديد.", color = StudentMuted)
+            Text("النشر متاح للمدرس المعتمد.", color = StudentMuted)
             OutlinedTextField(subjectId, { subjectId = it.trim().take(80) }, label = { Text("Subject ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(universityLevelId, { universityLevelId = it.trim().take(80) }, label = { Text("University Level ID — اختياري") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(title, { title = it.take(160) }, label = { Text("عنوان الدرس") }, modifier = Modifier.fillMaxWidth())

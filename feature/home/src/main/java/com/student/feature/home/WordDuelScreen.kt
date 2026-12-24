@@ -77,7 +77,7 @@ private fun DuelModePicker(onBot: () -> Unit, onFriend: () -> Unit) {
         DuelCard {
             Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Text("اختبر سرعة مفرداتك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("اختر المعنى العربي الصحيح للكلمة الإنجليزية. كل إجابة صحيحة = نقطة واحدة، من دون رسوم أو خصم ألماس.",
+            Text("اختر المعنى الصحيح. لكل إجابة نقطة واحدة.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Button(onClick = onBot, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -88,7 +88,7 @@ private fun DuelModePicker(onBot: () -> Unit, onFriend: () -> Unit) {
             Icon(Icons.Rounded.People, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
             Text("تحدي صديق حقيقي (اتصال مباشر)")
         }
-        Text("البوت خصم محلي مُحاكى وليس مستخدماً حقيقياً. لا توجد مراهنات أو مطابقة وهمية.",
+        Text("البوت خصم محلي مُحاكى، دون مراهنات.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -242,7 +242,7 @@ private fun BotWordDuelScreen(session: StudentSession) {
         if (active == null) {
             DuelCard {
                 Text("البوت التدريبي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("خصم محلي مُحاكى يجيب عن نفس الأسئلة بتوقيت ودقة تدريبية، ولا يتصل بأي مستخدم حقيقي.")
+                Text("خصم محلي مُحاكى للتدريب.")
                 if (loading) CircularProgressIndicator(Modifier.size(25.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (words.orEmpty().size < 4 && !loading) OutlinedButton(onClick = ::load) { Text("إعادة تحميل الكلمات") }
@@ -363,7 +363,7 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
         item {
             DuelCard {
                 Text("تحدي صديق حقيقي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("أدخل اسم مستخدم صديق بينكما متابعة متبادلة. يبدأ التحدي فقط بعد موافقته.")
+                Text("اسم صديق بمتابعة متبادلة. تبدأ بعد موافقته.")
                 OutlinedTextField(value = username, onValueChange = { username = it.take(31) },
                     label = { Text("اسم المستخدم @") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), shape = RoundedCornerShape(14.dp),

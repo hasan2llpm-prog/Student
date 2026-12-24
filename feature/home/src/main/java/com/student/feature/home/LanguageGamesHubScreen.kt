@@ -165,12 +165,12 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text("تدرّب على اللغة بطريقتك", style = MaterialTheme.typography.titleLarge)
+                            Text("تدريب اليوم", style = MaterialTheme.typography.titleLarge)
                         }
-                        Text("مفردات English Oxford 5000، جولات قصيرة وتدريب مجاني بلا ألماس.",
+                        Text("تدريب مجاني • Oxford 5000",
                             style = MaterialTheme.typography.bodyMedium)
                         HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f))
-                        Text("تدريب اليوم • محفوظ على هذا الجهاز", style = MaterialTheme.typography.labelMedium)
+                        Text("السجل محفوظ على الجهاز", style = MaterialTheme.typography.labelMedium)
                         val summary = daily
                         when {
                             summary != null -> Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -187,7 +187,7 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
                             else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
-                        Text("لا يشمل هذا السجل مكافآت المتجر أو مهام الخادم.", style = MaterialTheme.typography.labelSmall)
+                        Text("لا يشمل مكافآت أو مهام الخادم.", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

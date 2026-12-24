@@ -40,7 +40,6 @@ fun SuggestionsScreen(api: SupabaseApi, session: StudentSession, onOpenProfile: 
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("اقتراحات المتابعة", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-                Text("اقتراحات حسب المحافظة والمدرسة والجامعة ونوع الحساب", color = StudentMuted, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("تحديث") }
         }

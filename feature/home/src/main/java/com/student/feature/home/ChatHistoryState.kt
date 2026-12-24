@@ -19,10 +19,12 @@ internal const val CHAT_PAGE_SIZE = 20
 
 /** API 24-safe instant ordering, including PostgreSQL's fractional seconds and numeric offsets. */
 private val chatTimePattern=Regex("^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}(?::?\\d{2})?)$")
+private val chatTimeFormatter=ThreadLocal<SimpleDateFormat>()
 internal fun chatTimestampMicros(value:String):Long? = runCatching {
     val parts=chatTimePattern.matchEntire(value) ?: return@runCatching null
     val zone=parts.groupValues[4].let{if(it.length==3)it+":00" else if(it.length==5)it.substring(0,3)+":"+it.substring(3) else it}
-    val formatter=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).apply { isLenient=false }
+    // SimpleDateFormat construction during every sort comparator was expensive.
+    val formatter=chatTimeFormatter.get() ?: SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).apply { isLenient=false }.also(chatTimeFormatter::set)
     val millis=formatter.parse(parts.groupValues[1]+"T"+parts.groupValues[2]+zone)?.time ?: return@runCatching null
     val micros=parts.groupValues[3].padEnd(6,'0').take(6).toLongOrNull() ?: 0L
     millis*1000L+micros
@@ -45,12 +47,20 @@ internal class ChatHistory<T>(private val id: (T) -> String, private val time: (
         private set
     private var request = 0L
 
-    private fun instant(row: T) = chatTimestampMicros(time(row)) ?: 0L
+    private val instants = LinkedHashMap<String, Long>()
+    private fun instant(row: T): Long {
+        val stamp=time(row)
+        return instants[stamp] ?: (chatTimestampMicros(stamp) ?: 0L).also { parsed ->
+            if(instants.size>=1500) instants.remove(instants.keys.first())
+            instants[stamp]=parsed
+        }
+    }
     private val order = compareBy<T>({ instant(it) }, { id(it) })
 
     fun open(key: String, cached: List<T>) {
         generation++
         request = 0L
+        instants.clear()
         threadId = key
         items = cached.distinctBy(id).sortedWith(order)
         loadingOlder = false
@@ -60,9 +70,14 @@ internal class ChatHistory<T>(private val id: (T) -> String, private val time: (
     fun close() {
         generation++
         threadId = null
+        instants.clear()
         items = emptyList()
         loadingOlder = false
         canLoadOlder = true
+    }
+
+    fun restoreCached(rows: List<T>) {
+        if(items.isEmpty()) items=rows.distinctBy(id).sortedWith(order)
     }
 
     fun matches(key: String, epoch: Long) = threadId == key && generation == epoch
@@ -96,7 +111,9 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
     private fun key(type: String, id: String = "") = "chat_v2_${userId}_${type}_$id"
     private fun write(type: String, id: String, rows: List<JSONObject>) {
         val a = JSONArray(); rows.forEach { a.put(it) }
-        prefs.edit().putString(key(type, id), a.toString()).apply()
+        val encoded=a.toString()
+        val cacheKey=key(type,id)
+        if(prefs.getString(cacheKey,null)!=encoded) prefs.edit().putString(cacheKey,encoded).apply()
     }
     private fun <T> read(type: String, id: String, decode: (JSONObject) -> T): List<T> = runCatching {
         val rows = JSONArray(prefs.getString(key(type,id), "[]"))
@@ -104,7 +121,7 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
     }.getOrDefault(emptyList())
     private fun JSONObject.str(name: String): String? = if (has(name) && !isNull(name)) optString(name).takeIf { it.isNotBlank() } else null
 
-    fun saveDirect(id: String, rows: List<MessageItem>) = write("direct",id,(if (rows.isEmpty()) emptyList() else direct(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).filterNot { it.id.startsWith("local-") }.distinctBy { it.id }.takeLast(300).map { m ->
+    @Synchronized fun saveDirect(id: String, rows: List<MessageItem>) = write("direct",id,(if (rows.isEmpty()) emptyList() else direct(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).filterNot { it.id.startsWith("local-") }.distinctBy { it.id }.takeLast(300).map { m ->
         JSONObject().put("id",m.id).put("conversation",m.conversationId).put("sender",m.senderId)
             .put("body",m.body).put("type",m.messageType).put("media",m.mediaUrl ?: JSONObject.NULL)
             .put("file",m.fileName ?: JSONObject.NULL).put("created",m.createdAt)
@@ -118,7 +135,7 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
             o.optLong("size",-1L).takeIf { it>=0 },o.str("reply_body"))
     }
 
-    fun saveRoom(id: String, rows: List<SocialRoomMessage>) = write("room",id,(if (rows.isEmpty()) emptyList() else room(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).distinctBy { it.id }.takeLast(300).map { m ->
+    @Synchronized fun saveRoom(id: String, rows: List<SocialRoomMessage>) = write("room",id,(if (rows.isEmpty()) emptyList() else room(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).distinctBy { it.id }.takeLast(300).map { m ->
         JSONObject().put("id",m.id).put("room",m.roomId).put("sender",m.senderId).put("name",m.senderName).put("role",m.senderRole)
             .put("avatar",m.senderAvatarUrl ?: JSONObject.NULL).put("frame",m.senderFrameUrl ?: JSONObject.NULL)
             .put("verified",m.senderVerified).put("color",m.senderVerificationColor ?: JSONObject.NULL)
@@ -132,7 +149,7 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
             o.str("media"),o.str("file"),o.str("reply"),o.optString("created"),o.optLong("size",-1L).takeIf{it>=0L},o.optInt("reads",-1).takeIf{it>=0},o.str("reply_body"))
     }
 
-    fun saveConversations(rows: List<ConversationItem>) = write("conversations","",rows.take(300).map { c ->
+    @Synchronized fun saveConversations(rows: List<ConversationItem>) = write("conversations","",rows.take(300).map { c ->
         JSONObject().put("id",c.id).put("title",c.title).put("kind",c.kind).put("peer",c.otherUserId ?: JSONObject.NULL)
             .put("last",c.lastMessage).put("time",c.lastMessageAt).put("unread",c.unreadCount)
             .put("avatar",c.avatarUrl ?: JSONObject.NULL).put("frame",c.profileFrameUrl ?: JSONObject.NULL)
@@ -147,7 +164,7 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
             o.str("last_sender"),o.optInt("last_reads"),o.str("pinned"),o.optString("my_role","member"))
     }
 
-    fun saveRooms(rows: List<SocialRoomItem>) = write("rooms","",rows.take(300).map { r ->
+    @Synchronized fun saveRooms(rows: List<SocialRoomItem>) = write("rooms","",rows.take(300).map { r ->
         JSONObject().put("id",r.id).put("owner",r.ownerId).put("kind",r.kind).put("name",r.name).put("description",r.description)
             .put("avatar",r.avatarUrl ?: JSONObject.NULL).put("username",r.username ?: JSONObject.NULL).put("public",r.isPublic)
             .put("role",r.memberRole).put("created",r.createdAt).put("text",r.membersCanText).put("media",r.membersCanMedia).put("files",r.membersCanFiles)

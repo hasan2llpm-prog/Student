@@ -173,7 +173,6 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
             Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF111827), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("English Learning Path", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
-                    Text("تعلم يومي تلقائي • مراجعة متباعدة • اختبارات فورية", color = Color(0xFFD1D5DB))
                 }
             }
         }
@@ -443,7 +442,7 @@ private fun VocabularyQuiz(words: List<EnglishWord>, onClose: () -> Unit, onNext
             StudentOutlinedCard(Modifier.padding(20.dp)) {
                 Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("النتيجة $score / ${words.size}", fontSize = 24.sp, fontWeight = FontWeight.Black)
-                    Text("انتهى الاختبار. الكلمات المحفوظة عبر «ذكرني بها لاحقاً» ستدخل في المراجعة اليومية.", color = StudentMuted)
+                    Text("الكلمات المحفوظة ضمن المراجعة اليومية.", color = StudentMuted)
                     Button(onClick = onNextBatch, modifier = Modifier.fillMaxWidth()) { Text("انتقل إلى 20 كلمة إضافية") }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("العودة للكلمات") }
                 }
@@ -543,7 +542,7 @@ private fun VerbsSection(api: SupabaseApi, session: StudentSession) {
         item { LearningProgressBanner(learningProgress, completeLearning) }
         item {
             Text("الأفعال", fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Text("أكمل المجموعة لفتح المجموعة التالية مباشرة. احفظ الصعب منها للمراجعة.", color = StudentMuted)
+            Text("أكمل المجموعة لفتح التالية.", color = StudentMuted)
         }
         if (irregular.isNotEmpty()) item { Text("الأفعال الشاذة", fontSize = 19.sp, fontWeight = FontWeight.Black) }
         items(irregular, key = { it.id }) { v ->
@@ -890,7 +889,7 @@ private fun ReadingSection(api: SupabaseApi, session: StudentSession) {
         item { LearningProgressBanner(learningProgress, completeLearning) }
         item {
             Text(item.title, fontSize = 23.sp, fontWeight = FontWeight.Black)
-            Text("قطعة اليوم • ${item.level} • من مكتبة 250+ قطعة", color = StudentMuted)
+            Text("قطعة اليوم • ${item.level}", color = StudentMuted)
             Spacer(Modifier.height(6.dp))
             Text(item.passageEn, lineHeight = 25.sp)
             if (speech.isVisible) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -955,7 +954,7 @@ private fun ListeningSection(api: SupabaseApi, session: StudentSession) {
     ) {
         LearningProgressBanner(learningProgress, completeLearning)
         Text(item.title, fontSize = 23.sp, fontWeight = FontWeight.Black)
-        Text("Listening • ${item.level} • من مكتبة 250+ تدريب", color = StudentMuted)
+        Text("Listening • ${item.level}", color = StudentMuted)
         Text("استمع أولاً من دون قراءة، ثم أظهر النص والترجمة عند الحاجة.", color = StudentMuted)
         if (speech.isVisible) Button(onClick = { speech.speak(item.scriptEn, "british", "slow") }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.Headphones, null); Spacer(Modifier.width(6.dp)); Text("استمع UK ببطء")
@@ -1096,7 +1095,7 @@ private fun WritingSection(api: SupabaseApi, session: StudentSession) {
         item { LearningProgressBanner(learningProgress, completeLearning) }
         item {
             Text("Writing • ${task.level}", fontSize = 23.sp, fontWeight = FontWeight.Black)
-            Text("من مكتبة 250+ تمرين • يتجدد يومياً الساعة 8", color = StudentMuted)
+            Text("يتجدد يومياً الساعة 8", color = StudentMuted)
             Text(task.promptEn, color = StudentBlue, fontWeight = FontWeight.Bold)
             Text(task.promptAr, color = StudentMuted)
         }

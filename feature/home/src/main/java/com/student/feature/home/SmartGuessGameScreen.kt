@@ -303,8 +303,6 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
                 IconButton(onClick = ::back) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
                 Column(Modifier.weight(1f)) {
                     Text("تحدي تخمين الكلمات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                    Text("Visual & Definition Guess", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary)
                 }
                 val playing = game?.phase == GuessPhase.PREPARING || game?.phase == GuessPhase.ANSWERING
                 if (!playing) IconButton(onClick = { reviewOpen = true }) {
@@ -326,7 +324,6 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
                     }
                 }
                 game == null -> {
-                    val definitionCount = remember(words) { words.count { !it.definition.isNullOrBlank() } }
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         OutlinedCard(Modifier.fillMaxWidth()) {
@@ -336,13 +333,11 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
                                 Text("خمّن الكلمة من صورة أو تعريف", style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold)
                                 Text("10 أسئلة • 4 اختيارات • 15 ثانية لكل سؤال")
-                                Text("تلميح 50/50 وترجمة مجانيان مرة واحدة لكل لعبة. راجع الكلمات التي أخطأت بها بعد الانتهاء.")
-                                Text("تعريفات حقيقية متاحة: $definitionCount من قاموس الجهاز.",
-                                    color = MaterialTheme.colorScheme.primary)
+                                Text("تلميح 50/50 وترجمة مجاناً مرة لكل لعبة.")
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("صور للكلمات المحسوسة")
-                                        Text("عند تعذر الصورة يظهر التعريف الحقيقي تلقائيًا.", style = MaterialTheme.typography.bodySmall)
+                                        Text("التعريف بديل للصورة.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Switch(checked = visualEnabled, onCheckedChange = { visualEnabled = it })
                                 }

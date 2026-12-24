@@ -203,7 +203,6 @@ private fun HomeWelcomePanel(name: String, onTranslate: () -> Unit, onEducation:
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("صباح الخير، $name", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black)
-            Text("مساحتك اليومية للتعلم والتواصل والإنجاز", color = Color.White.copy(alpha = .78f), fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeQuickAction(Icons.Rounded.Translate, "ترجم", onTranslate)
                 HomeQuickAction(Icons.Rounded.School, "تعلّم", onEducation)

@@ -68,7 +68,6 @@ fun AskAiScreen(api: SupabaseApi, session: StudentSession) {
                     Icon(Icons.Rounded.AutoAwesome,null,tint=StudentBlue)
                     Text("Student Ask AI",fontWeight=FontWeight.Black)
                 }
-                Text("اسأل، اطلب شرحاً، حل مسألة، تلخيصاً أو تصحيح كتابة. الشرح مصمم ليكون واضحاً للمبتدئ.",color=StudentMuted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     modes.take(3).forEach { (k,label) -> FilterChip(selected=mode==k,onClick={mode=k},label={Text(label)},modifier=Modifier.weight(1f)) }
                 }

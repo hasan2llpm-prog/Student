@@ -11,8 +11,8 @@ android {
         applicationId 'com.studentiraq.app'
         minSdk 24
         targetSdk 36
-        versionCode 51
-        versionName '2.11.0'
+        versionCode 52
+        versionName '2.11.1'
     }
 
     flavorDimensions "channel"

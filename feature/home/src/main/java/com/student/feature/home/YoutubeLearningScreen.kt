@@ -363,7 +363,6 @@ fun YoutubeLearningScreen(api: SupabaseApi, session: StudentSession, initialUrl:
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text("تعلم من فيديو YouTube", fontWeight = FontWeight.Black)
-                            Text("الصق الرابط ثم اضغط تحميل الكلمات", color = StudentMuted, fontSize = 11.sp)
                         }
                     }
                     OutlinedTextField(value = url, onValueChange = { url = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("رابط YouTube") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(14.dp))
@@ -441,7 +440,7 @@ fun YoutubeLearningScreen(api: SupabaseApi, session: StudentSession, initialUrl:
                 }
             }
             item {
-                Text("اضغط على أي كلمة لسماعها ومعرفة معناها", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                Text("اضغط على الكلمة للترجمة والنطق", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
             }
             items(data.cues, key = { "${it.startSeconds}-${it.text}" }) { cue ->
                 val cueIndex = data.cues.indexOf(cue)

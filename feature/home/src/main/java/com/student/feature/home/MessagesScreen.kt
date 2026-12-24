@@ -54,6 +54,8 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.student.core.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,18 +114,38 @@ fun MessagesScreen(
     val directHistory = remember(session.userId) { ChatHistory<MessageItem>({ it.id }, { it.createdAt }) }
     val roomHistory = remember(session.userId) { ChatHistory<SocialRoomMessage>({ it.id }, { it.createdAt }) }
 
-    var conversations by remember(session.userId) { mutableStateOf(cache.conversations()) }
+    // Never decode SharedPreferences/JSON during composition.
+    var conversations by remember(session.userId) { mutableStateOf<List<ConversationItem>>(emptyList()) }
     var followers by remember { mutableStateOf<List<MessageContact>>(emptyList()) }
     var deleteConversation by remember { mutableStateOf<ConversationItem?>(null) }
     var current by remember { mutableStateOf<ConversationItem?>(null) }
     var messages by directHistory::items
-    var rooms by remember(session.userId) { mutableStateOf(cache.rooms()) }
+    var rooms by remember(session.userId) { mutableStateOf<List<SocialRoomItem>>(emptyList()) }
     var currentRoom by remember { mutableStateOf<SocialRoomItem?>(null) }
     var roomMessages by roomHistory::items
     var tab by remember { mutableIntStateOf(0) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var cacheHydrating by remember(session.userId) { mutableStateOf(true) }
+    var conversationsLoading by remember(session.userId) { mutableStateOf(false) }
+    var roomsLoading by remember(session.userId) { mutableStateOf(false) }
+    var followersLoading by remember(session.userId) { mutableStateOf(false) }
+    var roomsRefreshPending by remember(session.userId) { mutableStateOf(false) }
+    var directFlight by remember(session.userId) { mutableStateOf<String?>(null) }
+    var roomFlight by remember(session.userId) { mutableStateOf<String?>(null) }
+    var directPending by remember(session.userId) { mutableStateOf<String?>(null) }
+    var roomPending by remember(session.userId) { mutableStateOf<String?>(null) }
+    var directCacheEpoch by remember(session.userId) { mutableLongStateOf(-1L) }
+    var roomCacheEpoch by remember(session.userId) { mutableLongStateOf(-1L) }
+    var lastDirectReadId by remember(session.userId) { mutableStateOf<String?>(null) }
+    var conversationsError by remember(session.userId) { mutableStateOf<String?>(null) }
+    var roomsError by remember(session.userId) { mutableStateOf<String?>(null) }
+    var directLoadError by remember(session.userId) { mutableStateOf<String?>(null) }
+    var roomLoadError by remember(session.userId) { mutableStateOf<String?>(null) }
+    var createdRoomToOpen by remember(session.userId) { mutableStateOf<String?>(null) }
+    var privateCapabilityRegistered by remember(session.userId) { mutableStateOf(false) }
+    var privateMediaReady by remember(session.userId) { mutableStateOf<Boolean?>(null) }
     var imagePreview by remember { mutableStateOf<String?>(null) }
     var filePreview by remember { mutableStateOf<ChatAttachment?>(null) }
     var pendingAttachment by remember { mutableStateOf<PendingAttachmentUi?>(null) }
@@ -156,149 +178,277 @@ fun MessagesScreen(
     var typingSupported by remember { mutableStateOf(true) }
     var typingRequestKey by remember { mutableStateOf<String?>(null) }
     var lastTypingRequestAt by remember { mutableLongStateOf(0L) }
-    var typingClock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var lastDraftEdit by remember { mutableLongStateOf(0L) }
     var lastRoomReadId by remember { mutableStateOf<String?>(null) }
     var roomReadsSupported by remember { mutableStateOf(true) }
     var pinnedRoomPreview by remember { mutableStateOf<SocialRoomItem?>(null) }
     val activeKind=if(current!=null)"direct" else if(currentRoom!=null)"room" else null
     val activeId=current?.id ?: currentRoom?.id
-    val activeTypers=typingRows.filter{(chatTimestampMicros(it.expiresAt)?:0L)>typingClock*1000L}
+    val activeTypers=typingRows
     fun updateDraft(value:String){input=value;lastDraftEdit=System.currentTimeMillis()}
 
     LaunchedEffect(error) { if (error != null) { delay(3600); error = null } }
 
     fun loadConversations(quiet: Boolean = false) {
+        if (conversationsLoading) return
+        conversationsLoading=true
         scope.launch {
-            if (!quiet) busy = true
-            val hidden = withContext(Dispatchers.IO) { api.hiddenConversationIds(session).getOrDefault(emptySet()) }
-            withContext(Dispatchers.IO) { api.conversations(session) }
-                .onSuccess { fresh ->
-                    conversations = fresh.filterNot { row -> row.id in hidden }
-                    cache.saveConversations(conversations)
-                    current?.id?.let { id -> conversations.firstOrNull { it.id == id }?.let { current = it } }
+            try {
+                // The two independent reads can proceed concurrently; do not unhide conversations
+                // if the user's hidden-conversation query cannot be verified.
+                val result=withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val hidden=async { api.hiddenConversationIds(session) }
+                        val rows=async { api.conversations(session) }
+                        runCatching {
+                            val hiddenIds=hidden.await().getOrThrow()
+                            rows.await().getOrThrow().filterNot { it.id in hiddenIds }.filter { it.id.isNotBlank() }.distinctBy { it.id }
+                        }
+                    }
                 }
-                .onFailure { if (!quiet) error = it.message }
-            if (!quiet) busy = false
+                result.onSuccess { fresh ->
+                    val changed=conversations!=fresh
+                    conversations=fresh; conversationsError=null
+                    current?.id?.let { id -> fresh.firstOrNull { it.id==id }?.let { current=it } }
+                    if(changed) withContext(Dispatchers.IO) { runCatching { cache.saveConversations(fresh) } }
+                }.onFailure { if(!quiet || conversations.isEmpty()) conversationsError=chatLoadError(it) }
+            } finally { conversationsLoading=false }
         }
     }
     fun loadFollowers(quiet: Boolean = false) {
+        if(followersLoading) return
+        followersLoading=true
         scope.launch {
-            withContext(Dispatchers.IO) { api.messageFollowers(session, 80) }
-                .onSuccess { followers = it }
-                .onFailure { if (!quiet) error = it.message }
+            try {
+                withContext(Dispatchers.IO) { api.messageFollowers(session,80) }
+                    .onSuccess { followers=it.filter { contact -> contact.id.isNotBlank() }.distinctBy { contact -> contact.id } }
+                    .onFailure { if(!quiet && followers.isEmpty() && conversations.isEmpty()) error=chatLoadError(it) }
+            } finally { followersLoading=false }
         }
     }
-    fun loadRooms(quiet: Boolean = false) {
+    fun loadRooms(quiet: Boolean = false, requireFresh: Boolean = false) {
+        if(roomsLoading) {
+            if(requireFresh) roomsRefreshPending=true
+            return
+        }
+        roomsLoading=true
         scope.launch {
-            if (!quiet) busy = true
-            val result = withContext(Dispatchers.IO) { api.socialRooms(session) }
-            result.onSuccess { rooms = it; cache.saveRooms(it) }.onFailure { if (!quiet) error = it.message }
-            if (!quiet) busy = false
+            try {
+                do {
+                    roomsRefreshPending=false
+                    withContext(Dispatchers.IO) { api.socialRooms(session) }.onSuccess { rows ->
+                        // Social chat only; never access or change voice/study rooms.
+                        val fresh=rows.filter { it.id.isNotBlank() }.distinctBy { it.id }
+                        val changed=rooms!=fresh
+                        rooms=fresh; roomsError=null
+                        val active=currentRoom
+                        if(active!=null) {
+                            val membership=fresh.firstOrNull{it.id==active.id}
+                            if(membership!=null)currentRoom=membership
+                            else{
+                                currentRoom=null;roomHistory.close();roomManageOpen=false
+                                roomFlight=null;roomPending=null
+                                error="لم تعد عضوًا في هذه المحادثة."
+                            }
+                        }
+                        if(changed) withContext(Dispatchers.IO) { runCatching { cache.saveRooms(fresh) } }
+                    }.onFailure { if(!quiet || rooms.isEmpty() || createdRoomToOpen!=null) roomsError=chatLoadError(it) }
+                } while(roomsRefreshPending)
+            } finally { roomsLoading=false }
         }
     }
     fun loadMessages(conv: ConversationItem, quiet: Boolean = false) {
-        if (current?.id != conv.id) return
-        if (directHistory.threadId != conv.id) directHistory.open(conv.id, cache.direct(conv.id).takeLast(CHAT_PAGE_SIZE))
-        val generation = directHistory.generation
-        val request = directHistory.latestRequest()
+        if(current?.id!=conv.id) return
+        if(directHistory.threadId!=conv.id) directHistory.open(conv.id,emptyList())
+        val generation=directHistory.generation
+        val key="${conv.id}/$generation"
+        if(directFlight==key){directPending=key;return}
+        directFlight=key
         scope.launch {
-            if (!quiet) busy = true
-            val result = withContext(Dispatchers.IO) { api.messages(session, conv.id, CHAT_PAGE_SIZE) }
-            if (!directHistory.matches(conv.id,generation) || current?.id != conv.id || !directHistory.isLatest(request)) return@launch
-            result.onSuccess { rows ->
-                directHistory.mergeTail(rows)
-                cache.saveDirect(conv.id,messages)
-                conversations = conversations.map { if (it.id == conv.id) it.copy(unreadCount=0) else it }
-                withContext(Dispatchers.IO) { api.markConversationRead(session, conv.id) }
-            }.onFailure { if (!quiet && messages.isEmpty()) error = it.message }
-            busy = false
+            try {
+                if(directCacheEpoch!=generation){
+                    directCacheEpoch=generation
+                    val cached=withContext(Dispatchers.IO){cache.direct(conv.id).takeLast(CHAT_PAGE_SIZE)}
+                    if(directHistory.matches(conv.id,generation) && current?.id==conv.id)directHistory.restoreCached(cached)
+                }
+                do {
+                    if(!directHistory.matches(conv.id,generation)||current?.id!=conv.id)return@launch
+                    if(directPending==key) directPending=null
+                    val request=directHistory.latestRequest()
+                    val result=withContext(Dispatchers.IO){api.messages(session,conv.id,CHAT_PAGE_SIZE)}
+                    if(!directHistory.matches(conv.id,generation)||current?.id!=conv.id||!directHistory.isLatest(request))return@launch
+                    result.onSuccess { rows ->
+                        val previous=messages
+                        directHistory.mergeTail(rows.filter { it.id.isNotBlank() });directLoadError=null
+                        val snapshot=messages
+                        if(snapshot!=previous) withContext(Dispatchers.IO){runCatching{cache.saveDirect(conv.id,snapshot)}}
+                        if(!directHistory.matches(conv.id,generation)||current?.id!=conv.id)return@launch
+                        val latest=snapshot.lastOrNull{!it.id.startsWith("local-")}?.id
+                        if(latest!=null&&latest!=lastDirectReadId) {
+                            withContext(Dispatchers.IO){api.markConversationRead(session,conv.id)}.onSuccess{
+                                if(directHistory.matches(conv.id,generation)&&current?.id==conv.id){
+                                    lastDirectReadId=latest
+                                    conversations=conversations.map{if(it.id==conv.id)it.copy(unreadCount=0)else it}
+                                }
+                            }
+                        }
+                    }.onFailure{if(!quiet||messages.isEmpty())directLoadError=chatLoadError(it)}
+                } while(directPending==key)
+            } finally {
+                if(directFlight==key)directFlight=null
+                if(directPending==key)directPending=null
+            }
         }
     }
     fun loadOlderDirect() {
-        val conv = current ?: return
-        val oldest = messages.firstOrNull { !it.id.startsWith("local-") } ?: return
-        if (directHistory.loadingOlder || !directHistory.canLoadOlder) return
-        val generation = directHistory.generation
-        directHistory.loadingOlder = true
+        val conv=current ?: return
+        val oldest=messages.firstOrNull{!it.id.startsWith("local-")} ?: return
+        if(directHistory.loadingOlder||!directHistory.canLoadOlder)return
+        val generation=directHistory.generation
+        directHistory.loadingOlder=true
         scope.launch {
-            val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-            val offset = listState.firstVisibleItemScrollOffset
-            val result = withContext(Dispatchers.IO) { api.messages(session,conv.id,CHAT_PAGE_SIZE,oldest.createdAt,oldest.id) }
-            if (!directHistory.matches(conv.id,generation) || current?.id != conv.id) return@launch
-            val rows = result.getOrElse { cache.direct(conv.id).filter { chatLessThan(it.createdAt,it.id,oldest.createdAt,oldest.id) }.takeLast(CHAT_PAGE_SIZE) }
-            if(result.isSuccess || rows.isNotEmpty())directHistory.prepend(rows)
-            if (result.isSuccess) cache.saveDirect(conv.id,messages)
-            val index = messages.indexOfFirst { it.id == anchor }
-            if (index >= 0) runCatching { listState.scrollToItem(index + if(directHistory.canLoadOlder) 1 else 0,offset) }
-            directHistory.loadingOlder = false
+            try {
+                val anchor=listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                val offset=listState.firstVisibleItemScrollOffset
+                val (result,fallback)=withContext(Dispatchers.IO){
+                    val fresh=api.messages(session,conv.id,CHAT_PAGE_SIZE,oldest.createdAt,oldest.id)
+                    fresh to if(fresh.isFailure)cache.direct(conv.id).filter{chatLessThan(it.createdAt,it.id,oldest.createdAt,oldest.id)}.takeLast(CHAT_PAGE_SIZE)else emptyList()
+                }
+                if(!directHistory.matches(conv.id,generation)||current?.id!=conv.id)return@launch
+                val rows=result.getOrDefault(fallback)
+                if(result.isSuccess||rows.isNotEmpty())directHistory.prepend(rows.filter{it.id.isNotBlank()})
+                if(result.isSuccess){val snapshot=messages;withContext(Dispatchers.IO){runCatching{cache.saveDirect(conv.id,snapshot)}}}
+                if(!directHistory.matches(conv.id,generation)||current?.id!=conv.id)return@launch
+                val index=messages.indexOfFirst{it.id==anchor}
+                if(index>=0)runCatching{listState.scrollToItem(index+if(directHistory.canLoadOlder)1 else 0,offset)}
+            } finally { if(directHistory.matches(conv.id,generation))directHistory.loadingOlder=false }
         }
     }
     fun loadRoomMessages(room: SocialRoomItem, quiet: Boolean = false) {
-        if (currentRoom?.id != room.id) return
-        if (roomHistory.threadId != room.id) roomHistory.open(room.id, cache.room(room.id).takeLast(CHAT_PAGE_SIZE))
-        val generation = roomHistory.generation
-        val request = roomHistory.latestRequest()
+        if(currentRoom?.id!=room.id)return
+        if(roomHistory.threadId!=room.id)roomHistory.open(room.id,emptyList())
+        val generation=roomHistory.generation
+        val key="${room.id}/$generation"
+        if(roomFlight==key){roomPending=key;return}
+        roomFlight=key
         scope.launch {
-            if (!quiet) busy = true
-            val result = withContext(Dispatchers.IO) { api.socialRoomMessages(session,room.id,CHAT_PAGE_SIZE) }
-            if (!roomHistory.matches(room.id,generation) || currentRoom?.id != room.id || !roomHistory.isLatest(request)) return@launch
-            result.onSuccess {
-                roomHistory.mergeTail(it);cache.saveRoom(room.id,roomMessages)
-                val latest=roomMessages.lastOrNull()?.id
-                if(roomReadsSupported && latest!=null && latest!=lastRoomReadId){
-                    withContext(Dispatchers.IO){api.markRoomReadBeta(session,room.id,latest)}.onSuccess{
-                        if(currentRoom?.id==room.id && roomHistory.matches(room.id,generation)){
-                            lastRoomReadId=latest;rooms=rooms.map{r->if(r.id==room.id)r.copy(unreadCount=0)else r}
-                        }
-                    }.onFailure{if(it.message.orEmpty().contains("Could not find the function",true))roomReadsSupported=false}
+            try{
+                if(roomCacheEpoch!=generation){
+                    roomCacheEpoch=generation
+                    val cached=withContext(Dispatchers.IO){cache.room(room.id).takeLast(CHAT_PAGE_SIZE)}
+                    if(roomHistory.matches(room.id,generation)&&currentRoom?.id==room.id)roomHistory.restoreCached(cached)
                 }
+                do{
+                    if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id)return@launch
+                    if(roomPending==key)roomPending=null
+                    val request=roomHistory.latestRequest()
+                    val result=withContext(Dispatchers.IO){api.socialRoomMessages(session,room.id,CHAT_PAGE_SIZE)}
+                    if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id||!roomHistory.isLatest(request))return@launch
+                    result.onSuccess{rows->
+                        val previous=roomMessages
+                        roomHistory.mergeTail(rows.filter{it.id.isNotBlank()});roomLoadError=null
+                        val snapshot=roomMessages
+                        if(snapshot!=previous)withContext(Dispatchers.IO){runCatching{cache.saveRoom(room.id,snapshot)}}
+                        if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id)return@launch
+                        val latest=snapshot.lastOrNull()?.id
+                        if(roomReadsSupported&&latest!=null&&latest!=lastRoomReadId){
+                            withContext(Dispatchers.IO){api.markRoomReadBeta(session,room.id,latest)}.onSuccess{
+                                if(currentRoom?.id==room.id&&roomHistory.matches(room.id,generation)){
+                                    lastRoomReadId=latest;rooms=rooms.map{r->if(r.id==room.id)r.copy(unreadCount=0)else r}
+                                }
+                            }.onFailure{if(it.message.orEmpty().contains("Could not find the function",true))roomReadsSupported=false}
+                        }
+                    }.onFailure{if(!quiet||roomMessages.isEmpty())roomLoadError=chatLoadError(it)}
+                }while(roomPending==key)
+            }finally{
+                if(roomFlight==key)roomFlight=null
+                if(roomPending==key)roomPending=null
             }
-                .onFailure { if (!quiet && roomMessages.isEmpty()) error = it.message }
-            busy = false
         }
     }
     fun loadOlderRoom() {
-        val room = currentRoom ?: return
-        val oldest = roomMessages.firstOrNull() ?: return
-        if (roomHistory.loadingOlder || !roomHistory.canLoadOlder) return
-        val generation = roomHistory.generation
-        roomHistory.loadingOlder = true
+        val room=currentRoom ?: return
+        val oldest=roomMessages.firstOrNull() ?: return
+        if(roomHistory.loadingOlder||!roomHistory.canLoadOlder)return
+        val generation=roomHistory.generation
+        roomHistory.loadingOlder=true
         scope.launch {
-            val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-            val offset = listState.firstVisibleItemScrollOffset
-            val result = withContext(Dispatchers.IO) { api.socialRoomMessages(session,room.id,CHAT_PAGE_SIZE,oldest.createdAt,oldest.id) }
-            if (!roomHistory.matches(room.id,generation) || currentRoom?.id != room.id) return@launch
-            val rows = result.getOrElse { cache.room(room.id).filter { chatLessThan(it.createdAt,it.id,oldest.createdAt,oldest.id) }.takeLast(CHAT_PAGE_SIZE) }
-            if(result.isSuccess || rows.isNotEmpty())roomHistory.prepend(rows)
-            if (result.isSuccess) cache.saveRoom(room.id,roomMessages)
-            val index = roomMessages.indexOfFirst { it.id == anchor }
-            if (index >= 0) runCatching { listState.scrollToItem(index + if(roomHistory.canLoadOlder) 1 else 0,offset) }
-            roomHistory.loadingOlder = false
+            try{
+                val anchor=listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                val offset=listState.firstVisibleItemScrollOffset
+                val (result,fallback)=withContext(Dispatchers.IO){
+                    val fresh=api.socialRoomMessages(session,room.id,CHAT_PAGE_SIZE,oldest.createdAt,oldest.id)
+                    fresh to if(fresh.isFailure)cache.room(room.id).filter{chatLessThan(it.createdAt,it.id,oldest.createdAt,oldest.id)}.takeLast(CHAT_PAGE_SIZE)else emptyList()
+                }
+                if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id)return@launch
+                val rows=result.getOrDefault(fallback)
+                if(result.isSuccess||rows.isNotEmpty())roomHistory.prepend(rows.filter{it.id.isNotBlank()})
+                if(result.isSuccess){val snapshot=roomMessages;withContext(Dispatchers.IO){runCatching{cache.saveRoom(room.id,snapshot)}}}
+                if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id)return@launch
+                val index=roomMessages.indexOfFirst{it.id==anchor}
+                if(index>=0)runCatching{listState.scrollToItem(index+if(roomHistory.canLoadOlder)1 else 0,offset)}
+            }finally{if(roomHistory.matches(room.id,generation))roomHistory.loadingOlder=false}
         }
     }
     fun openDirect(conv: ConversationItem) {
-        currentRoom = null; roomHistory.close()
-        current = conv; directHistory.open(conv.id,cache.direct(conv.id).takeLast(CHAT_PAGE_SIZE))
-        input = ""; replyingMessage = null; editingMessage = null
+        currentRoom=null;roomHistory.close();roomFlight=null;roomPending=null;roomsRefreshPending=false
+        current=conv;directHistory.open(conv.id,emptyList());lastDirectReadId=null
+        directLoadError=null;error=null;privateMediaReady=null
+        input="";replyingMessage=null;editingMessage=null
         loadMessages(conv)
     }
     fun openRoom(room: SocialRoomItem) {
-        current = null; directHistory.close()
-        currentRoom = room; lastRoomReadId=null; roomHistory.open(room.id,cache.room(room.id).takeLast(CHAT_PAGE_SIZE))
-        input = ""; replyingRoomMessage = null; editingRoomMessage = null
+        current=null;directHistory.close();directFlight=null;directPending=null
+        currentRoom=room;lastRoomReadId=null;roomHistory.open(room.id,emptyList())
+        roomLoadError=null;error=null;privateMediaReady=null
+        input="";replyingRoomMessage=null;editingRoomMessage=null
         loadRoomMessages(room)
     }
     fun closeActiveChat() {
-        current = null; currentRoom = null; directHistory.close(); roomHistory.close()
-        busy = false; input = ""; replyingMessage = null; replyingRoomMessage = null
-        editingMessage = null; editingRoomMessage = null; pendingAttachment = null;typingRows=emptyList();lastDraftEdit=0L;lastRoomReadId=null
-        if (recording) { runCatching { recorder?.stop() }; runCatching { recorder?.release() }; recordingFile?.delete(); recorder = null; recordingFile = null; recording = false }
+        current=null;currentRoom=null;directHistory.close();roomHistory.close()
+        directFlight=null;roomFlight=null;directPending=null;roomPending=null
+        busy=false;input="";replyingMessage=null;replyingRoomMessage=null
+        editingMessage=null;editingRoomMessage=null;pendingAttachment=null;typingRows=emptyList();lastDraftEdit=0L;lastRoomReadId=null
+        directLoadError=null;roomLoadError=null;lastDirectReadId=null;privateMediaReady=null
+        if(recording){runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete();recorder=null;recordingFile=null;recording=false}
         loadConversations(true); loadRooms(true)
     }
 
-    LaunchedEffect(Unit) {
-        loadConversations(); loadFollowers(); loadRooms()
+    LaunchedEffect(session.userId) {
+        val (cachedConversations,cachedRooms)=withContext(Dispatchers.IO){cache.conversations() to cache.rooms()}
+        if(conversations.isEmpty()&&!conversationsLoading)conversations=cachedConversations.filter{it.id.isNotBlank()}.distinctBy{it.id}
+        if(rooms.isEmpty()&&!roomsLoading)rooms=cachedRooms.filter{it.id.isNotBlank()}.distinctBy{it.id}
+        cacheHydrating=false
+        loadConversations();loadFollowers();loadRooms()
+    }
+    LaunchedEffect(createdRoomToOpen,roomsLoading,rooms) {
+        val id=createdRoomToOpen ?: return@LaunchedEffect
+        if(roomsLoading)return@LaunchedEffect
+        createdRoomToOpen=null
+        rooms.firstOrNull{it.id==id}?.let(::openRoom)
+            ?: run { error="تم الإنشاء لكن تعذر فتح المحادثة. حدّث القائمة." }
+    }
+    LaunchedEffect(session.userId,session.accessToken) {
+        privateCapabilityRegistered=false
+        while(!privateCapabilityRegistered){
+            privateCapabilityRegistered=withContext(Dispatchers.IO){api.registerPrivateChatMedia(session)}.isSuccess
+            if(!privateCapabilityRegistered){privateMediaReady=false;delay(30000)}
+        }
+    }
+    LaunchedEffect(activeKind,activeId,privateCapabilityRegistered) {
+        privateMediaReady=null
+        val kind=activeKind ?: return@LaunchedEffect
+        val id=activeId ?: return@LaunchedEffect
+        if(!privateCapabilityRegistered){privateMediaReady=false;return@LaunchedEffect}
+        while(true){
+            privateMediaReady=withContext(Dispatchers.IO){api.privateChatMediaReady(session,kind,id)}.getOrDefault(false)
+            delay(30000)
+        }
+    }
+    fun privateAttachmentAllowed():Boolean{
+        if(privateMediaReady==true)return true
+        error=if(privateMediaReady==null)"جارٍ التحقق من توافق المرفقات الخاصة." else "المرفقات الخاصة تحتاج تحديث التطبيق لدى جميع المشاركين."
+        return false
     }
     var consumedInitialId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialConversationId, conversations) {
@@ -330,7 +480,7 @@ fun MessagesScreen(
             val result=withContext(Dispatchers.IO){api.chatTypingBeta(session,kind,id)}
             if(typingRequestKey==key)typingRequestKey=null
             if((current?.id ?: currentRoom?.id)!=id || (if(current!=null)"direct" else "room")!=kind)return@launch
-            result.onSuccess{typingClock=System.currentTimeMillis();typingRows=it}.onFailure{
+            result.onSuccess{rows->typingRows=rows.filter{(chatTimestampMicros(it.expiresAt)?:0L)>System.currentTimeMillis()*1000L}}.onFailure{
                 if(it.message.orEmpty().contains("Could not find the function",true)){typingSupported=false;typingRows=emptyList()}
             }
         }
@@ -346,7 +496,12 @@ fun MessagesScreen(
         val observer=if(kind!=null&&id!=null&&typingSupported)api.observeChatTypingBeta(session,id){scope.launch{reloadTyping(kind,id)}}else null
         onDispose{observer?.close()}
     }
-    LaunchedEffect(typingRows){while(typingRows.isNotEmpty()){typingClock=System.currentTimeMillis();delay(1000);if(typingRows.none{(chatTimestampMicros(it.expiresAt)?:0L)>typingClock*1000L}){typingRows=emptyList();break}}}
+    LaunchedEffect(typingRows){
+        val next=typingRows.mapNotNull{chatTimestampMicros(it.expiresAt)}.minOrNull() ?: return@LaunchedEffect
+        delay(((next-System.currentTimeMillis()*1000L)/1000L).coerceIn(1L,10000L))
+        val now=System.currentTimeMillis()*1000L
+        typingRows=typingRows.filter{(chatTimestampMicros(it.expiresAt)?:0L)>now}
+    }
     LaunchedEffect(activeKind,activeId,typingSupported){
         val kind=activeKind ?: return@LaunchedEffect;val id=activeId ?: return@LaunchedEffect
         if(!typingSupported)return@LaunchedEffect
@@ -367,29 +522,29 @@ fun MessagesScreen(
         val obs = room?.let { api.observeSocialRoomMessages(session,it.id) { scope.launch { loadRoomMessages(it,true) } } }
         onDispose { obs?.close() }
     }
-    LaunchedEffect(activeId){if(activeId==null){while(true){delay(15000);loadConversations(true);loadRooms(true)}}}
-    LaunchedEffect(current?.id) {
-        val id=current?.id ?: return@LaunchedEffect
-        while (true) {
-            delay(12000)
-            if (current?.id != id) break
-            current?.let { loadMessages(it,true) }
-            loadConversations(true)
+    LaunchedEffect(activeId,tab){
+        if(activeId==null){
+            while(true){delay(30000);if(tab==0)loadConversations(true)else loadRooms(true)}
         }
     }
-    LaunchedEffect(currentRoom?.id) {
-        val id = currentRoom?.id ?: return@LaunchedEffect
-        while (true) {
-            delay(8000)
-            val result=withContext(Dispatchers.IO){api.socialRooms(session)}
-            result.onSuccess{list->
-                rooms=list;cache.saveRooms(list)
-                val fresh=list.firstOrNull{it.id==id}
-                if(currentRoom?.id==id){
-                    if(fresh==null){currentRoom=null;roomHistory.close();roomManageOpen=false;error="لم تعد عضوًا في هذه المحادثة."}
-                    else{currentRoom=fresh;loadRoomMessages(fresh,true)}
-                }
-            }
+    LaunchedEffect(current?.id) {
+        val id=current?.id ?: return@LaunchedEffect
+        var ticks=0
+        while(true){
+            delay(12000)
+            if(current?.id!=id)break
+            current?.let{loadMessages(it,true)}
+            if(++ticks%3==0)loadConversations(true)
+        }
+    }
+    LaunchedEffect(currentRoom?.id){
+        val id=currentRoom?.id ?: return@LaunchedEffect
+        var ticks=0
+        while(true){
+            delay(12000)
+            if(currentRoom?.id!=id)break
+            currentRoom?.let{loadRoomMessages(it,true)}
+            if(++ticks%2==0)loadRooms(true)
         }
     }
     // Keep a conversation anchored to the newest message when it is opened, but do not
@@ -528,10 +683,14 @@ fun MessagesScreen(
         if (picked != null && (current != null || currentRoom != null)) {
             val pickedTarget = current?.id ?: currentRoom?.id
             scope.launch {
-                val mime = context.contentResolver.getType(picked) ?: "application/octet-stream"
-                val displayName = runCatching {
-                    context.contentResolver.query(picked, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                }.getOrNull()?.takeIf { !it.isNullOrBlank() } ?: "attachment"
+                val (mime,displayName)=withContext(Dispatchers.IO){
+                    val type=context.contentResolver.getType(picked) ?: "application/octet-stream"
+                    val name=runCatching {
+                        context.contentResolver.query(picked,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())c.getString(0)else null}
+                    }.getOrNull()?.takeIf{!it.isNullOrBlank()} ?: "attachment"
+                    type to name
+                }
+                if((current?.id ?: currentRoom?.id)!=pickedTarget)return@launch
                 val type = when { mime.startsWith("image/") -> "image"; mime.startsWith("video/") -> "video"; mime.startsWith("audio/") -> "audio"; else -> "file" }
                 pendingAttachment = PendingAttachmentUi(uri = picked, name = displayName, type = type, status = "جارٍ الإرسال…")
                 val maxMb = cfg.int("messages.max_upload_mb", 20, 1, 20)
@@ -590,8 +749,11 @@ fun MessagesScreen(
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
         if (bitmap != null && (current != null || currentRoom != null)) {
-            val out = ByteArrayOutputStream(); bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-            uploadBytes(out.toByteArray(), "image/jpeg", "camera_${System.currentTimeMillis()}.jpg", "image", previewBitmap = bitmap)
+            val target=current?.id ?: currentRoom?.id
+            scope.launch {
+                val bytes=withContext(Dispatchers.Default){ByteArrayOutputStream().use{out->bitmap.compress(Bitmap.CompressFormat.JPEG,90,out);out.toByteArray()}}
+                if((current?.id ?: currentRoom?.id)==target)uploadBytes(bytes,"image/jpeg","camera_${System.currentTimeMillis()}.jpg","image",previewBitmap=bitmap)
+            }
         }
     }
 
@@ -653,43 +815,39 @@ fun MessagesScreen(
             createRoomQuoteLoading=true
             try {
                 val quote=api.socialRoomCreationQuote(session)
-                quote.onSuccess{createRoomQuote=it}.onFailure{createRoomError="تعذر تحميل السعر. أعد تحميل السعر قبل الإنشاء."}
+                quote.onSuccess{createRoomQuote=it;createRoomError=null}.onFailure{createRoomError=chatLoadError(it)}
             } finally { createRoomQuoteLoading=false }
         }
         CreateRoomDialog(createRoomBusy,createRoomError,createRoomQuote,createRoomQuoteLoading,
             diamondsAvailable=roomFeatureManager?.isActive(StudentFeature.DIAMONDS)!=false,
             onRefreshQuote={createRoomError=null;createRoomQuote=null;createRoomQuoteRefresh++},
-            onDismiss = { if(!createRoomBusy) { createRoomOpen=false; createRoomError=null; createRoomQuote=null } }, onCreate = { kind,name,desc,price ->
-            scope.launch {
-                if(createRoomBusy) return@launch
-                createRoomBusy=true; createRoomError=null
-                val r = withContext(Dispatchers.IO) { api.createSocialRoomBeta(session, kind, name, desc, price, true) }
-                r.onSuccess { id ->
-                    // Open only an actual room returned by the server.
-                    createRoomOpen=false; tab=1
-                    val refreshed=withContext(Dispatchers.IO){api.socialRooms(session)}
-                    refreshed.onSuccess { rows ->
-                        rooms=rows;cache.saveRooms(rows)
-                        rows.firstOrNull { it.id==id }?.let(::openRoom) ?: run { error="تم إنشاء المجموعة، حدّث القائمة لفتحها." }
-                    }.onFailure { error="تم إنشاء المجموعة لكن تعذر تحديث القائمة. حدّث قائمة المجموعات." }
-                }.onFailure {
-                    if(it is java.io.IOException) {
-                        // No automatic POST retry: the server might have accepted the payment.
-                        createRoomOpen=false
-                        createRoomQuote=null
-                        error="تعذر تأكيد نتيجة الإنشاء؛ راجع قائمة المجموعات ورصيدك قبل المحاولة مجددًا."
-                        loadRooms(true)
-                    } else {
-                        createRoomError=friendlyRoomError(it.message)
-                        if(it.message.orEmpty().contains("room_price_changed",true)){
-                            createRoomQuote=null
-                            createRoomQuoteRefresh++
-                        }
+            onDismiss={if(!createRoomBusy){createRoomOpen=false;createRoomError=null;createRoomQuote=null}},
+            onCreate={kind,name,desc,price->
+                // Claim synchronously before launching, so double-taps cannot create twice.
+                if(!createRoomBusy){
+                    createRoomBusy=true;createRoomError=null
+                    scope.launch {
+                        try{
+                            withContext(Dispatchers.IO){api.createSocialRoomBeta(session,kind,name,desc,price,true)}
+                                .onSuccess{id->
+                                    createRoomOpen=false;createRoomQuote=null;tab=1;createdRoomToOpen=id
+                                    loadRooms(requireFresh=true)
+                                }.onFailure{
+                                    if(it is java.io.IOException){
+                                        createRoomOpen=false;createRoomQuote=null;tab=1
+                                        error="تعذر تأكيد نتيجة الإنشاء. تحقّق من قائمة القنوات والمجموعات قبل المحاولة مجددًا."
+                                        loadRooms(requireFresh=true)
+                                    }else{
+                                        createRoomError=friendlyRoomError(it.message)
+                                        if(it.message.orEmpty().contains("room_price_changed",true)){
+                                            createRoomQuote=null;createRoomQuoteRefresh++
+                                        }
+                                    }
+                                }
+                        }finally{createRoomBusy=false}
                     }
                 }
-                createRoomBusy=false
-            }
-        })
+            })
     }
 
     if (addMemberOpen && currentRoom != null) {
@@ -815,11 +973,11 @@ fun MessagesScreen(
 
     when {
         current != null -> DirectConversationView(
-            api = api, conv = current!!, messages = messages, session = session, input = input, onInput = ::updateDraft, busy = busy, error = error,typing=activeTypers.isNotEmpty(),
+            api = api, conv = current!!, messages = messages, session = session, input = input, onInput = ::updateDraft, busy = busy||directFlight!=null, error = error, loadError=directLoadError, onRetry={current?.let{loadMessages(it)}},typing=activeTypers.isNotEmpty(),
             listState = listState, loadingOlder=directHistory.loadingOlder, canLoadOlder=directHistory.canLoadOlder, onLoadOlder=::loadOlderDirect, replying = replyingMessage, editing = editingMessage, recording = recording, pendingAttachment = pendingAttachment,
             onBack = ::closeActiveChat, onProfile = { current!!.otherUserId?.let(onOpenProfile) }, onOpenReel = onOpenReel,
             onOpenImage = { imagePreview = it }, onOpenFile = { filePreview=it },
-            onAttach = { if(api.privateChatUploadsEnabled) attachmentSheetOpen=true else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." }, onCamera = { if(api.privateChatUploadsEnabled) camera.launch(null) else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." }, onMic = { if(api.privateChatUploadsEnabled) toggleRecording() else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." },
+            onAttach = { if(privateAttachmentAllowed()) attachmentSheetOpen=true }, onCamera = { if(privateAttachmentAllowed()) camera.launch(null) }, onMic = { if(privateAttachmentAllowed()) toggleRecording() },
             onSticker = { stickerOpen = !stickerOpen }, stickerOpen = stickerOpen,
             onStickerPick = { st -> input += st; stickerOpen = false },
             onReply = { replyingMessage = it; editingMessage = null }, onForward = { forwardMessage = it },
@@ -835,19 +993,24 @@ fun MessagesScreen(
                 if (optimistic != null) messages = (messages + optimistic).sortedBy { it.createdAt }
                 scope.launch {
                     val r=withContext(Dispatchers.IO){ when { edit!=null -> api.editMessage(session,edit.id,body); reply!=null -> api.sendMessageReply(session,targetConversation.id,body,reply.id); else -> api.sendMessage(session,targetConversation.id,body) } }
-                    r.onSuccess { if(current?.id == targetConversation.id) { messages=messages.filterNot{it.id==optimisticId};loadMessages(targetConversation,true) } }.onFailure { if(current?.id==targetConversation.id) { messages=messages.filterNot{it.id==optimisticId};if(input.isBlank())input=body;error=it.message } }
+                    r.onSuccess { if(current?.id==targetConversation.id){messages=messages.filterNot{it.id==optimisticId};loadMessages(targetConversation,true)} }
+                        .onFailure { if(current?.id==targetConversation.id){
+                            messages=messages.filterNot{it.id==optimisticId}
+                            if(it is java.io.IOException){error="تعذر تأكيد وصول الرسالة. تحقق من المحادثة قبل إعادة الإرسال.";loadMessages(targetConversation,true)}
+                            else {if(input.isBlank())input=body;error=it.message}
+                        } }
                 }
             }
         )
         currentRoom != null -> RoomConversationView(
-            api=api, room=currentRoom!!, messages=roomMessages, session=session, input=input, onInput=::updateDraft, busy=busy,error=error,typingNames=activeTypers.map{it.fullName}.filter{it.isNotBlank()},listState=listState,loadingOlder=roomHistory.loadingOlder,canLoadOlder=roomHistory.canLoadOlder,onLoadOlder=::loadOlderRoom,
+            api=api, room=currentRoom!!, messages=roomMessages, session=session, input=input, onInput=::updateDraft, busy=busy||roomFlight!=null,error=error,loadError=roomLoadError,onRetry={currentRoom?.let{loadRoomMessages(it)}},typingNames=activeTypers.map{it.fullName}.filter{it.isNotBlank()},listState=listState,loadingOlder=roomHistory.loadingOlder,canLoadOlder=roomHistory.canLoadOlder,onLoadOlder=::loadOlderRoom,
             replying=replyingRoomMessage, editing=editingRoomMessage, recording=recording, pendingAttachment=pendingAttachment,
             onBack=::closeActiveChat,
             onPinned={ val room=currentRoom;if(room!=null){val url=room.pinnedMediaUrl;if(url!=null)filePreview=ChatAttachment(url,room.pinnedMessageType?:"file",room.pinnedFileName.orEmpty(),threadKind="room",threadId=room.id)else pinnedRoomPreview=room} },
             onPin={ message -> val room=currentRoom;if(room!=null)scope.launch{withContext(Dispatchers.IO){api.pinChatMessage(session,room.id,message?.id,"room")}.onSuccess{if(currentRoom?.id==room.id){currentRoom=room.copy(pinnedMessageId=message?.id,pinnedBody=message?.body,pinnedMediaUrl=message?.mediaUrl,pinnedMessageType=message?.messageType,pinnedFileName=message?.fileName);loadRooms(true)}}.onFailure{error=it.message}} },
             onAddMember={addMemberOpen=true},
             onManage={ roomManageOpen=true; scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,currentRoom!!.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
-            onAttach={if(api.privateChatUploadsEnabled) attachmentSheetOpen=true else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."}, onCamera={if(api.privateChatUploadsEnabled) camera.launch(null) else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."},onMic={if(api.privateChatUploadsEnabled) toggleRecording() else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."},
+            onAttach={if(privateAttachmentAllowed()) attachmentSheetOpen=true}, onCamera={if(privateAttachmentAllowed()) camera.launch(null)},onMic={if(privateAttachmentAllowed()) toggleRecording()},
             onSticker={stickerOpen=!stickerOpen},stickerOpen=stickerOpen,onStickerPick={input+=it;stickerOpen=false},
             onReply={replyingRoomMessage=it;editingRoomMessage=null},onEdit={editingRoomMessage=it;replyingRoomMessage=null;input=it.body},onDelete={deleteRoomMessage=it},onForward={forwardRoomMessage=it},onCancelReply={replyingRoomMessage=null;editingRoomMessage=null;input=""},onOpenImage={imagePreview=it},onOpenFile={filePreview=it},
             onSend={
@@ -856,13 +1019,16 @@ fun MessagesScreen(
                 input="";val reply=replyingRoomMessage;val edit=editingRoomMessage;replyingRoomMessage=null;editingRoomMessage=null
                 scope.launch{
                     val r=withContext(Dispatchers.IO){if(edit!=null)api.editSocialRoomMessage(session,edit.id,body) else api.sendSocialRoomMessage(session,target.id,body,"text",replyTo=reply?.id).map{}}
-                    r.onSuccess{loadRoomMessages(target,true)}.onFailure{if(currentRoom?.id==target.id && input.isBlank())input=body;error=it.message}
+                    r.onSuccess{loadRoomMessages(target,true)}.onFailure{if(currentRoom?.id==target.id){
+                        if(it is java.io.IOException){error="تعذر تأكيد وصول الرسالة. تحقق قبل إعادة الإرسال.";loadRoomMessages(target,true)}
+                        else{if(input.isBlank())input=body;error=it.message}
+                    }}
                 }
             }
         )
         else -> MessagesHomeList(
-            tab=tab,onTab={tab=it},userId=session.userId,conversations=conversations,followers=followers,rooms=rooms,busy=busy,error=error,
-            onRefresh={loadConversations();loadFollowers();loadRooms()},onCreateRoom={createRoomError=null;createRoomQuote=null;createRoomOpen=true},
+            tab=tab,onTab={tab=it},userId=session.userId,conversations=conversations,followers=followers,rooms=rooms,busy=cacheHydrating||(if(tab==0)conversationsLoading else roomsLoading),error=error ?: (if(tab==0)conversationsError else roomsError),
+            onRefresh={if(tab==0){loadConversations();loadFollowers()}else loadRooms(requireFresh=true)},onCreateRoom={createRoomError=null;createRoomQuote=null;createRoomQuoteLoading=true;createRoomOpen=true},
             onOpenConversation=::openDirect,onDeleteConversation={deleteConversation=it},
             onOpenRoom=::openRoom,onOpenProfile=onOpenProfile
         )
@@ -878,13 +1044,14 @@ private fun MessagesHomeList(
     var swipedConversationId by remember { mutableStateOf<String?>(null) }
     var pinnedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var mutedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val visibleConversations = conversations.filter { query.isBlank() || it.title.contains(query,true) || it.lastMessage.contains(query,true) }
-        .sortedByDescending { it.id in pinnedIds }
+    val visibleConversations=remember(conversations,query,pinnedIds){
+        conversations.filter{query.isBlank()||it.title.contains(query,true)||it.lastMessage.contains(query,true)}.sortedByDescending{it.id in pinnedIds}
+    }
+    val visibleRooms=remember(rooms,query){rooms.filter{query.isBlank()||it.name.contains(query,true)||it.description.contains(query,true)||it.username.orEmpty().contains(query,true)}}
     Column(Modifier.fillMaxSize().background(ChatBg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("الرسائل", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = ChatText)
-                Text("تواصل مع زملائك ومجتمعاتك", color = ChatMuted, style=MaterialTheme.typography.bodySmall)
             }
             Surface(shape = CircleShape, color = ChatSoft, contentColor = ChatOnSoft) {
                 Icon(Icons.Rounded.MarkUnreadChatAlt, null, tint = ChatOnSoft, modifier = Modifier.padding(10.dp).size(22.dp))
@@ -960,7 +1127,7 @@ private fun MessagesHomeList(
                             if(conv.lastMessage.isNotBlank()) Text(conv.lastMessage,maxLines=1,color=ChatMuted,fontSize=12.sp)
                         }
                         Column(horizontalAlignment=Alignment.End) {
-                            if (conv.lastMessageAt.isNotBlank()) Text(prettyTime(conv.lastMessageAt),fontSize=11.sp,color=ChatMuted)
+                            if (conv.lastMessageAt.isNotBlank()) Text(remember(conv.lastMessageAt){prettyTime(conv.lastMessageAt)},fontSize=11.sp,color=ChatMuted)
                             if (conv.lastSenderId == userId) Icon(if(conv.lastReadCount>0) Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(conv.lastReadCount>0) ChatAccent else ChatMuted,modifier=Modifier.size(16.dp))
                             if (conv.id in pinnedIds) Icon(Icons.Rounded.PushPin, "مثبت", tint = ChatAccent, modifier = Modifier.size(14.dp))
                             if(conv.unreadCount>0 && conv.id !in mutedIds) Surface(shape=CircleShape,color=ChatAccent){Text(conv.unreadCount.toString(),Modifier.padding(horizontal=8.dp,vertical=4.dp),color=ChatOnAccent,fontSize=11.sp,fontWeight=FontWeight.Bold)}
@@ -975,7 +1142,7 @@ private fun MessagesHomeList(
             Column(Modifier.fillMaxSize()) {
                 Button(onClick=onCreateRoom,modifier=Modifier.fillMaxWidth().padding(10.dp),colors=ButtonDefaults.buttonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)) { Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("إنشاء مجموعة أو قناة") }
                 LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    items(rooms.filter { query.isBlank() || it.name.contains(query,true) || it.description.contains(query,true) || it.username.orEmpty().contains(query,true) },key={it.id}) { room ->
+                    items(visibleRooms,key={it.id}) { room ->
                         Card(Modifier.fillMaxWidth().clickable{onOpenRoom(room)},shape=RoundedCornerShape(StudentDimens.CardRadius),colors=CardDefaults.cardColors(containerColor=ChatSurface),border=BorderStroke(.5.dp,ChatBorder)) {
                             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                 if(!room.avatarUrl.isNullOrBlank()) AsyncImage(room.avatarUrl,"صورة",Modifier.size(50.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(50.dp),shape=CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=ChatOnSoft)}}
@@ -991,14 +1158,61 @@ private fun MessagesHomeList(
     }
 }
 
+/** Screen-scoped reaction cache; scrolling/recomposition never fans out per-message GETs. */
+private class ChatReactionController(
+    private val api:SupabaseApi,private val session:StudentSession,private val kind:String,private val threadId:String
+){
+    val summaries=mutableStateMapOf<String,ChatReactionSummary>()
+    private val pending=mutableSetOf<String>()
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun loadMissing(ids:List<String>){
+        ids.filter{!it.startsWith("local-")&&it !in summaries}.distinct().chunked(40).forEach{batch->
+            val result=withContext(Dispatchers.IO){api.chatReactionSummaries(session,kind,threadId,batch)}
+            result.onSuccess{rows->rows.forEach{(id,row)->if(id !in pending&&id !in summaries)summaries[id]=row}}
+        }
+    }
+
+    suspend fun toggle(id:String){
+        if(id.startsWith("local-")||!pending.add(id))return
+        try{
+            val before=summaries[id] ?: withContext(Dispatchers.IO){
+                api.chatReactionSummaries(session,kind,threadId,listOf(id)).getOrThrow()[id]
+            } ?: kotlin.error("التفاعل غير متاح لهذه الرسالة.")
+            val next=if(before.mine=="❤️")null else "❤️"
+            withContext(Dispatchers.IO){
+                if(kind=="direct")api.setMessageReaction(session,id,next).getOrThrow()
+                else api.setRoomMessageReaction(session,id,next).getOrThrow()
+            }
+            val count=(before.count+if(next==null)-1 else if(before.mine==null)1 else 0).coerceAtLeast(0)
+            summaries[id]=ChatReactionSummary(next,count)
+            error=null
+            val fresh=withContext(Dispatchers.IO){api.chatReactionSummaries(session,kind,threadId,listOf(id))}
+            fresh.getOrNull()?.get(id)?.let{summaries[id]=it}
+        }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+        catch(failure:Exception){error="تعذر تحديث التفاعل. أعد المحاولة."}
+        finally{pending.remove(id)}
+    }
+}
+
+@Composable private fun rememberChatReactions(api:SupabaseApi,session:StudentSession,kind:String,id:String,ids:List<String>):ChatReactionController{
+    val state=remember(api,session.userId,session.accessToken,kind,id){ChatReactionController(api,session,kind,id)}
+    LaunchedEffect(state,ids){state.loadMissing(ids)}
+    return state
+}
+
 @Composable private fun DirectConversationView(
-    api:SupabaseApi, conv:ConversationItem,messages:List<MessageItem>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,typing:Boolean,listState:androidx.compose.foundation.lazy.LazyListState,loadingOlder:Boolean,canLoadOlder:Boolean,onLoadOlder:()->Unit,
+    api:SupabaseApi, conv:ConversationItem,messages:List<MessageItem>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,loadError:String?,onRetry:()->Unit,typing:Boolean,listState:androidx.compose.foundation.lazy.LazyListState,loadingOlder:Boolean,canLoadOlder:Boolean,onLoadOlder:()->Unit,
     replying:MessageItem?,editing:MessageItem?,recording:Boolean,pendingAttachment:PendingAttachmentUi?,onBack:()->Unit,onProfile:()->Unit,onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,
     onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,stickerOpen:Boolean,onStickerPick:(String)->Unit,
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit,onCancelAction:()->Unit,onSend:()->Unit,onPin:(MessageItem)->Unit
 ) {
-    val scrollScope = rememberCoroutineScope()
-    val roomBg = ChatBg
+    val scrollScope=rememberCoroutineScope()
+    val ids=remember(messages){messages.map{it.id}}
+    val reactions=rememberChatReactions(api,session,"direct",conv.id,ids)
+    val messageById=remember(messages){messages.associateBy{it.id}}
+    val roomBg=ChatBg
     Column(Modifier.fillMaxSize().background(roomBg).imePadding().navigationBarsPadding()) {
         ConversationHeader(conv,onBack,onProfile,typing)
         if(busy&&messages.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1010,6 +1224,8 @@ private fun MessagesHomeList(
             }) { Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Icons.Rounded.PushPin,null,tint=ChatOnSoft);Spacer(Modifier.width(8.dp));Column { Text("الرسالة المثبتة",fontSize=12.sp,fontWeight=FontWeight.Bold,color=ChatOnSoft);Text(pinned?.let{it.body.ifBlank{it.fileName?:"مرفق"}} ?: "تحميل الرسائل الأقدم للوصول إليها",fontSize=11.sp,maxLines=1) } } }
         }
         error?.let{Text(it,Modifier.padding(horizontal=12.dp,vertical=4.dp),color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
+        loadError?.let{ChatRetryBanner(it,onRetry)}
+        reactions.error?.let{Text(it,Modifier.padding(horizontal=12.dp),color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
             if(messages.isNotEmpty() && canLoadOlder) item(key="older-direct") { OlderMessagesControl(loadingOlder,onLoadOlder) }
             itemsIndexed(messages,key={_, it -> it.id}) { index, m ->
@@ -1018,8 +1234,9 @@ private fun MessagesHomeList(
                     MessageDayDivider(m.createdAt)
                 }
                 val mine=m.senderId==session.userId
-                val replied=messages.firstOrNull{it.id==m.replyTo}
-                MessageBubble(api,session,m,mine,replied,onOpenReel,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,if(conv.kind=="direct"||conv.myRole in setOf("admin","owner")) onPin else null)
+                val replied=m.replyTo?.let{messageById[it]}
+                MessageBubble(api,session,m,mine,replied,reactions.summaries[m.id],{scrollScope.launch{reactions.toggle(m.id)}},
+                    onOpenReel,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,if(conv.kind=="direct"||conv.myRole in setOf("admin","owner")) onPin else null)
             }
         }
         replying?.let{ActionPreview("رد على رسالة",it.body.ifBlank{it.fileName?:"مرفق"},onCancelAction)}
@@ -1031,11 +1248,14 @@ private fun MessagesHomeList(
 }
 
 @Composable private fun RoomConversationView(
-    api:SupabaseApi,room:SocialRoomItem,messages:List<SocialRoomMessage>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,typingNames:List<String>,listState:androidx.compose.foundation.lazy.LazyListState,loadingOlder:Boolean,canLoadOlder:Boolean,onLoadOlder:()->Unit,
+    api:SupabaseApi,room:SocialRoomItem,messages:List<SocialRoomMessage>,session:StudentSession,input:String,onInput:(String)->Unit,busy:Boolean,error:String?,loadError:String?,onRetry:()->Unit,typingNames:List<String>,listState:androidx.compose.foundation.lazy.LazyListState,loadingOlder:Boolean,canLoadOlder:Boolean,onLoadOlder:()->Unit,
     replying:SocialRoomMessage?,editing:SocialRoomMessage?,recording:Boolean,pendingAttachment:PendingAttachmentUi?,onBack:()->Unit,onPinned:()->Unit,onPin:(SocialRoomMessage?)->Unit,onAddMember:()->Unit,onManage:()->Unit,onAttach:()->Unit,onCamera:()->Unit,onMic:()->Unit,onSticker:()->Unit,stickerOpen:Boolean,onStickerPick:(String)->Unit,
     onReply:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit,onForward:(SocialRoomMessage)->Unit,onCancelReply:()->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onSend:()->Unit
 ) {
     val scrollScope=rememberCoroutineScope()
+    val ids=remember(messages){messages.map{it.id}}
+    val reactions=rememberChatReactions(api,session,"room",room.id,ids)
+    val messageById=remember(messages){messages.associateBy{it.id}}
     val cfg = LocalNativeRemoteConfig.current
     val roomBg = ChatBg
     Column(Modifier.fillMaxSize().background(roomBg).imePadding().navigationBarsPadding()) {
@@ -1049,9 +1269,11 @@ private fun MessagesHomeList(
             } }
         }
         error?.let{Text(it,Modifier.padding(10.dp),color=if(it.startsWith("تم"))ChatSuccess else MaterialTheme.colorScheme.error,fontSize=11.sp)}
+        loadError?.let{ChatRetryBanner(it,onRetry)}
+        reactions.error?.let{Text(it,Modifier.padding(horizontal=12.dp),color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
             if(messages.isNotEmpty() && canLoadOlder) item(key="older-room") { OlderMessagesControl(loadingOlder,onLoadOlder) }
-            items(messages,key={it.id}){m->RoomMessageLine(api,session,m,m.senderId==session.userId,room.canManage,messages.firstOrNull{it.id==m.replyTo},onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,onPin)}
+            items(messages,key={it.id}){m->RoomMessageLine(api,session,m,m.senderId==session.userId,room.canManage,m.replyTo?.let{messageById[it]},reactions.summaries[m.id],{scrollScope.launch{reactions.toggle(m.id)}},onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,onPin)}
         }
         replying?.let{ActionPreview("رد على ${it.senderName}",it.body.ifBlank{it.fileName?:"مرفق"},onCancelReply)}
         editing?.let{ActionPreview("تعديل الرسالة",it.body,onCancelReply)}
@@ -1066,21 +1288,18 @@ private fun MessagesHomeList(
 
 @Composable private fun RoomMessageLine(
     api:SupabaseApi,session:StudentSession,m:SocialRoomMessage,mine:Boolean,canModerate:Boolean,replied:SocialRoomMessage?,
-    onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onReply:(SocialRoomMessage)->Unit,
+    summary:ChatReactionSummary?,onToggleReaction:()->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onReply:(SocialRoomMessage)->Unit,
     onForward:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit,onPin:(SocialRoomMessage?)->Unit
 ){
-    val scope=rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
     val bubbleColors=chatBubbleColors(mine)
     val bodyColor=bubbleColors.text
     val metaColor=bubbleColors.meta
     val bubbleRadius=StudentDimens.CardRadius
     val bubbleMaxWidth = cfg.int("messages.room_bubble_max_width_dp", 330, 220, 380).dp
-    var reaction by remember(m.id){mutableStateOf<String?>(null)}
-    var reactionCount by remember(m.id){mutableIntStateOf(0)}
+    val reaction=summary?.mine
+    val reactionCount=summary?.count ?: 0
     var actionsOpen by remember(m.id){mutableStateOf(false)}
-    fun reload(){scope.launch{reaction=withContext(Dispatchers.IO){api.myRoomMessageReaction(session,m.id).getOrNull()};reactionCount=withContext(Dispatchers.IO){api.roomMessageReactionCount(session,m.id).getOrDefault(0)}}}
-    LaunchedEffect(m.id){reload()}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
         Box {
             Column(Modifier.widthIn(max=bubbleMaxWidth)){
@@ -1108,7 +1327,7 @@ private fun MessagesHomeList(
                             else Text("مرفق غير موثوق أو غير متاح",color=metaColor,fontSize=12.sp)
                         }
                         Row(verticalAlignment=Alignment.CenterVertically){
-                            Text(prettyTime(m.createdAt),fontSize=11.sp,color=metaColor)
+                            Text(remember(m.createdAt){prettyTime(m.createdAt)},fontSize=11.sp,color=metaColor)
                             if(reactionCount>0){Spacer(Modifier.width(5.dp));Text("${reaction?:"♡"} $reactionCount",fontSize=9.sp,color=metaColor)}
                             m.readCount?.let{count->if(mine){Spacer(Modifier.width(4.dp));Icon(if(count>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,"حالة القراءة",tint=if(count>0)bubbleColors.read else metaColor,modifier=Modifier.size(14.dp))}}
                         }
@@ -1119,10 +1338,7 @@ private fun MessagesHomeList(
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false
-                    scope.launch{
-                        val next=if(reaction=="❤️")null else "❤️"
-                        withContext(Dispatchers.IO){api.setRoomMessageReaction(session,m.id,next)}.onSuccess{reaction=next;reload()}
-                    }
+                    onToggleReaction()
                 })
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(canModerate) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
@@ -1148,21 +1364,18 @@ private fun MessagesHomeList(
 
 @Composable private fun MessageBubble(
     api:SupabaseApi,session:StudentSession,m:MessageItem,mine:Boolean,replied:MessageItem?,
-    onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,
+    summary:ChatReactionSummary?,onToggleReaction:()->Unit,onOpenReel:(String)->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit,onPin:((MessageItem)->Unit)?
 ){
-    val scope=rememberCoroutineScope()
     val featureManager=LocalStudentFeatureManager.current
-    val linkedReelId=messageReelId(m)
+    val linkedReelId=remember(m.messageType,m.fileName,m.body){messageReelId(m)}
     var reelGateOpen by remember(m.id) { mutableStateOf(false) }
     val bubbleColors=chatBubbleColors(mine)
     val bubbleText=bubbleColors.text
     val metaColor=bubbleColors.meta
-    var reaction by remember(m.id){mutableStateOf<String?>(null)}
-    var reactionCount by remember(m.id){mutableIntStateOf(0)}
+    val reaction=summary?.mine
+    val reactionCount=summary?.count ?: 0
     var actionsOpen by remember(m.id){mutableStateOf(false)}
-    fun reloadReaction(){scope.launch{reaction=withContext(Dispatchers.IO){api.myMessageReaction(session,m.id).getOrNull()};reactionCount=withContext(Dispatchers.IO){api.messageReactionCount(session,m.id).getOrDefault(0)}}}
-    LaunchedEffect(m.id){if(!m.id.startsWith("local-"))reloadReaction()}
     if(reelGateOpen&&featureManager!=null)StudentFeatureGateDialog(featureManager,StudentFeature.REELS,onDismiss={reelGateOpen=false},onAvailable={reelGateOpen=false;if(linkedReelId.isNotBlank())onOpenReel(linkedReelId)})
 
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
@@ -1219,7 +1432,7 @@ private fun MessagesHomeList(
                     }
                 }
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(prettyTime(m.createdAt)+(if(m.editedAt!=null)" • معدّلة" else ""),fontSize=11.sp,color=metaColor)
+                    Text(remember(m.createdAt){prettyTime(m.createdAt)}+(if(m.editedAt!=null)" • معدّلة" else ""),fontSize=11.sp,color=metaColor)
                     if(reactionCount>0){Spacer(Modifier.width(5.dp));Text("${reaction?:"♡"} $reactionCount",fontSize=10.sp,color=metaColor)}
                     if(mine){Spacer(Modifier.width(3.dp));Icon(if(m.id.startsWith("local-")) Icons.Rounded.Schedule else if(m.readCount>0)Icons.Rounded.DoneAll else Icons.Rounded.Done,null,tint=if(m.readCount>0)bubbleColors.read else metaColor,modifier=Modifier.size(15.dp))}
                 }
@@ -1229,10 +1442,7 @@ private fun MessagesHomeList(
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false
-                    scope.launch{
-                        val next=if(reaction=="❤️")null else "❤️"
-                        withContext(Dispatchers.IO){api.setMessageReaction(session,m.id,next)}.onSuccess{reaction=next;reloadReaction()}
-                    }
+                    onToggleReaction()
                 })
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(onPin!=null) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
@@ -1374,11 +1584,11 @@ private fun presenceText(lastActiveAt: String?): String {
     val own=quote?.first
     val settings=quote?.second
     val admin=own?.role?.equals("admin",ignoreCase=true)==true
-    val eligible=admin||own?.isVerified==true
     fun quotedPrice(k:String):Int?=settings?.let{if(admin)0 else if(k=="group")it.groupPriceDiamonds else it.channelPriceDiamonds}
     val price=quotedPrice(kind)
+    val eligible=own!=null&&canCreateSocialChat(price,own.isVerified,admin,diamondsAvailable)
     val label=if(kind=="group")"المجموعة" else "القناة"
-    val canConfirm=!busy&&!quoteLoading&&eligible&&price!=null&&(price==0||diamondsAvailable)&&name.trim().length in 2..100
+    val canConfirm=!busy&&!quoteLoading&&eligible&&price!=null&&name.trim().length in 2..100
     if(confirming && canConfirm && price!=null){
         AlertDialog(onDismissRequest={confirming=false},title={Text("تأكيد إنشاء $label")},
             text={Text(if(price==0)"سيتم إنشاء $label مجانًا." else "سيُخصم $price ألماسة من رصيدك لإنشاء $label. هل تؤكد؟")},
@@ -1395,9 +1605,10 @@ private fun presenceText(lastActiveAt: String?): String {
                 when{
                     quoteLoading->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("جارٍ تحميل السعر…")}
                     quote==null->TextButton(onClick=onRefreshQuote,enabled=!busy){Text("إعادة تحميل السعر")}
-                    !eligible->Text("إنشاء المجموعات والقنوات متاح للحسابات الموثقة أو الإدارة.",color=MaterialTheme.colorScheme.error)
-                    price==0->Text("الإنشاء مجاني لهذا الحساب.",color=ChatMuted)
-                    !diamondsAvailable->Text("إنشاء المجموعات المدفوعة غير متاح حاليًا.",color=ChatMuted)
+                    price==0->Text("الإنشاء مجاني.",color=ChatMuted)
+                    own?.isVerified!=true&&!admin->Text("التوثيق مطلوب للإنشاء المدفوع.",color=MaterialTheme.colorScheme.error)
+                    !diamondsAvailable->Text("الإنشاء المدفوع غير متاح حاليًا.",color=ChatMuted)
+                    !eligible->Text("تعذر التحقق من صلاحية الإنشاء.",color=MaterialTheme.colorScheme.error)
                     else->Text("السعر الحالي: $price ألماسة. يُخصم الرصيد بعد تأكيدك فقط.",color=ChatMuted)
                 }
                 error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
@@ -1508,5 +1719,16 @@ private fun Modifier.swipeToChatReply(key:String,onReply:()->Unit): Modifier = p
     detectHorizontalDragGestures(onDragStart={distance=0f},onDragEnd={if(distance < -48.dp.toPx())onReply();distance=0f},onDragCancel={distance=0f}) { _,delta -> distance+=delta }
 }
 
+@Composable private fun ChatRetryBanner(text:String,onRetry:()->Unit){
+    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+        Text(text,Modifier.weight(1f),color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+        TextButton(onClick=onRetry){Text("إعادة المحاولة")}
+    }
+}
+private fun chatLoadError(error:Throwable):String=when{
+    error is java.io.IOException || error.message.orEmpty().contains("timeout",true) -> "الاتصال بطيء أو غير متاح."
+    error.message.orEmpty().contains("permission",true)||error.message.orEmpty().contains("forbidden",true)||error.message.orEmpty().contains("unauthorized",true)->"لا تملك صلاحية الوصول."
+    else->"تعذر تحميل البيانات. أعد المحاولة."
+}
 private fun roleLabel(role:String)=if(role.equals("teacher",true))"مدرس" else "طالب"
 private fun friendlyRoomError(msg:String?):String=when{msg.orEmpty().contains("Could not find the function",true) -> "خدمة إنشاء المجموعات بانتظار تفعيل تحديث السيرفر. لم تُخصم ألماس.";msg.orEmpty().contains("room_price_changed",true) -> "تغيّر السعر؛ تأكد من السعر الجديد قبل الإنشاء. لم يتم الخصم.";msg.orEmpty().contains("room_name_required") -> "يجب إدخال اسم من حرفين إلى 100 حرف.";msg.orEmpty().contains("account_blocked") -> "الحساب غير مسموح له بإنشاء مجموعة.";msg.orEmpty().contains("verification_required") -> "يجب توثيق الحساب أولاً لإنشاء مجموعة أو قناة.";msg.orEmpty().contains("insufficient_diamonds") -> "رصيد الألماس غير كافٍ.";else -> msg?:"تعذر إنشاء المجموعة."}

@@ -2,24 +2,24 @@ name: Verify signed Student Stable candidate
 on:
   workflow_dispatch:
   push:
-    branches: [stable-candidate-v2.11.0]
+    branches: [stable-candidate-v2.11.1-chat]
     paths:
       - '.github/workflows/student-stable-candidate.yml'
 permissions:
   contents: read
 concurrency:
-  group: student-stable-candidate-v2110
+  group: student-stable-candidate-v2111-chat
   cancel-in-progress: false
 jobs:
   candidate:
-    if: github.ref == 'refs/heads/stable-candidate-v2.11.0'
+    if: github.ref == 'refs/heads/stable-candidate-v2.11.1-chat'
     runs-on: ubuntu-latest
     timeout-minutes: 100
     env:
-      VERSION_CODE: '51'
-      VERSION_NAME: '2.11.0'
-      PRIOR_APK_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.10.2/Student-v2.10.2.apk
-      PRIOR_APK_SHA256: fa88e964755cf7c2119a730bfdd8a2ab0b573f5897ae5c2a82f8cd612fa68631
+      VERSION_CODE: '52'
+      VERSION_NAME: '2.11.1'
+      PRIOR_APK_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.0/Student-v2.11.0.apk
+      PRIOR_APK_SHA256: b1e0983431f0f010b73061af28b917920558171fda1a06da80a089e192983d94
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,9 +81,9 @@ jobs:
           import re, sys
           old, new = [open(f).read().splitlines()[0] for f in sys.argv[1:]]
           code = lambda line: int(re.search(r"versionCode='(\d+)'", line).group(1))
-          assert code(old) == 46, old
-          assert code(new) == 51 and code(new) > code(old), new
-          assert "versionName='2.11.0'" in new, new
+          assert code(old) == 51, old
+          assert code(new) == 52 and code(new) > code(old), new
+          assert "versionName='2.11.1'" in new, new
           print(old); print(new)
           PY
           "$TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/prior-stable.apk" > "$RUNNER_TEMP/prior-certs.txt"
@@ -112,18 +112,18 @@ jobs:
             echo "::warning::v2.0.0 historical APK could not be verified."
             echo "v2.0.0 code21: unverified" > dist/v2.0.0-upgrade-audit.txt
           fi
-          cp "$APK" dist/Student-v2.11.0.apk
-          cp "$AAB" dist/Student-v2.11.0.aab
+          cp "$APK" dist/Student-v2.11.1.apk
+          cp "$AAB" dist/Student-v2.11.1.aab
           cp "$RUNNER_TEMP/candidate-digests.txt" dist/verified-signing-fingerprints.txt
-          (cd dist && sha256sum Student-v2.11.0.apk Student-v2.11.0.aab > SHA256SUMS.txt)
+          (cd dist && sha256sum Student-v2.11.1.apk Student-v2.11.1.aab > SHA256SUMS.txt)
           cat > dist/update.json <<'JSON'
           {
-            "versionCode": 51,
-            "versionName": "2.11.0",
-            "apkAsset": "Student-v2.11.0.apk",
+            "versionCode": 52,
+            "versionName": "2.11.1",
+            "apkAsset": "Student-v2.11.1.apk",
             "forceUpdate": false,
             "minimumVersionCode": 0,
-            "message": "يتوفر تحديث Student 2.11.0. يمكنك تنزيله وتثبيته عند رغبتك."
+            "message": "يتوفر تحديث Student 2.11.1. يمكنك تنزيله وتثبيته عند رغبتك."
           }
           JSON
           python3 -m json.tool dist/update.json >/dev/null
@@ -133,11 +133,9 @@ jobs:
       - name: Keep signed candidate as private workflow artifact only
         uses: actions/upload-artifact@v4
         with:
-          name: Student-v2.11.0-stable-signed-candidate
+          name: Student-v2.11.1-stable-signed-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 14
 
-# Candidate retry: verified price confirmation and expected-price RPC v3.
-
-# Candidate retry: legacy identity compatibility, cancellable group quote, and owner-selected launcher artwork.
+# Candidate: scoped social chat repair and copy-only cleanup; no release or production changes.

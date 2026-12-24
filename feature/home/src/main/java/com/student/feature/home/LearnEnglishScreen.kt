@@ -97,7 +97,7 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
                 }
             }
             if (!loading && error == null && items.isEmpty()) {
-                item { Text("لا يوجد محتوى منشور بعد. لا يعرض التطبيق بيانات تجريبية.", color = StudentMuted, modifier = Modifier.padding(20.dp)) }
+                item { Text("لا يوجد محتوى منشور بعد.", color = StudentMuted, modifier = Modifier.padding(20.dp)) }
             }
         }
     }

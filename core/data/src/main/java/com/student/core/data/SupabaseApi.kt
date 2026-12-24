@@ -11,6 +11,7 @@ import okhttp3.Callback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.async
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okhttp3.WebSocket
@@ -25,6 +26,12 @@ import java.io.RandomAccessFile
 import android.util.Base64
 import okio.BufferedSink
 import java.util.concurrent.TimeUnit
+
+data class ChatReactionSummary(val mine: String?, val count: Int)
+
+/** UI quote check only. The server authorizes every creation and confirms the exact fee. */
+fun canCreateSocialChat(price: Int?, verified: Boolean, admin: Boolean, diamondsAvailable: Boolean): Boolean =
+    price!=null && price>=0 && (price==0 || ((verified||admin)&&diamondsAvailable))
 
 class SupabaseApi {
     private val client = OkHttpClient.Builder()
@@ -1177,16 +1184,16 @@ class SupabaseApi {
     }
 
     fun conversations(session: StudentSession): Result<List<ConversationItem>> = runCatching {
-        val arr = runCatching { rpcArray(session, "student_get_conversations_beta_v2", JSONObject()) }.getOrElse {
+        val arr = runCatching { chatRpcArray(session, "student_get_conversations_beta_v2", JSONObject()) }.getOrElse {
             if (!missingChatBetaRpc(it)) throw it
-            rpcArray(session, "student_get_conversations", JSONObject())
+            chatRpcArray(session, "student_get_conversations", JSONObject())
         }
         val peerIds = buildList {
             for (i in 0 until arr.length()) {
                 nullableFirst(arr.getJSONObject(i), "other_user_id", "other_id", "peer_id")?.let { add(it) }
             }
         }
-        val profiles = profileMap(session, peerIds.distinct())
+        val profiles = chatProfileMap(session, peerIds.distinct())
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -1219,7 +1226,7 @@ class SupabaseApi {
 
 
     fun messageFollowers(session: StudentSession, limit: Int = 60): Result<List<MessageContact>> = runCatching {
-        val arr = rpcArray(session, "student_message_followers_v21", JSONObject().put("p_limit", limit))
+        val arr = chatRpcArray(session, "student_message_followers_v21", JSONObject().put("p_limit", limit))
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -1243,21 +1250,23 @@ class SupabaseApi {
             "student_hidden_conversations?on_conflict=user_id,conversation_id",
             "POST",
             JSONObject().put("user_id", session.userId).put("conversation_id", conversationId),
-            "resolution=merge-duplicates,return=minimal"
+            "resolution=merge-duplicates,return=minimal",
+            timeoutSeconds=15L,allowRetryOnConnectionFailure=false
         )
         Unit
     }
 
     fun hiddenConversationIds(session: StudentSession): Result<Set<String>> = runCatching {
-        val arr = getArray(session, "student_hidden_conversations?select=conversation_id&user_id=eq.${session.userId}&limit=2000")
+        val arr = chatGetArray(session, "student_hidden_conversations?select=conversation_id&user_id=eq.${session.userId}&limit=2000")
         buildSet { for (i in 0 until arr.length()) arr.getJSONObject(i).optString("conversation_id").takeIf { it.isNotBlank() }?.let(::add) }
     }
 
     fun startDirectChat(session: StudentSession, otherUserId: String): Result<String> = runCatching {
-        if (isBlockedWith(session, otherUserId).getOrDefault(false)) {
+        val blocked = chatRpcRaw(session, "student_is_blocked_with", JSONObject().put("p_other_user", otherUserId)).trim()
+        if (blocked == "true" || blocked == "1" || parseObjectFromRpc(blocked).optBoolean("student_is_blocked_with", false)) {
             throw IllegalStateException("لا يمكن بدء محادثة بين حسابين يوجد بينهما حظر.")
         }
-        val raw = rpcRaw(session, "student_start_direct_chat", JSONObject().put("p_other_user", otherUserId))
+        val raw = chatRpcRaw(session, "student_start_direct_chat", JSONObject().put("p_other_user", otherUserId))
         parseIdFromRpc(raw)
     }
 
@@ -1265,9 +1274,9 @@ class SupabaseApi {
 
     fun messages(session: StudentSession, conversationId: String, limit: Int = 60, before: String? = null, beforeId: String? = null): Result<List<MessageItem>> = runCatching {
         val args = JSONObject().put("p_conversation", conversationId).put("p_before", before ?: JSONObject.NULL).put("p_limit", limit)
-        val arr = runCatching { rpcArray(session, "student_get_messages_beta_v2", JSONObject(args.toString()).put("p_before_id",beforeId ?: JSONObject.NULL)) }.getOrElse {
+        val arr = runCatching { chatRpcArray(session, "student_get_messages_beta_v2", JSONObject(args.toString()).put("p_before_id",beforeId ?: JSONObject.NULL)) }.getOrElse {
             if (!missingChatBetaRpc(it)) throw it
-            rpcArray(session, "student_get_messages", args)
+            chatRpcArray(session, "student_get_messages", args)
         }
         buildList {
             for (i in 0 until arr.length()) {
@@ -1387,15 +1396,9 @@ class SupabaseApi {
     }
 
     fun sendMessage(session: StudentSession, conversationId: String, bodyText: String): Result<Unit> = runCatching {
-        val args = JSONObject()
-            .put("p_conversation", conversationId)
-            .put("p_body", bodyText)
-            .put("p_reply_to", JSONObject.NULL)
-            .put("p_message_type", "text")
-            .put("p_media_url", JSONObject.NULL)
-            .put("p_file_name", JSONObject.NULL)
-            .put("p_file_size", JSONObject.NULL)
-        rpcRaw(session, "student_send_message", args)
+        // Direct text shares the same blocked-account/member guard as replies.
+        chatRpcRaw(session, "student_send_text_chat_beta_v1", JSONObject()
+            .put("p_conversation", conversationId).put("p_body", bodyText).put("p_reply_to", JSONObject.NULL))
         Unit
     }
 
@@ -1424,8 +1427,21 @@ class SupabaseApi {
     private val betaChatBucket = "student-beta-chat-private-v1"
     private val betaChatPrefix = "beta-chat-private://"
     val betaChatAttachmentMaxBytes:Long get() = 20L*1024L*1024L
-    // Until an authenticated, server-enforced per-conversation client capability handshake proves all members can read private references.
+    // Legacy callers must stay fail-closed. Actual availability is per authenticated thread.
     val privateChatUploadsEnabled: Boolean get() = false
+
+    /** Register only from this client, which can validate and resolve the private reference format. */
+    fun registerPrivateChatMedia(session: StudentSession): Result<Unit> = runCatching {
+        chatRpcRaw(session,"student_register_private_chat_media_beta_v1",JSONObject())
+        Unit
+    }
+
+    fun privateChatMediaReady(session: StudentSession, kind: String, threadId: String): Result<Boolean> = runCatching {
+        require(kind in setOf("direct","room"))
+        val target=java.util.UUID.fromString(threadId).toString()
+        val raw=chatRpcRaw(session,"student_private_chat_media_ready_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)).trim()
+        raw == "true"
+    }
     private val betaChatPathPattern = Regex("^(direct|room)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]{1,8}$")
     fun isPrivateBetaChatMedia(reference:String):Boolean=reference.startsWith(betaChatPrefix)
     fun isLegacyChatMedia(reference:String):Boolean = isTrustedChatPublicMedia(reference,setOf("chat-media"))
@@ -1492,9 +1508,9 @@ class SupabaseApi {
 
     /** Stream the file, then commit server-verified object metadata. The reference is stable, never a public URL. */
     fun sendBetaPrivateChatFile(session:StudentSession,kind:String,threadId:String,file:File,displayName:String,type:String,mimeType:String,replyTo:String?=null):Result<Unit> = runCatching {
-        require(privateChatUploadsEnabled) { "إرسال المرفقات الخاصة متوقف مؤقتًا حتى توافق جميع نسخ المحادثة." }
         require(kind in setOf("direct","room") && type in setOf("image","video","audio","file"))
         val target=java.util.UUID.fromString(threadId).toString()
+        require(privateChatMediaReady(session,kind,target).getOrThrow()) { "لا يمكن إرسال المرفقات الخاصة حتى يستخدم جميع المشاركين نسخة تدعمها." }
         val sender=java.util.UUID.fromString(session.userId).toString()
         require(file.exists() && file.length() in 1L..betaChatAttachmentMaxBytes){"الحد الأقصى للملف الخاص 20 MB."}
         val title=displayName.trim().take(255).ifBlank{"مرفق"}
@@ -1505,7 +1521,7 @@ class SupabaseApi {
             // Stream using the existing standard Storage upload. It does NOT produce a public URL in this path.
             try { uploadObjectFileStandard(session,betaChatBucket,path,file,mime) }
             catch(failure:Throwable){throw IllegalStateException("تعذر الرفع الخاص. تأكد من تفعيل تخزين Beta الخاص وصلاحياتك؛ لم يُرسل الملف إلى التخزين العام.",failure)}
-            val raw=rpcRaw(session,"student_send_private_chat_media_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)
+            val raw=chatRpcRaw(session,"student_send_private_chat_media_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)
                 .put("p_object",path).put("p_type",type).put("p_file_name",title).put("p_file_size",file.length()).put("p_reply_to",replyTo?:JSONObject.NULL))
             require(runCatching{java.util.UUID.fromString(raw.trim().trim('"'))}.isSuccess){"تعذر تأكيد إرسال المرفق الخاص."}
             committed=true
@@ -1519,7 +1535,7 @@ class SupabaseApi {
     /** Forwarding private media requires a fresh owned object in the new thread, not sharing its old signed URL. */
     fun forwardBetaChatAttachment(session:StudentSession,sourceKind:String,sourceThread:String,targetKind:String,targetThread:String,
         reference:String,type:String,displayName:String?,expectedSize:Long?,cacheDirectory:File):Result<Unit> = runCatching {
-        require(privateChatUploadsEnabled) { "إعادة توجيه المرفقات متوقفة مؤقتًا حتى توافق نسخ المحادثة." }
+        require(privateChatMediaReady(session,targetKind,targetThread).getOrThrow()) { "المحادثة المستلمة لا تدعم المرفقات الخاصة بعد." }
         val resolved=resolveChatMedia(session,reference,sourceKind,sourceThread).getOrThrow()
         val temp=File.createTempFile("student_chat_forward_",".tmp",cacheDirectory)
         try {
@@ -1542,7 +1558,7 @@ class SupabaseApi {
     }
 
     fun markConversationRead(session: StudentSession, conversationId: String): Result<Unit> = runCatching {
-        rpcRaw(session, "student_mark_conversation_read", JSONObject().put("p_conversation", conversationId))
+        chatRpcRaw(session, "student_mark_conversation_read", JSONObject().put("p_conversation", conversationId))
         Unit
     }
 
@@ -1550,34 +1566,52 @@ class SupabaseApi {
     fun editMessage(session: StudentSession, messageId: String, bodyText: String): Result<Unit> = runCatching {
         require(messageId.isNotBlank()) { "معرّف الرسالة غير صالح." }
         require(bodyText.trim().isNotBlank()) { "نص الرسالة فارغ." }
-        rpcRaw(session, "student_edit_message", JSONObject().put("p_message", messageId).put("p_body", bodyText.trim()))
+        chatRpcRaw(session, "student_edit_message", JSONObject().put("p_message", messageId).put("p_body", bodyText.trim()))
         Unit
     }
 
     fun deleteMessage(session: StudentSession, messageId: String): Result<Unit> = runCatching {
         require(messageId.isNotBlank()) { "معرّف الرسالة غير صالح." }
-        rpcRaw(session, "student_delete_message", JSONObject().put("p_message", messageId))
+        chatRpcRaw(session, "student_delete_message", JSONObject().put("p_message", messageId))
         Unit
     }
 
 
     fun sendMessageReply(session: StudentSession, conversationId: String, bodyText: String, replyTo: String): Result<Unit> = runCatching {
-        try { rpcRaw(session,"student_send_text_chat_beta_v1",JSONObject().put("p_conversation",conversationId).put("p_body",bodyText).put("p_reply_to",replyTo)) }
+        try { chatRpcRaw(session,"student_send_text_chat_beta_v1",JSONObject().put("p_conversation",conversationId).put("p_body",bodyText).put("p_reply_to",replyTo)) }
         catch(failure:Throwable){if(missingChatBetaRpc(failure))error("الردود الآمنة بانتظار تفعيل تحديث الخادم.")else throw failure}
         Unit
     }
 
+    /** One privacy-scoped RPC per page, not two HTTP requests for every visible row. */
+    fun chatReactionSummaries(session: StudentSession, kind: String, threadId: String, messageIds: List<String>): Result<Map<String,ChatReactionSummary>> = runCatching {
+        require(kind in setOf("direct","room"))
+        val thread=java.util.UUID.fromString(threadId).toString()
+        val ids=messageIds.distinct().mapNotNull { runCatching { java.util.UUID.fromString(it).toString() }.getOrNull() }
+        require(ids.size<=40) { "Too many chat reaction IDs" }
+        if(ids.isEmpty()) return@runCatching emptyMap()
+        val args=JSONObject().put("p_kind",kind).put("p_thread",thread).put("p_messages",JSONArray(ids))
+        val rows=chatRpcArray(session,"student_get_chat_reactions_beta_v1",args)
+        buildMap {
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val id=row.optString("message_id")
+                if(id in ids)put(id,ChatReactionSummary(nullable(row,"my_reaction"),row.optInt("reaction_count",0).coerceAtLeast(0)))
+            }
+        }
+    }
+
     fun messageReactionCount(session: StudentSession, messageId: String): Result<Int> = runCatching {
-        getArray(session, "student_message_reactions?select=user_id&message_id=eq.$messageId&limit=5000").length()
+        chatGetArray(session, "student_message_reactions?select=user_id&message_id=eq.$messageId&limit=5000").length()
     }
 
     fun myMessageReaction(session: StudentSession, messageId: String): Result<String?> = runCatching {
-        val a=getArray(session, "student_message_reactions?select=emoji&message_id=eq.$messageId&user_id=eq.${session.userId}&limit=1")
+        val a=chatGetArray(session, "student_message_reactions?select=emoji&message_id=eq.$messageId&user_id=eq.${session.userId}&limit=1")
         if(a.length()==0) null else a.getJSONObject(0).optString("emoji").takeIf{it.isNotBlank()}
     }
 
     fun setMessageReaction(session: StudentSession, messageId: String, emoji: String?): Result<Unit> = runCatching {
-        rpcRaw(session, "student_set_message_reaction_v181", JSONObject().put("p_message", messageId).put("p_emoji", emoji ?: JSONObject.NULL))
+        chatRpcRaw(session, "student_set_message_reaction_v181", JSONObject().put("p_message", messageId).put("p_emoji", emoji ?: JSONObject.NULL))
         Unit
     }
 
@@ -1590,7 +1624,7 @@ class SupabaseApi {
             .put("p_media_url", message.mediaUrl ?: JSONObject.NULL)
             .put("p_file_name", message.fileName ?: JSONObject.NULL)
             .put("p_file_size", JSONObject.NULL)
-        rpcRaw(session, "student_send_message", args)
+        chatRpcRaw(session, "student_send_message", args)
         Unit
     }
 
@@ -1729,15 +1763,15 @@ class SupabaseApi {
     }
 
     fun socialRooms(session: StudentSession): Result<List<SocialRoomItem>> = runCatching {
-        val fresh = runCatching{rpcArray(session,"student_social_rooms_beta_v2",JSONObject())}
+        val fresh = runCatching{chatRpcArray(session,"student_social_rooms_beta_v2",JSONObject())}
         val roles=mutableMapOf<String,String>()
         val arr=fresh.getOrElse { unavailable ->
             if(!missingChatBetaRpc(unavailable)) throw unavailable
-            val memberships=getArray(session,"student_social_room_members?select=room_id,member_role&user_id=eq.${session.userId}&limit=500")
+            val memberships=chatGetArray(session,"student_social_room_members?select=room_id,member_role&user_id=eq.${session.userId}&limit=500")
             val ids=mutableListOf<String>()
             for(i in 0 until memberships.length()){val o=memberships.getJSONObject(i);val id=o.optString("room_id");if(id.isNotBlank()){ids+=id;roles[id]=o.optString("member_role")}}
             if(ids.isEmpty())return@runCatching emptyList()
-            getArray(session,"student_social_rooms?select=*&id=in.(${ids.joinToString(",")})&order=updated_at.desc&limit=500")
+            chatGetArray(session,"student_social_rooms?select=*&id=in.(${ids.joinToString(",")})&order=updated_at.desc&limit=500")
         }
         buildList { for(i in 0 until arr.length()) {
             val o=arr.getJSONObject(i); val kind=o.optString("kind","group")
@@ -1756,17 +1790,20 @@ class SupabaseApi {
     }
 
     fun createSocialRoom(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
-        val raw=rpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
+        val raw=chatRpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
     }
 
     /** Reads only current account eligibility and actual server settings. Cancels HTTP on dialog dismissal. */
     suspend fun socialRoomCreationQuote(session: StudentSession): Result<Pair<StudentProfile, SocialRoomSettings>> {
         return try {
             withTimeout(12000L) {
-                val people=roomQuoteArray(session,"profiles?id=eq.${session.userId}&select=id,role,is_verified&limit=1")
-                check(people.length()==1) { "تعذر التحقق من صلاحية الحساب." }
+                val (people, rows) = kotlinx.coroutines.coroutineScope {
+                    val account = async { roomQuoteArray(session,"profiles?id=eq.${session.userId}&select=id,role,is_verified&limit=1") }
+                    val prices = async { roomQuoteArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1") }
+                    account.await() to prices.await()
+                }
+                check(people.length()==1 && people.getJSONObject(0).optString("id")==session.userId) { "تعذر التحقق من صلاحية الحساب." }
                 val own=parseProfile(people.getJSONObject(0),session.email)
-                val rows=roomQuoteArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1")
                 check(rows.length()==1) { "تعذر تحميل تكلفة الإنشاء من الخادم." }
                 val row=rows.getJSONObject(0)
                 val group=row.getInt("group_price_diamonds")
@@ -1818,31 +1855,31 @@ class SupabaseApi {
     }
 
     fun pinChatMessage(session: StudentSession, conversationId: String, messageId: String?,kind:String="direct"): Result<Unit> = runCatching {
-        rpcRaw(session,"student_pin_chat_beta",JSONObject().put("p_kind",kind).put("p_thread",conversationId).put("p_message", messageId ?: JSONObject.NULL)); Unit
+        chatRpcRaw(session,"student_pin_chat_beta",JSONObject().put("p_kind",kind).put("p_thread",conversationId).put("p_message", messageId ?: JSONObject.NULL)); Unit
     }
 
     fun markRoomReadBeta(session:StudentSession,roomId:String,messageId:String):Result<Unit> = runCatching {
-        rpcRaw(session,"student_mark_room_read_beta",JSONObject().put("p_room",roomId).put("p_message",messageId));Unit
+        chatRpcRaw(session,"student_mark_room_read_beta",JSONObject().put("p_room",roomId).put("p_message",messageId));Unit
     }
 
     fun setChatTypingBeta(session:StudentSession,kind:String,threadId:String,typing:Boolean):Result<Unit> = runCatching {
-        rpcRaw(session,"student_set_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId).put("p_typing",typing));Unit
+        chatRpcRaw(session,"student_set_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId).put("p_typing",typing));Unit
     }
     fun chatTypingBeta(session:StudentSession,kind:String,threadId:String):Result<List<ChatTypingUser>> = runCatching {
-        val rows=rpcArray(session,"student_get_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId))
+        val rows=chatRpcArray(session,"student_get_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId))
         buildList { for(i in 0 until rows.length()){val o=rows.getJSONObject(i);add(ChatTypingUser(o.optString("user_id"),o.optString("full_name"),o.optString("expires_at")))} }
     }
     fun observeChatTypingBeta(session:StudentSession,threadId:String,onChange:()->Unit):Closeable =
         observeMessageChanges(session,"student_chat_typing_beta","thread_id",threadId,onChange=onChange)
 
     fun addSocialRoomMember(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_add_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
+        chatRpcRaw(session,"student_add_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
     }
 
     fun socialRoomMembers(session: StudentSession, roomId: String): Result<List<SocialRoomMember>> = runCatching {
-        val arr = getArray(session, "student_social_room_members?select=user_id,member_role&room_id=eq.$roomId&order=joined_at.asc&limit=1000")
+        val arr = chatGetArray(session, "student_social_room_members?select=user_id,member_role&room_id=eq.$roomId&order=joined_at.asc&limit=1000")
         val ids = buildList { for (i in 0 until arr.length()) add(arr.getJSONObject(i).optString("user_id")) }.filter { it.isNotBlank() }
-        val profiles = profileMap(session, ids)
+        val profiles = chatProfileMap(session, ids)
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i); val uid = o.optString("user_id"); val p = profiles[uid]
@@ -1852,37 +1889,37 @@ class SupabaseApi {
     }
 
     fun updateSocialRoom(session: StudentSession, roomId: String, name: String, username: String, description: String, avatarUrl: String?, isPublic: Boolean): Result<Unit> = runCatching {
-        rpcRaw(session,"student_update_social_room",JSONObject().put("p_room",roomId).put("p_name",name).put("p_username",username).put("p_description",description).put("p_avatar_url",avatarUrl?:JSONObject.NULL).put("p_public",isPublic)); Unit
+        chatRpcRaw(session,"student_update_social_room",JSONObject().put("p_room",roomId).put("p_name",name).put("p_username",username).put("p_description",description).put("p_avatar_url",avatarUrl?:JSONObject.NULL).put("p_public",isPublic)); Unit
     }
 
     fun setSocialRoomPermissions(session: StudentSession, roomId: String, text: Boolean, media: Boolean, files: Boolean): Result<Unit> = runCatching {
-        rpcRaw(session,"student_set_social_room_permissions_beta",JSONObject().put("p_room",roomId).put("p_text",text).put("p_media",media).put("p_files",files)); Unit
+        chatRpcRaw(session,"student_set_social_room_permissions_beta",JSONObject().put("p_room",roomId).put("p_text",text).put("p_media",media).put("p_files",files)); Unit
     }
 
     fun setSocialRoomMemberRole(session: StudentSession, roomId: String, username: String, role: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_set_social_room_member_role",JSONObject().put("p_room",roomId).put("p_username",username).put("p_role",role)); Unit
+        chatRpcRaw(session,"student_set_social_room_member_role",JSONObject().put("p_room",roomId).put("p_username",username).put("p_role",role)); Unit
     }
 
     fun removeSocialRoomMember(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_remove_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
+        chatRpcRaw(session,"student_remove_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
     }
 
     fun transferSocialRoomOwnership(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_transfer_social_room_ownership",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
+        chatRpcRaw(session,"student_transfer_social_room_ownership",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
     }
 
     fun socialRoomMessages(session: StudentSession, roomId: String, limit: Int = 200, before: String? = null, beforeId: String? = null): Result<List<SocialRoomMessage>> = runCatching {
         val args=JSONObject().put("p_room",roomId).put("p_before",before ?: JSONObject.NULL).put("p_before_id",beforeId ?: JSONObject.NULL).put("p_limit",limit)
-        val arr=runCatching{rpcArray(session,"student_get_room_messages_beta_v2",args)}.getOrElse{
+        val arr=runCatching{chatRpcArray(session,"student_get_room_messages_beta_v2",args)}.getOrElse{
             if(!missingChatBetaRpc(it))throw it
             val cursor=if(before!=null&&beforeId!=null){
                 val time=java.net.URLEncoder.encode(before,"UTF-8");val id=java.net.URLEncoder.encode(beforeId,"UTF-8")
                 "&or=(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
             }else ""
-            getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
+            chatGetArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
         }
         val senders=mutableSetOf<String>();for(i in 0 until arr.length())senders+=arr.getJSONObject(i).optString("sender_id")
-        val profiles=profileMap(session,senders.filter{it.isNotBlank()})
+        val profiles=chatProfileMap(session,senders.filter{it.isNotBlank()})
         buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i);val sid=o.optString("sender_id");val p=profiles[sid]
             add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,
                 o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"),
@@ -1892,19 +1929,19 @@ class SupabaseApi {
 
     fun sendSocialRoomMessage(session: StudentSession, roomId: String, body: String, type: String="text", mediaUrl: String?=null, fileName: String?=null, replyTo: String?=null,fileSize:Long?=null): Result<String> = runCatching {
         val args=JSONObject().put("p_room",roomId).put("p_body",body).put("p_type",type).put("p_media_url",mediaUrl?:JSONObject.NULL).put("p_file_name",fileName?:JSONObject.NULL).put("p_reply_to",replyTo?:JSONObject.NULL)
-        val raw=runCatching{rpcRaw(session,"student_send_room_message_beta_v2",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL))}.getOrElse{
+        val raw=runCatching{chatRpcRaw(session,"student_send_room_message_beta_v2",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL))}.getOrElse{
             if(!missingChatBetaRpc(it) || replyTo!=null || mediaUrl!=null)throw it
-            rpcRaw(session,"student_send_social_room_message",args)
+            chatRpcRaw(session,"student_send_social_room_message",args)
         }
         raw.trim().trim('"')
     }
 
     fun editSocialRoomMessage(session: StudentSession, messageId: String, body: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_edit_social_room_message_v17",JSONObject().put("p_message",messageId).put("p_body",body.trim())); Unit
+        chatRpcRaw(session,"student_edit_social_room_message_v17",JSONObject().put("p_message",messageId).put("p_body",body.trim())); Unit
     }
 
     fun deleteSocialRoomMessage(session: StudentSession, messageId: String): Result<Unit> = runCatching {
-        rpcRaw(session,"student_delete_social_room_message_v17",JSONObject().put("p_message",messageId)); Unit
+        chatRpcRaw(session,"student_delete_social_room_message_v17",JSONObject().put("p_message",messageId)); Unit
     }
 
     fun forwardSocialRoomMessage(session: StudentSession, roomId: String, message: SocialRoomMessage): Result<Unit> = runCatching {
@@ -1912,16 +1949,16 @@ class SupabaseApi {
     }
 
     fun roomMessageReactionCount(session: StudentSession, messageId: String): Result<Int> = runCatching {
-        getArray(session, "student_room_message_reactions?select=user_id&message_id=eq.$messageId&limit=5000").length()
+        chatGetArray(session, "student_room_message_reactions?select=user_id&message_id=eq.$messageId&limit=5000").length()
     }
 
     fun myRoomMessageReaction(session: StudentSession, messageId: String): Result<String?> = runCatching {
-        val a=getArray(session, "student_room_message_reactions?select=emoji&message_id=eq.$messageId&user_id=eq.${session.userId}&limit=1")
+        val a=chatGetArray(session, "student_room_message_reactions?select=emoji&message_id=eq.$messageId&user_id=eq.${session.userId}&limit=1")
         if(a.length()==0) null else a.getJSONObject(0).optString("emoji").takeIf{it.isNotBlank()}
     }
 
     fun setRoomMessageReaction(session: StudentSession, messageId: String, emoji: String?): Result<Unit> = runCatching {
-        rpcRaw(session, "student_set_room_message_reaction_v181", JSONObject().put("p_message", messageId).put("p_emoji", emoji ?: JSONObject.NULL))
+        chatRpcRaw(session, "student_set_room_message_reaction_v181", JSONObject().put("p_message", messageId).put("p_emoji", emoji ?: JSONObject.NULL))
         Unit
     }
 
@@ -4078,6 +4115,57 @@ class SupabaseApi {
             if (!response.isSuccessful) throw IllegalStateException(errorMessage(raw, response.code))
             JSONObject(raw).optString("status", "review")
         }
+    }
+
+    // Chat refreshes are deliberately bounded. Do not shorten timeouts for unrelated features.
+    private fun chatGetArray(session: StudentSession, path: String): JSONArray {
+        val raw = requestJson(session, path, "GET", null, null, timeoutSeconds=10L)
+        return if (raw.isBlank()) JSONArray() else JSONArray(raw)
+    }
+
+    private fun chatRpcArray(session: StudentSession, name: String, args: JSONObject): JSONArray {
+        val raw = requestJson(session, "rpc/$name", "POST", args, null, timeoutSeconds=10L).trim()
+        if (raw.isBlank() || raw == "null") return JSONArray()
+        return when (raw.firstOrNull()) {
+            '[' -> JSONArray(raw)
+            '{' -> JSONArray().put(JSONObject(raw))
+            else -> error("استجابة غير صالحة من خدمة الرسائل.")
+        }
+    }
+
+    private fun chatRpcRaw(session: StudentSession, name: String, args: JSONObject): String =
+        requestJson(session, "rpc/$name", "POST", args, null, timeoutSeconds=15L, allowRetryOnConnectionFailure=false)
+
+    // Small user-scoped, short-lived display cache avoids refetching the same
+    // peer profiles on every chat poll; no cache lock is held across HTTP.
+    private data class TimedChatProfile(val fetchedMs: Long,val profile: StudentProfile)
+    private val chatProfiles=LinkedHashMap<Pair<String,String>,TimedChatProfile>()
+    private fun chatProfileMap(session: StudentSession,ids: List<String>): Map<String,StudentProfile> {
+        val distinctIds=ids.distinct().filter{runCatching{java.util.UUID.fromString(it)}.isSuccess}
+        val now=System.nanoTime()/1_000_000L
+        val result=mutableMapOf<String,StudentProfile>()
+        synchronized(chatProfiles) {
+            distinctIds.forEach { id ->
+                val entry=chatProfiles[session.userId to id]
+                if(entry!=null&&now-entry.fetchedMs in 0L..30000L)result[id]=entry.profile
+            }
+        }
+        distinctIds.filterNot{it in result}.chunked(80).forEach{batch->
+            runCatching{
+                val arr=chatGetArray(session,"profiles?select=id,full_name,display_name,username,role,avatar_url,profile_frame_url,is_verified,verification_color,last_active_at&id=in.(${batch.joinToString(",")})")
+                val fetched=buildList{for(i in 0 until arr.length())add(parseProfile(arr.getJSONObject(i),""))}
+                synchronized(chatProfiles){
+                    fetched.forEach{p->
+                        if(p.id in batch){
+                            result[p.id]=p
+                            chatProfiles[session.userId to p.id]=TimedChatProfile(System.nanoTime()/1_000_000L,p)
+                        }
+                    }
+                    while(chatProfiles.size>400)chatProfiles.remove(chatProfiles.keys.first())
+                }
+            }
+        }
+        return result
     }
 
     private fun getArray(session: StudentSession, path: String): JSONArray {

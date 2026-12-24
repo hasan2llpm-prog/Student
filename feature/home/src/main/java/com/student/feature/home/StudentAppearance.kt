@@ -61,7 +61,6 @@ internal fun StudentAppearanceSection() {
     StudentOutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("المظهر", style = MaterialTheme.typography.titleMedium)
-            Text("اختر المظهر الذي يناسبك.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             StudentAppearanceMode.entries.forEach { mode ->
                 val selected = state.mode == mode
                 // Reset selection animation on a full light/dark palette change so text contrast stays strong.
