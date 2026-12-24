@@ -1,0 +1,101 @@
+name: Publish reviewed Student Beta prerelease only
+on:
+  push:
+    branches: [beta-candidate-v2.11.2-isolated]
+    paths:
+      - '.github/workflows/publish-verified-beta-v2112.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: student-beta-approved-v2112
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/beta-candidate-v2.11.2-isolated'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '51676160305'
+      BUILD_SHA: 'b393509437fc30b7022ae079f058bbb5b17d4990'
+      EXPECTED_APK_SHA256: '382c049e93c4c16a6fb59420c7d4bc10814ea0bbc4c873fbd8d709471b75c611'
+      EXPECTED_APK_BYTES: '95951544'
+      EXPECTED_CERT: 'a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115'
+      ARTIFACT: Student-v2.11.2-beta-signed-candidate
+      ARTIFACT_ID: '17805751182'
+      ARTIFACT_DIGEST: 'sha256:9502a6ca712226655b011d296f34229ccca04f66b2969f1cc018cf7ffe266ea1'
+      TAG: v2.11.2-beta
+      EXPECTED_MAIN: '80b492cdf731171f0c405ef638fe22f1985f1c24'
+    steps:
+      - name: Require exact verified build and unchanged Stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,workflowName |
+            jq -e --arg sha "$BUILD_SHA" '.status == "completed" and .conclusion == "success" and .headSha == $sha and .workflowName == "Verify signed Student Beta candidate"'
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -e --arg sha "$EXPECTED_MAIN" '.object.sha == $sha'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name == "v2.11.1" and .prerelease == false'
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo 'Beta release or tag already exists; refuse overwrite.'
+            exit 1
+          fi
+      - name: Validate immutable candidate and create lossless download
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg sha "$BUILD_SHA" --arg name "$ARTIFACT" --arg digest "$ARTIFACT_DIGEST" --argjson run "$BUILD_RUN" '.expired == false and .digest == $digest and .name == $name and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+          mkdir -p dist
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" dist/Student-v2.11.2-beta.apk | sha256sum -c -
+          test "$(stat -c '%s' dist/Student-v2.11.2-beta.apk)" = "$EXPECTED_APK_BYTES"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" dist/verified-signing-fingerprints.txt
+          grep -E "^package: name='com.studentiraq.app.beta' versionCode='53' versionName='2.11.2-beta'" dist/apk-badging.txt
+          grep -E "^(sdkVersion|minSdkVersion):'24'$" dist/apk-badging.txt
+          grep -Fx "targetSdkVersion:'36'" dist/apk-badging.txt
+          grep -Fx "native-code: 'arm64-v8a' 'armeabi-v7a'" dist/apk-badging.txt
+          unzip -tq dist/Student-v2.11.2-beta.apk
+          (cd dist && zip -9 -X -q Student-v2.11.2-beta.zip Student-v2.11.2-beta.apk)
+          unzip -tq dist/Student-v2.11.2-beta.zip
+          test "$(unzip -Z1 dist/Student-v2.11.2-beta.zip)" = "Student-v2.11.2-beta.apk"
+          test "$(unzip -p dist/Student-v2.11.2-beta.zip Student-v2.11.2-beta.apk | sha256sum | cut -d' ' -f1)" = "$EXPECTED_APK_SHA256"
+          ZIP_BYTES=$(stat -c '%s' dist/Student-v2.11.2-beta.zip)
+          if (( ZIP_BYTES * 10 <= EXPECTED_APK_BYTES * 9 )); then
+            (cd dist && sha256sum Student-v2.11.2-beta.zip >> SHA256SUMS.txt)
+            echo "Beta ZIP bytes: $ZIP_BYTES"
+          else
+            rm dist/Student-v2.11.2-beta.zip
+          fi
+          cat dist/SHA256SUMS.txt
+      - name: Publish only verified Beta as prerelease, never latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.txt <<'NOTES'
+          Student 2.11.2 Beta — side-by-side package com.studentiraq.app.beta. Compiled, unit-tested, lint-checked, signed, archive and alignment verified. Actual phone UI still requires testing. Existing account and messages use the same backend as Stable; changes to shared account data can affect the original. New administration, store/wallet and payment access, push notifications, automatic updates, account creation/recovery and original deep links are disabled in Beta. New social list and leaderboard backend drafts remain unapplied, and live ticker is held. Three new offline educational games and UI/navigation changes can be tested. This is NOT a Stable update. Direct APK or smaller ZIP containing the identical signed APK; extract ZIP before installing. If an older Beta used a different signing key, Android may reject the update; do not delete Stable or app data to force installation.
+          NOTES
+          assets=(dist/Student-v2.11.2-beta.apk dist/SHA256SUMS.txt)
+          if test -f dist/Student-v2.11.2-beta.zip; then assets+=(dist/Student-v2.11.2-beta.zip); fi
+          gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "Student 2.11.2 Beta" --notes-file notes.txt --prerelease --latest=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets,url |
+            jq -e '.isDraft == false and .isPrerelease == true and .tagName == "v2.11.2-beta" and ([.assets[].name] | contains(["Student-v2.11.2-beta.apk","SHA256SUMS.txt"]))'
+      - name: Verify anonymous download and unchanged Stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "$BASE/Student-v2.11.2-beta.apk" -o "$RUNNER_TEMP/download.apk"
+          test "$(stat -c '%s' "$RUNNER_TEMP/download.apk")" = "$EXPECTED_APK_BYTES"
+          printf '%s  %s\n' "$EXPECTED_APK_SHA256" "$RUNNER_TEMP/download.apk" | sha256sum -c -
+          echo "$BASE/Student-v2.11.2-beta.apk"
+          if test -f dist/Student-v2.11.2-beta.zip; then
+            curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "$BASE/Student-v2.11.2-beta.zip" -o "$RUNNER_TEMP/download.zip"
+            test "$(sha256sum "$RUNNER_TEMP/download.zip" | cut -d' ' -f1)" = "$(sha256sum dist/Student-v2.11.2-beta.zip | cut -d' ' -f1)"
+            test "$(unzip -p "$RUNNER_TEMP/download.zip" Student-v2.11.2-beta.apk | sha256sum | cut -d' ' -f1)" = "$EXPECTED_APK_SHA256"
+            echo "$BASE/Student-v2.11.2-beta.zip"
+            stat -c '%s' "$RUNNER_TEMP/download.zip"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -e --arg sha "$EXPECTED_MAIN" '.object.sha == $sha'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name == "v2.11.1" and .prerelease == false'
