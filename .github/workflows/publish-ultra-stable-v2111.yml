@@ -1,0 +1,90 @@
+name: Publish exact compressed 7z Student Stable v2.11.1 asset
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-asset-ultra-v2111]
+    paths:
+      - '.github/workflows/publish-ultra-stable-v2111.yml'
+permissions:
+  contents: write
+concurrency:
+  group: compressed-ultra-stable-v2111
+  cancel-in-progress: false
+jobs:
+  compress:
+    if: github.ref == 'refs/heads/stable-asset-ultra-v2111'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.11.1
+      APK: Student-v2.11.1.apk
+      APK_SHA: f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a
+      APK_SIZE: '182291793'
+      ZIP: Student-v2.11.1-Compressed.zip
+      ZIP_SIZE: '95648210'
+      ARCHIVE: Student-v2.11.1-Ultra.7z
+    steps:
+      - name: Confirm existing public release and immutable original APK and ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg sha "$APK_SHA" --arg zip "$ZIP" --arg archive "$ARCHIVE" --argjson size "$APK_SIZE" --argjson zip_size "$ZIP_SIZE" '
+            .tag_name==$tag and .draft==false and .prerelease==false
+            and ([.assets[]|select(.name==$apk and .size==$size and (.digest==null or .digest==("sha256:"+$sha)))]|length)==1
+            and ([.assets[]|select(.name==$zip and .size==$zip_size)]|length)==1
+            and ([.assets[]|select(.name==$archive)]|length)==0
+          ' release.json
+      - name: Download exact APK and create a lossless LZMA2 archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v 7z >/dev/null && ! command -v 7zz >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends 7zip
+          fi
+          SEVEN="$(command -v 7z || command -v 7zz)"
+          echo "SEVEN=$SEVEN" >> "$GITHUB_ENV"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK"
+          curl --fail --location --retry 4 --retry-all-errors "$URL" -o "$APK"
+          test "$(stat -c%s "$APK")" = "$APK_SIZE"
+          echo "$APK_SHA  $APK" | sha256sum -c -
+          unzip -tq "$APK"
+          "$SEVEN" a -t7z -m0=LZMA2 -mx=9 -md=64m -mmt=1 -ms=off "$ARCHIVE" "$APK"
+          "$SEVEN" t "$ARCHIVE"
+          "$SEVEN" l -slt "$ARCHIVE" > archive-list.txt
+          test "$(awk '/^----------/{members=1;next} members && /^Path = /{sub(/^Path = /,"");print}' archive-list.txt)" = "$APK"
+          grep -Fx 'Encrypted = -' archive-list.txt
+          actual="$("$SEVEN" x -y -so "$ARCHIVE" "$APK" | sha256sum | cut -d' ' -f1)"
+          test "$actual" = "$APK_SHA"
+          ARCHIVE_SIZE="$(stat -c%s "$ARCHIVE")"
+          echo "Original: $APK_SIZE bytes; ZIP: $ZIP_SIZE bytes; 7z: $ARCHIVE_SIZE bytes"
+          test "$ARCHIVE_SIZE" -le "$((ZIP_SIZE * 9 / 10))" || { echo "7z saves less than 10% relative to ZIP; not publishing"; exit 1; }
+          sha256sum "$ARCHIVE"
+      - name: Add new 7z asset without replacing any existing asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
+      - name: Verify anonymous 7z download and extracted APK checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir verify
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ARCHIVE"
+          curl --fail --location --retry 5 --retry-all-errors "$URL" -o "verify/$ARCHIVE"
+          cmp "$ARCHIVE" "verify/$ARCHIVE"
+          "$SEVEN" t "verify/$ARCHIVE"
+          "$SEVEN" l -slt "verify/$ARCHIVE" > verify-list.txt
+          test "$(awk '/^----------/{members=1;next} members && /^Path = /{sub(/^Path = /,"");print}' verify-list.txt)" = "$APK"
+          grep -Fx 'Encrypted = -' verify-list.txt
+          test "$("$SEVEN" x -y -so "verify/$ARCHIVE" "$APK" | sha256sum | cut -d' ' -f1)" = "$APK_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg archive "$ARCHIVE" --arg apk "$APK" --arg zip "$ZIP" '
+            .tag_name==$tag and .draft==false and .prerelease==false
+            and ([.assets[]|select(.name==$archive)]|length)==1
+            and ([.assets[]|select(.name==$apk)]|length)==1
+            and ([.assets[]|select(.name==$zip)]|length)==1
+          '
+          echo "Verified 7z URL: $URL"
+          stat -c%s "$ARCHIVE"
