@@ -790,7 +790,7 @@ fun MessagesScreen(
             listState = listState, loadingOlder=directHistory.loadingOlder, canLoadOlder=directHistory.canLoadOlder, onLoadOlder=::loadOlderDirect, replying = replyingMessage, editing = editingMessage, recording = recording, pendingAttachment = pendingAttachment,
             onBack = ::closeActiveChat, onProfile = { current!!.otherUserId?.let(onOpenProfile) }, onOpenReel = onOpenReel,
             onOpenImage = { imagePreview = it }, onOpenFile = { filePreview=it },
-            onAttach = { attachmentSheetOpen=true }, onCamera = { camera.launch(null) }, onMic = ::toggleRecording,
+            onAttach = { if(api.privateChatUploadsEnabled) attachmentSheetOpen=true else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." }, onCamera = { if(api.privateChatUploadsEnabled) camera.launch(null) else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." }, onMic = { if(api.privateChatUploadsEnabled) toggleRecording() else error="إرسال المرفقات الخاصة غير متاح مؤقتًا." },
             onSticker = { stickerOpen = !stickerOpen }, stickerOpen = stickerOpen,
             onStickerPick = { st -> input += st; stickerOpen = false },
             onReply = { replyingMessage = it; editingMessage = null }, onForward = { forwardMessage = it },
@@ -818,7 +818,7 @@ fun MessagesScreen(
             onPin={ message -> val room=currentRoom;if(room!=null)scope.launch{withContext(Dispatchers.IO){api.pinChatMessage(session,room.id,message?.id,"room")}.onSuccess{if(currentRoom?.id==room.id){currentRoom=room.copy(pinnedMessageId=message?.id,pinnedBody=message?.body,pinnedMediaUrl=message?.mediaUrl,pinnedMessageType=message?.messageType,pinnedFileName=message?.fileName);loadRooms(true)}}.onFailure{error=it.message}} },
             onAddMember={addMemberOpen=true},
             onManage={ roomManageOpen=true; scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,currentRoom!!.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
-            onAttach={attachmentSheetOpen=true}, onCamera={camera.launch(null)},onMic=::toggleRecording,
+            onAttach={if(api.privateChatUploadsEnabled) attachmentSheetOpen=true else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."}, onCamera={if(api.privateChatUploadsEnabled) camera.launch(null) else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."},onMic={if(api.privateChatUploadsEnabled) toggleRecording() else error="إرسال المرفقات الخاصة غير متاح مؤقتًا."},
             onSticker={stickerOpen=!stickerOpen},stickerOpen=stickerOpen,onStickerPick={input+=it;stickerOpen=false},
             onReply={replyingRoomMessage=it;editingRoomMessage=null},onEdit={editingRoomMessage=it;replyingRoomMessage=null;input=it.body},onDelete={deleteRoomMessage=it},onForward={forwardRoomMessage=it},onCancelReply={replyingRoomMessage=null;editingRoomMessage=null;input=""},onOpenImage={imagePreview=it},onOpenFile={filePreview=it},
             onSend={

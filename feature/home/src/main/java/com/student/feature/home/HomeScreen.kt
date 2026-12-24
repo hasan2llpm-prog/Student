@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 enum class StudentRoute {
     HOME, SEARCH, CREATE, SAVED, MENU,
     PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, WALLET, ADMIN, SETTINGS, STORIES,
-    STUDENT_AI, ASK_AI, FILE_READER, GAMES_HUB, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
+    STUDENT_AI, ASK_AI, YOUTUBE_LEARNING, FILE_READER, GAMES_HUB, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
 }
 
 // Shared destination mapping: guarded even when entered via a notification or old deep link.
@@ -122,6 +122,7 @@ fun HomeScreen(
     var initialStoreProductType by remember { mutableStateOf<String?>(null) }
     var remoteActionKey by remember { mutableStateOf<String?>(null) }
     var remoteScreenKey by remember { mutableStateOf<String?>(null) }
+    var initialYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var nativeConfig by remember { mutableStateOf(NativeRemoteConfig.EMPTY) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var pullDistance by remember { mutableFloatStateOf(0f) }
@@ -193,6 +194,7 @@ fun HomeScreen(
             "ask_ai" in v || "student-ai" in v -> StudentRoute.ASK_AI
             "translate" in v -> StudentRoute.STUDENT_AI
             "rooms" in v || "room" in v -> StudentRoute.ROOMS
+            "youtube" in v -> StudentRoute.YOUTUBE_LEARNING
             "ai" in v -> StudentRoute.ASK_AI
             else -> null
         }
@@ -256,6 +258,11 @@ fun HomeScreen(
             "admin" in lower || "teacher_request" in lower -> navigate(StudentRoute.ADMIN)
             "report" in lower || "academic" in lower -> navigate(StudentRoute.ACADEMIC_REPORTS)
             "room" in lower -> navigate(StudentRoute.ROOMS)
+            lower.startsWith("youtube/") || lower.startsWith("youtube:") -> {
+                val id = raw.substringAfter('/').substringAfter(':').substringBefore('?').trim()
+                initialYoutubeUrl = if (id.isNotBlank()) "https://www.youtube.com/watch?v=$id" else null
+                navigate(StudentRoute.YOUTUBE_LEARNING)
+            }
             "translate" in lower -> navigate(StudentRoute.STUDENT_AI)
             else -> navigate(StudentRoute.NOTIFICATIONS)
         }
@@ -314,6 +321,7 @@ fun HomeScreen(
         StudentRoute.ASK_AI -> "Ask AI"
         StudentRoute.FILE_READER -> "قارئ الملفات"
         StudentRoute.GAMES_HUB -> "ساحة التحديات"
+        StudentRoute.YOUTUBE_LEARNING -> "تعلم من YouTube"
         StudentRoute.LEARN_ENGLISH -> "Learn English"
         StudentRoute.ENGLISH_ACADEMY -> "English"
         StudentRoute.ACADEMIC_REPORTS -> "التقارير الأكاديمية"
@@ -494,6 +502,7 @@ fun HomeScreen(
                         onStudentAi = { navigate(StudentRoute.STUDENT_AI) },
                         onFileReader = { navigate(StudentRoute.FILE_READER) },
                         onGamesHub = { navigate(StudentRoute.GAMES_HUB) },
+                        onYoutubeLearning = { navigate(StudentRoute.YOUTUBE_LEARNING) },
                         onLearnEnglish = { navigate(StudentRoute.LEARN_ENGLISH) },
                         onTeacherPortal = { navigate(StudentRoute.TEACHER_PORTAL) },
                         onSuggestions = { navigate(StudentRoute.SUGGESTIONS) },
@@ -530,6 +539,7 @@ fun HomeScreen(
                     StudentRoute.ASK_AI -> AskAiScreen(api, session)
                     StudentRoute.FILE_READER -> InteractiveFileReaderScreen(api, session, onBack = { goBack() })
                     StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, onBack = { goBack() })
+                    StudentRoute.YOUTUBE_LEARNING -> YoutubeLearningScreen(api, session, initialUrl = initialYoutubeUrl)
                     StudentRoute.LEARN_ENGLISH -> EnglishAcademyScreen(api, session, "hub")
                     StudentRoute.ENGLISH_ACADEMY -> EnglishAcademyScreen(api, session, englishSectionKey)
                     StudentRoute.ACADEMIC_REPORTS -> AcademicReportsScreen(api, session)

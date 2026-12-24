@@ -1418,6 +1418,8 @@ class SupabaseApi {
     private val betaChatBucket = "student-beta-chat-private-v1"
     private val betaChatPrefix = "beta-chat-private://"
     val betaChatAttachmentMaxBytes:Long get() = 20L*1024L*1024L
+    // Until an authenticated, server-enforced per-conversation client capability handshake proves all members can read private references.
+    val privateChatUploadsEnabled: Boolean get() = false
     private val betaChatPathPattern = Regex("^(direct|room)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]{1,8}$")
     fun isPrivateBetaChatMedia(reference:String):Boolean=reference.startsWith(betaChatPrefix)
     fun isLegacyChatMedia(reference:String):Boolean = isTrustedChatPublicMedia(reference,setOf("chat-media"))
@@ -1484,6 +1486,7 @@ class SupabaseApi {
 
     /** Stream the file, then commit server-verified object metadata. The reference is stable, never a public URL. */
     fun sendBetaPrivateChatFile(session:StudentSession,kind:String,threadId:String,file:File,displayName:String,type:String,mimeType:String,replyTo:String?=null):Result<Unit> = runCatching {
+        require(privateChatUploadsEnabled) { "إرسال المرفقات الخاصة متوقف مؤقتًا حتى توافق جميع نسخ المحادثة." }
         require(kind in setOf("direct","room") && type in setOf("image","video","audio","file"))
         val target=java.util.UUID.fromString(threadId).toString()
         val sender=java.util.UUID.fromString(session.userId).toString()
@@ -1510,6 +1513,7 @@ class SupabaseApi {
     /** Forwarding private media requires a fresh owned object in the new thread, not sharing its old signed URL. */
     fun forwardBetaChatAttachment(session:StudentSession,sourceKind:String,sourceThread:String,targetKind:String,targetThread:String,
         reference:String,type:String,displayName:String?,expectedSize:Long?,cacheDirectory:File):Result<Unit> = runCatching {
+        require(privateChatUploadsEnabled) { "إعادة توجيه المرفقات متوقفة مؤقتًا حتى توافق نسخ المحادثة." }
         val resolved=resolveChatMedia(session,reference,sourceKind,sourceThread).getOrThrow()
         val temp=File.createTempFile("student_chat_forward_",".tmp",cacheDirectory)
         try {

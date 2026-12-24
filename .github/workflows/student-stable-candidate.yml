@@ -1,0 +1,137 @@
+name: Verify signed Student Stable candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-candidate-v2.11.0]
+    paths:
+      - '.github/workflows/student-stable-candidate.yml'
+permissions:
+  contents: read
+concurrency:
+  group: student-stable-candidate-v2110
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/stable-candidate-v2.11.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      VERSION_CODE: '51'
+      VERSION_NAME: '2.11.0'
+      PRIOR_APK_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.10.2/Student-v2.10.2.apk
+      PRIOR_APK_SHA256: fa88e964755cf7c2119a730bfdd8a2ab0b573f5897ae5c2a82f8cd612fa68631
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+      - name: Run Stable compilation and unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:compileStableReleaseKotlin :app:testStableReleaseUnitTest
+      - name: Run Stable lint
+        run: gradle --no-daemon --stacktrace :app:lintStableRelease
+      - name: Build stable APK and AAB with existing release key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
+          STUDENT_KEYSTORE_PASSWORD: ${{ secrets.STUDENT_KEYSTORE_PASSWORD }}
+          STUDENT_KEY_ALIAS: ${{ secrets.STUDENT_KEY_ALIAS }}
+          STUDENT_KEY_PASSWORD: ${{ secrets.STUDENT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in KEYSTORE_B64 STUDENT_KEYSTORE_PASSWORD STUDENT_KEY_ALIAS STUDENT_KEY_PASSWORD; do
+            test -n "${!v:-}" || { echo "Required signing secret missing: $v" >&2; exit 1; }
+          done
+          umask 077
+          export STUDENT_KEYSTORE_PATH="$RUNNER_TEMP/student-candidate.jks"
+          trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$STUDENT_KEYSTORE_PATH"
+          unset KEYSTORE_B64
+          test -s "$STUDENT_KEYSTORE_PATH"
+          gradle --no-daemon --stacktrace :app:assembleStableRelease :app:bundleStableRelease
+      - name: Validate exact production upgrade compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK=app/build/outputs/apk/stable/release/app-stable-release.apk
+          AAB=app/build/outputs/bundle/stableRelease/app-stable-release.aab
+          test -s "$APK"; test -s "$AAB"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          curl --fail --location --retry 3 "$PRIOR_APK_URL" -o "$RUNNER_TEMP/prior-stable.apk"
+          printf '%s  %s\n' "$PRIOR_APK_SHA256" "$RUNNER_TEMP/prior-stable.apk" | sha256sum -c -
+          test "$("$TOOLS/aapt2" dump packagename "$RUNNER_TEMP/prior-stable.apk")" = com.studentiraq.app
+          test "$("$TOOLS/aapt2" dump packagename "$APK")" = com.studentiraq.app
+          "$TOOLS/aapt2" dump badging "$RUNNER_TEMP/prior-stable.apk" > "$RUNNER_TEMP/old-badging.txt"
+          "$TOOLS/aapt2" dump badging "$APK" > "$RUNNER_TEMP/new-badging.txt"
+          python3 - "$RUNNER_TEMP/old-badging.txt" "$RUNNER_TEMP/new-badging.txt" <<'PY'
+          import re, sys
+          old, new = [open(f).read().splitlines()[0] for f in sys.argv[1:]]
+          code = lambda line: int(re.search(r"versionCode='(\d+)'", line).group(1))
+          assert code(old) == 46, old
+          assert code(new) == 51 and code(new) > code(old), new
+          assert "versionName='2.11.0'" in new, new
+          print(old); print(new)
+          PY
+          "$TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/prior-stable.apk" > "$RUNNER_TEMP/prior-certs.txt"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/candidate-certs.txt"
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/prior-certs.txt" | sort > "$RUNNER_TEMP/prior-digests.txt"
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/candidate-certs.txt" | sort > "$RUNNER_TEMP/candidate-digests.txt"
+          test -s "$RUNNER_TEMP/prior-digests.txt"
+          diff -u "$RUNNER_TEMP/prior-digests.txt" "$RUNNER_TEMP/candidate-digests.txt"
+          # Several reported installed clients are still at v2.0.0/code 21. Verify this immutable historical asset separately.
+          OLD21_URL=https://github.com/hasan2llpm-prog/Student/releases/download/v2.0.0/Student-v2.0.0.apk
+          OLD21_SHA=c6f178dd58a8d47a1a5c831b7cf99f081d84a2769b5404dd4645c5f6be52fef6
+          if curl --fail --location --retry 3 "$OLD21_URL" -o "$RUNNER_TEMP/prior21.apk" &&
+             printf '%s  %s\n' "$OLD21_SHA" "$RUNNER_TEMP/prior21.apk" | sha256sum -c - &&
+             "$TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/prior21.apk" > "$RUNNER_TEMP/prior21-certs.txt"; then
+            grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/prior21-certs.txt" | sort > "$RUNNER_TEMP/prior21-digests.txt"
+            "$TOOLS/aapt2" dump badging "$RUNNER_TEMP/prior21.apk" | sed -n '1p' > dist/v2.0.0-upgrade-audit.txt
+            if test "$("$TOOLS/aapt2" dump packagename "$RUNNER_TEMP/prior21.apk")" = com.studentiraq.app &&
+               grep -q "versionCode='21'" dist/v2.0.0-upgrade-audit.txt &&
+               cmp -s "$RUNNER_TEMP/prior21-digests.txt" "$RUNNER_TEMP/candidate-digests.txt"; then
+              echo "v2.0.0 code21: package and certificate match" | tee -a dist/v2.0.0-upgrade-audit.txt
+            else
+              echo "::warning::v2.0.0 historical APK identity or certificate differs; those clients may require a migration route."
+              echo "v2.0.0 code21: identity or certificate mismatch" | tee -a dist/v2.0.0-upgrade-audit.txt
+            fi
+          else
+            echo "::warning::v2.0.0 historical APK could not be verified."
+            echo "v2.0.0 code21: unverified" > dist/v2.0.0-upgrade-audit.txt
+          fi
+          cp "$APK" dist/Student-v2.11.0.apk
+          cp "$AAB" dist/Student-v2.11.0.aab
+          cp "$RUNNER_TEMP/candidate-digests.txt" dist/verified-signing-fingerprints.txt
+          (cd dist && sha256sum Student-v2.11.0.apk Student-v2.11.0.aab > SHA256SUMS.txt)
+          cat > dist/update.json <<'JSON'
+          {
+            "versionCode": 51,
+            "versionName": "2.11.0",
+            "apkAsset": "Student-v2.11.0.apk",
+            "forceUpdate": false,
+            "minimumVersionCode": 0,
+            "message": "يتوفر تحديث Student 2.11.0. يمكنك تنزيله وتثبيته عند رغبتك."
+          }
+          JSON
+          python3 -m json.tool dist/update.json >/dev/null
+          cat dist/verified-signing-fingerprints.txt
+      - name: Keep signed candidate as private workflow artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Student-v2.11.0-stable-signed-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

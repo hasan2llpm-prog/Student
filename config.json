@@ -5,6 +5,13 @@
   "version": "1.0.0",
   "environment": "production",
   "native_ui": {
+    "update": {
+      "force_update": false,
+      "minimum_version_code": 0,
+      "latest_version_code": 0,
+      "apk_url": "",
+      "message": "سيتوفر تحديث قريبًا، شكرًا لتفهمكم."
+    },
     "global": {
       "refresh_seconds": 60
     },
