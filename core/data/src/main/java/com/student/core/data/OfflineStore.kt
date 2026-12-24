@@ -86,7 +86,8 @@ class OfflineStore(context: Context) {
 
     fun saveNotifications(items: List<StudentNotification>) {
         val a = JSONArray()
-        items.forEach { n -> a.put(JSONObject().put("id",n.id).put("title",n.title).put("body",n.body).put("kind",n.kind).put("created_at",n.createdAt).put("is_read",n.isRead).put("link",n.link).put("actor_id",n.actorId).put("target_type",n.targetType).put("target_id",n.targetId)) }
+        items.filterNot { n -> StudentLegacyNotifications.isRetired(n.kind, title = n.title, body = n.body, link = n.link, actorId = n.actorId) }
+            .forEach { n -> a.put(JSONObject().put("id",n.id).put("title",n.title).put("body",n.body).put("kind",n.kind).put("created_at",n.createdAt).put("is_read",n.isRead).put("link",n.link).put("actor_id",n.actorId).put("target_type",n.targetType).put("target_id",n.targetId)) }
         prefs.edit().putString("notifications",a.toString()).apply()
     }
 
@@ -95,6 +96,7 @@ class OfflineStore(context: Context) {
         buildList {
             for (i in 0 until a.length()) {
                 val o=a.getJSONObject(i)
+                if (StudentLegacyNotifications.fromCachedRow(o)) continue
                 add(StudentNotification(o.optString("id"),o.optString("title","Student"),o.optString("body"),o.optString("kind","general"),o.optString("created_at"),o.optBoolean("is_read",false),strOrNull(o,"link"),strOrNull(o,"actor_id"),strOrNull(o,"target_type"),strOrNull(o,"target_id")))
             }
         }

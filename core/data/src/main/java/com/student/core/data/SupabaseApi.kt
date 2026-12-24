@@ -821,7 +821,22 @@ class SupabaseApi {
     }
 
     fun notifications(session: StudentSession, limit: Int = 60): Result<List<StudentNotification>> = runCatching {
-        val arr = legacyNotificationRows(session, "*", "order=created_at.desc,id.desc&limit=${limit.coerceIn(1, 200)}")
+        val pageSize = limit.coerceIn(1, 200)
+        val arr = JSONArray()
+        var offset = 0
+        val seen = mutableSetOf<String>()
+        // Skip retired campaigns without allowing them to consume all visible slots.
+        repeat(4) {
+            if (arr.length() < pageSize && offset != Int.MAX_VALUE) {
+                val page = legacyNotificationRows(session, "*", "order=created_at.desc,id.desc&limit=$pageSize&offset=$offset")
+                for (i in 0 until page.length()) {
+                    val row = page.getJSONObject(i)
+                    if (arr.length() < pageSize && legacyNotificationVisible(session, row) && seen.add(row.optString("id"))) arr.put(row)
+                }
+                offset += page.length()
+                if (page.length() < pageSize) offset = Int.MAX_VALUE
+            }
+        }
         val actors = buildList { for(i in 0 until arr.length()) nullable(arr.getJSONObject(i),"actor_id")?.let(::add) }.distinct()
         val actorProfiles = actors.chunked(50).flatMap { profileMap(session,it).entries }.associate { it.key to it.value }
         buildList {
@@ -892,8 +907,13 @@ class SupabaseApi {
         return getArray(session, "notifications?select=$columns,notification_reads(user_id)&$scope&notification_reads.user_id=eq.$uid&$query")
     }
 
-    private fun legacyNotificationVisible(session: StudentSession, row: JSONObject): Boolean =
-        nullable(row, "actor_id") != session.userId && !first(row, "kind", "type").equals("app_update_push", true)
+    private fun legacyNotificationVisible(session: StudentSession, row: JSONObject): Boolean {
+        val actor = nullable(row, "actor_id")
+        val kind = first(row, "kind", "type")
+        return actor != session.userId && !kind.equals("app_update_push", true) &&
+            !StudentLegacyNotifications.fromMetadata(kind, row.optJSONObject("metadata"),
+                first(row, "title"), first(row, "body"), nullable(row, "link"), actor)
+    }
 
     private fun legacyNotificationIsRead(session: StudentSession, row: JSONObject): Boolean {
         if (nullable(row, "user_id") == session.userId && row.optBoolean("is_read", false)) return true
@@ -933,7 +953,7 @@ class SupabaseApi {
             val query = "order=id.asc&limit=$pageSize" +
                 (after?.let { "&id=gt.$it" } ?: "") +
                 (before?.let { "&created_at=lte.$it" } ?: "")
-            val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type", query)
+            val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type,title,body,link,metadata", query)
             if (page.length() == 0) return
             visit(page)
             val last = page.getJSONObject(page.length() - 1).getString("id")
@@ -945,7 +965,7 @@ class SupabaseApi {
     fun markNotificationRead(session: StudentSession, notificationId: String): Result<Unit> = runCatching {
         val id = java.util.UUID.fromString(notificationId).toString()
         // Explicit feed scope prevents admins from marking other recipients' rows.
-        val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type", "id=eq.$id&limit=1")
+        val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type,title,body,link,metadata", "id=eq.$id&limit=1")
         val row = page.optJSONObject(0)
         require(row != null && legacyNotificationVisible(session, row)) { "الإشعار غير متاح." }
         if (!legacyNotificationIsRead(session, row)) writeLegacyNotificationReceipts(session, listOf(id))

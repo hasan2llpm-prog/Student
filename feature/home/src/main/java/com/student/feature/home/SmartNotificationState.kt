@@ -12,14 +12,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
+private fun SmartNotification.isRetiredStatic(): Boolean =
+    actorCount == 0 && StudentLegacyNotifications.isRetired(kind, title = title, body = body, link = link)
+
 // Persist only real server rows, scoped to the signed-in account. Logout clears this store.
 private class SmartCache(context: Context, user: String) {
     private val prefs = context.getSharedPreferences("student_native_offline", Context.MODE_PRIVATE)
     private val rows = "smart_notifications_$user"
     private val reads = "smart_reads_$user"
-    fun load() = runCatching { SmartNotification.decodePage(prefs.getString(rows,"[]") ?: "[]") }.getOrDefault(emptyList())
+    fun load(): List<SmartNotification> {
+        val raw = runCatching { SmartNotification.decodePage(prefs.getString(rows,"[]") ?: "[]") }.getOrDefault(emptyList())
+        val visible = raw.filterNot { it.isRetiredStatic() }
+        if (visible.size != raw.size) save(visible)
+        return visible
+    }
     fun save(items: List<SmartNotification>) {
-        prefs.edit().putString(rows,JSONArray().apply { items.take(60).forEach { put(it.json()) } }.toString()).apply()
+        prefs.edit().putString(rows,JSONArray().apply { items.filterNot { it.isRetiredStatic() }.take(60).forEach { put(it.json()) } }.toString()).apply()
     }
     fun pending() = runCatching {
         val a = JSONArray(prefs.getString(reads,"[]") ?: "[]")
@@ -58,7 +66,7 @@ internal class SmartNotificationController(
         return (all || key == row.groupKey) && !eventTime.isAfter(until)
     }
 
-    private fun overlay(rows: List<SmartNotification>) = rows.map { row ->
+    private fun overlay(rows: List<SmartNotification>) = rows.filterNot { it.isRetiredStatic() }.map { row ->
         if (pending.any { it.covers(row) }) row.copy(unreadCount = 0) else row
     }
 
