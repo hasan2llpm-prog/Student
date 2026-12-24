@@ -20,3 +20,7 @@ The new Store feature flag was restored to ACTIVE after validation to preserve t
 - APK 182,259,029 bytes, SHA-256 `b1e0983431f0f010b73061af28b917920558171fda1a06da80a089e192983d94`. Anonymous full-download digest verified by [publication run 51651963230](https://github.com/hasan2llpm-prog/Student/actions/runs/51651963230); anonymous HEAD returned HTTP 200 + APK MIME + exact length.
 - AAB SHA-256 `36c92fc762676c2ca7954494017d247602188e01e9c83c3b931d40253e7183ac`.
 - The versioned release `update.json` explicitly uses forceUpdate=false and minimumVersionCode=0. Do not use the retired historical Stable publication workflows or auto-sync endpoint blindly. This documentation commit does not change the released artifact, runtime remote config, production database, or main branch.
+
+## Runtime rollout record
+
+Following successful anonymous APK verification, the owner-approved production runtime update row was set and then read back via the database/API: `latest_version_code = 51`, `minimum_version_code = 0`, `force_update = false`, `apk_url = https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.0/Student-v2.11.0.apk`. No other runtime config fields were changed. Existing clients may download the optional update when their updater supports it; Android still requires user installation approval. No other production mutation is performed by this source archive.
