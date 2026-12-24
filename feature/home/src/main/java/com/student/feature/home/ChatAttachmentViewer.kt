@@ -79,16 +79,28 @@ private suspend fun cacheAttachment(context: Context,api:SupabaseApi,session:Stu
         val expected=connection.contentLengthLong.takeIf{it>0} ?: attachment.sizeBytes?.takeIf{it>0}
         require(expected==null || expected<=CHAT_ATTACHMENT_LIMIT){"حجم المرفق أكبر من الحد المسموح."}
         var count=0L;var lastProgress=0L
-        connection.inputStream.buffered().use{input->temp.outputStream().buffered().use{output->
-            val buffer=ByteArray(32768)
-            while(true){
-                coroutineContext.ensureActive()
-                val size=input.read(buffer);if(size<0)break
-                count+=size;require(count<=CHAT_ATTACHMENT_LIMIT){"حجم المرفق أكبر من الحد المسموح."}
-                output.write(buffer,0,size)
-                if(count-lastProgress>=262144){lastProgress=count;progress(expected?.let{(count.toFloat()/it.toFloat()).coerceIn(0f,1f)})}
-            }
-        }}
+        // Keep suspended progress callbacks outside inline Closeable.use lambdas.
+        // Explicit finally scopes release both streams on cancellation and errors.
+        val input = connection.inputStream.buffered()
+        try {
+            val output = temp.outputStream().buffered()
+            try {
+                val buffer = ByteArray(32768)
+                while(true){
+                    coroutineContext.ensureActive()
+                    val size = input.read(buffer)
+                    if(size < 0) break
+                    count += size
+                    require(count <= CHAT_ATTACHMENT_LIMIT){"حجم المرفق أكبر من الحد المسموح."}
+                    output.write(buffer,0,size)
+                    if(count-lastProgress>=262144){
+                        lastProgress=count
+                        val ratio = if(expected == null) null else (count.toFloat()/expected.toFloat()).coerceIn(0f,1f)
+                        progress(ratio)
+                    }
+                }
+            } finally { output.close() }
+        } finally { input.close() }
         require(count>0 && (expected==null || count==expected)){"المرفق غير مكتمل."}
         if(!temp.renameTo(target)){
             check(target.exists() && target.length()==count){"تعذر حفظ المرفق مؤقتًا."}

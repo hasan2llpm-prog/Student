@@ -68,3 +68,5 @@ jobs:
 # Authorized retry 2: correct feature timestamp parsing.
 
 # Authorized retry 3: add game icons and ARM phone APK packaging.
+
+# Authorized retry 4: remove nested inline suspend resource callbacks.
