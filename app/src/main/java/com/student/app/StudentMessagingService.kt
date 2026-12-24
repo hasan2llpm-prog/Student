@@ -17,6 +17,7 @@ import org.json.JSONObject
 class StudentMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        if (packageName.endsWith(".beta")) return
         getSharedPreferences("student_push", MODE_PRIVATE).edit().putString("fcm_token", token).apply()
 
         // Firebase may rotate the token while Student is not open. Persist the new
@@ -29,6 +30,7 @@ class StudentMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (packageName.endsWith(".beta")) return
 
         val session = SessionStore(this).load()
         val actorId = message.data["actor_id"].orEmpty()
@@ -135,6 +137,7 @@ class StudentMessagingService : FirebaseMessagingService() {
 
         val stableId = message.data["notification_id"]?.hashCode()
             ?: (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         manager.notify(stableId, notification)
     }
 }

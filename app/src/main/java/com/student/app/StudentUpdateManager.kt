@@ -31,6 +31,7 @@ internal object StudentUpdateManager {
 
     @Synchronized
     fun ensureDownload(context: Context, info: ForcedUpdateInfo): Long? {
+        if (context.packageName.endsWith(".beta")) return null
         val updateUri = Uri.parse(info.apkUrl)
         if (info.apkUrl.isBlank() || info.latestVersionCode <= 0 || !updateUri.scheme.equals("https", ignoreCase = true)) return null
         val p = prefs(context)
@@ -95,6 +96,7 @@ internal object StudentUpdateManager {
     }
 
     fun install(context: Context, info: ForcedUpdateInfo): Boolean {
+        if (context.packageName.endsWith(".beta")) return false
         val file = apkFile(context, info.latestVersionCode)
         if (!file.exists() || !verifyDownloadedApk(context, file, info.latestVersionCode)) {
             runCatching { file.delete() }
@@ -172,6 +174,8 @@ internal object StudentUpdateManager {
     }
 
     fun notifyAvailableOnce(context: Context, info: ForcedUpdateInfo) {
+        if (context.packageName.endsWith(".beta")) return
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val p = prefs(context)
         if (p.getInt("notified_available", 0) == info.latestVersionCode) return
         ensureChannel(context)
@@ -188,6 +192,8 @@ internal object StudentUpdateManager {
     }
 
     fun notifyReadyOnce(context: Context, info: ForcedUpdateInfo) {
+        if (context.packageName.endsWith(".beta")) return
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val p = prefs(context)
         if (p.getInt("notified_ready", 0) == info.latestVersionCode) return
         ensureChannel(context)

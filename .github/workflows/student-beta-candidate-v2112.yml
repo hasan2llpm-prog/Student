@@ -98,3 +98,5 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+# Recheck actual notification permission guards after lint identified common-source notification calls.
