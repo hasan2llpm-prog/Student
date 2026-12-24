@@ -54,6 +54,8 @@ android {
         }
     }
     compileOptions {
+        // Preserve java.time APIs on Android 24/25 for timers and notification dates.
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
@@ -61,6 +63,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation project(':core:data')
     implementation project(':feature:auth')
     implementation project(':feature:home')

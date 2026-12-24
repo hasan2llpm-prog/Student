@@ -11,7 +11,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.student.core.data.*
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,7 +69,9 @@ internal fun LegacyNotificationsScreen(
     fun markAllRead() {
         scope.launch {
             loading = true
-            val r = withContext(Dispatchers.IO) { api.markAllNotificationsRead(session) }
+            // Mark through the newest event already shown; arrivals after it stay unread.
+            val cutoff = items.firstOrNull()?.createdAt
+            val r = withContext(Dispatchers.IO) { api.markAllNotificationsRead(session, cutoff) }
             loading = false
             r.onSuccess {
                 items = items.map { it.copy(isRead = true) }
@@ -216,11 +220,17 @@ internal fun LegacyNotificationsScreen(
                 ElevatedCard(
                     Modifier.fillMaxWidth().clickable {
                         if (!n.isRead) {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { api.markNotificationRead(session, n.id) }
-                                items = items.map { if (it.id == n.id) it.copy(isRead = true) else it }
-                                offline.saveNotifications(items)
-                                onUnreadChanged(items.count { !it.isRead })
+                            // The user's tap may immediately leave this screen. Start the
+                            // receipt request before navigation and finish that bounded write.
+                            // Update the visible/cache read state only after server success.
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                withContext(Dispatchers.IO + NonCancellable) { api.markNotificationRead(session, n.id) }
+                                    .onSuccess {
+                                        items = items.map { if (it.id == n.id) it.copy(isRead = true) else it }
+                                        offline.saveNotifications(items)
+                                        onUnreadChanged(items.count { !it.isRead })
+                                    }
+                                    .onFailure { message = "تعذر حفظ حالة القراءة. حاول مجدداً." }
                             }
                         }
                         val target = if(n.kind in setOf("follow_request","friend_request","follow") && !n.actorId.isNullOrBlank()) "profile/${n.actorId}"

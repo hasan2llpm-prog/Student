@@ -814,18 +814,18 @@ class SupabaseApi {
     }
 
     fun notifications(session: StudentSession, limit: Int = 60): Result<List<StudentNotification>> = runCatching {
-        val arr = getArray(session, "notifications?select=*&order=created_at.desc&limit=$limit")
+        val arr = legacyNotificationRows(session, "*", "order=created_at.desc,id.desc&limit=${limit.coerceIn(1, 200)}")
         val actors = buildList { for(i in 0 until arr.length()) nullable(arr.getJSONObject(i),"actor_id")?.let(::add) }.distinct()
         val actorProfiles = actors.chunked(50).flatMap { profileMap(session,it).entries }.associate { it.key to it.value }
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val actorId = nullable(o, "actor_id")
-                if (actorId == session.userId) continue
+                if (!legacyNotificationVisible(session, o)) continue
                 add(
                     run {
                         val metadata = o.optJSONObject("metadata")
-                        val kind=first(o,"kind").ifBlank{"general"}
+                        val kind=first(o,"kind","type").ifBlank{"general"}
                         val actor=actorId?.let{actorProfiles[it]}?.fullName?.takeIf{it.isNotBlank()}
                             ?: metadata?.optString("actor_name")?.takeIf{it.isNotBlank()}
                         val namedTitle=actor?.let { n -> when(kind.lowercase()){
@@ -847,7 +847,7 @@ class SupabaseApi {
                             body = if(namedTitle!=null && kind !in setOf("message","new_message","chat_message")) "" else first(o, "body"),
                             kind = kind,
                             createdAt = first(o, "created_at"),
-                            isRead = o.optBoolean("is_read", false),
+                            isRead = legacyNotificationIsRead(session, o),
                             link = nullable(o, "link"),
                             actorId = nullable(o, "actor_id"),
                             targetType = metadata?.optString("target_type")?.takeIf { it.isNotBlank() }
@@ -878,16 +878,84 @@ class SupabaseApi {
         }
     }
 
-    fun markNotificationRead(session: StudentSession, notificationId: String): Result<Unit> = runCatching {
-        val body = JSONObject().put("is_read", true)
-        requestJson(session, "notifications?id=eq.$notificationId", "PATCH", body, "return=minimal")
-        Unit
+    // Legacy fallback uses the deployed per-user receipt table, never PATCH notifications.
+    private fun legacyNotificationRows(session: StudentSession, columns: String, query: String): JSONArray {
+        val uid = java.util.UUID.fromString(session.userId).toString()
+        val scope = "or=(user_id.eq.$uid,and(user_id.is.null,is_broadcast.eq.true,or(audience.is.null,audience.eq.all,audience.eq.admin)))"
+        return getArray(session, "notifications?select=$columns,notification_reads(user_id)&$scope&notification_reads.user_id=eq.$uid&$query")
     }
 
-    fun markAllNotificationsRead(session: StudentSession): Result<Unit> = runCatching {
-        val body = JSONObject().put("is_read", true)
-        requestJson(session, "notifications?is_read=eq.false", "PATCH", body, "return=minimal")
-        Unit
+    private fun legacyNotificationVisible(session: StudentSession, row: JSONObject): Boolean =
+        nullable(row, "actor_id") != session.userId && !first(row, "kind", "type").equals("app_update_push", true)
+
+    private fun legacyNotificationIsRead(session: StudentSession, row: JSONObject): Boolean {
+        if (nullable(row, "user_id") == session.userId && row.optBoolean("is_read", false)) return true
+        val receipts = row.optJSONArray("notification_reads") ?: return false
+        return (0 until receipts.length()).any {
+            receipts.optJSONObject(it)?.optString("user_id") == session.userId
+        }
+    }
+
+    private fun writeLegacyNotificationReceipts(session: StudentSession, ids: List<String>) {
+        if (ids.isEmpty()) return
+        val uid = java.util.UUID.fromString(session.userId).toString()
+        // Existing composite PK and own-user RLS make submissions idempotent and private.
+        ids.distinct().chunked(200).forEach { page ->
+            val body = JSONArray().apply {
+                page.forEach { id ->
+                    put(JSONObject().put("notification_id", java.util.UUID.fromString(id).toString()).put("user_id", uid))
+                }
+            }
+            val request = Request.Builder()
+                .url("${StudentConfig.SUPABASE_URL}/rest/v1/notification_reads?on_conflict=notification_id,user_id")
+                .header("apikey", StudentConfig.SUPABASE_KEY)
+                .header("Authorization", "Bearer ${session.accessToken}")
+                .header("Prefer", "resolution=ignore-duplicates,return=minimal,missing=default")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException(errorMessage(response.body?.string().orEmpty(), response.code))
+            }
+        }
+    }
+
+    private fun forEachLegacyNotificationPage(session: StudentSession, before: String? = null, visit: (JSONArray) -> Unit) {
+        val pageSize = 200
+        var after: String? = null
+        while (true) {
+            val query = "order=id.asc&limit=$pageSize" +
+                (after?.let { "&id=gt.$it" } ?: "") +
+                (before?.let { "&created_at=lte.$it" } ?: "")
+            val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type", query)
+            if (page.length() == 0) return
+            visit(page)
+            val last = page.getJSONObject(page.length() - 1).getString("id")
+            if (page.length() < pageSize || last == after) return
+            after = last
+        }
+    }
+
+    fun markNotificationRead(session: StudentSession, notificationId: String): Result<Unit> = runCatching {
+        val id = java.util.UUID.fromString(notificationId).toString()
+        // Explicit feed scope prevents admins from marking other recipients' rows.
+        val page = legacyNotificationRows(session, "id,user_id,is_read,actor_id,kind,type", "id=eq.$id&limit=1")
+        val row = page.optJSONObject(0)
+        require(row != null && legacyNotificationVisible(session, row)) { "الإشعار غير متاح." }
+        if (!legacyNotificationIsRead(session, row)) writeLegacyNotificationReceipts(session, listOf(id))
+    }
+
+    fun markAllNotificationsRead(session: StudentSession, cutoff: String? = null): Result<Unit> = runCatching {
+        val before = cutoff?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() }
+            ?: java.time.Instant.now().toString()
+        forEachLegacyNotificationPage(session, before) { page ->
+            val ids = buildList {
+                for (i in 0 until page.length()) {
+                    val row = page.getJSONObject(i)
+                    if (legacyNotificationVisible(session, row) && !legacyNotificationIsRead(session, row)) add(row.getString("id"))
+                }
+            }
+            writeLegacyNotificationReceipts(session, ids)
+        }
     }
 
     fun updateAccountEmail(session: StudentSession, newEmail: String): Result<Unit> = runCatching {
@@ -1409,13 +1477,30 @@ class SupabaseApi {
     }
 
     fun socialRooms(session: StudentSession): Result<List<SocialRoomItem>> = runCatching {
-        val memberships=getArray(session,"student_social_room_members?select=room_id,member_role&user_id=eq.${session.userId}&limit=500")
-        val roles=mutableMapOf<String,String>(); val ids=mutableListOf<String>()
-        for(i in 0 until memberships.length()){ val o=memberships.getJSONObject(i); val id=o.optString("room_id"); if(id.isNotBlank()){ids+=id;roles[id]=o.optString("member_role","member")} }
-        if(ids.isEmpty()) return@runCatching emptyList()
-        val filter=ids.joinToString(",")
-        val arr=getArray(session,"student_social_rooms?select=*&id=in.($filter)&order=updated_at.desc&limit=500")
-        buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); add(SocialRoomItem(o.optString("id"),o.optString("owner_id"),o.optString("kind","group"),o.optString("name","مجموعة"),o.optString("description",""),nullable(o,"avatar_url"),nullable(o,"username"),o.optBoolean("is_public",true),roles[o.optString("id")]?:"member",o.optString("created_at"),o.optBoolean("members_can_text",o.optString("kind")=="group"),o.optBoolean("members_can_media",o.optString("kind")=="group"),o.optBoolean("members_can_files",o.optString("kind")=="group"))) } }
+        val fresh = runCatching{rpcArray(session,"student_social_rooms_beta_v2",JSONObject())}
+        val roles=mutableMapOf<String,String>()
+        val arr=fresh.getOrElse { unavailable ->
+            if(!missingChatBetaRpc(unavailable)) throw unavailable
+            val memberships=getArray(session,"student_social_room_members?select=room_id,member_role&user_id=eq.${session.userId}&limit=500")
+            val ids=mutableListOf<String>()
+            for(i in 0 until memberships.length()){val o=memberships.getJSONObject(i);val id=o.optString("room_id");if(id.isNotBlank()){ids+=id;roles[id]=o.optString("member_role")}}
+            if(ids.isEmpty())return@runCatching emptyList()
+            getArray(session,"student_social_rooms?select=*&id=in.(${ids.joinToString(",")})&order=updated_at.desc&limit=500")
+        }
+        buildList { for(i in 0 until arr.length()) {
+            val o=arr.getJSONObject(i); val kind=o.optString("kind","group")
+            add(SocialRoomItem(
+                id=o.optString("id"),ownerId=o.optString("owner_id"),kind=kind,name=o.optString("name","مجموعة"),
+                description=o.optString("description",""),avatarUrl=nullable(o,"avatar_url"),username=nullable(o,"username"),
+                isPublic=o.optBoolean("is_public",true),memberRole=o.optString("member_role").ifBlank{roles[o.optString("id")]?:"member"},
+                createdAt=o.optString("created_at"),membersCanText=o.optBoolean("members_can_text",kind=="group"),
+                membersCanMedia=o.optBoolean("members_can_media",kind=="group"),membersCanFiles=o.optBoolean("members_can_files",kind=="group"),
+                lastMessage=o.optString("last_message",""),lastMessageAt=nullable(o,"last_message_at"),unreadCount=o.optInt("unread_count"),
+                lastSenderId=nullable(o,"last_sender_id"),lastReadCount=o.optInt("last_read_count"),pinnedMessageId=nullable(o,"pinned_message_id"),
+                pinnedBody=nullable(o,"pinned_body"),pinnedMediaUrl=nullable(o,"pinned_media_url"),
+                pinnedMessageType=nullable(o,"pinned_message_type"),pinnedFileName=nullable(o,"pinned_file_name")
+            ))
+        } }
     }
 
     fun createSocialRoom(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
@@ -1429,9 +1514,23 @@ class SupabaseApi {
         raw.trim().trim('"').also { require(runCatching { java.util.UUID.fromString(it) }.isSuccess) { "تعذر تأكيد إنشاء المجموعة." } }
     }
 
-    fun pinChatMessage(session: StudentSession, conversationId: String, messageId: String?): Result<Unit> = runCatching {
-        rpcRaw(session,"student_pin_message",JSONObject().put("p_conversation",conversationId).put("p_message", messageId ?: JSONObject.NULL)); Unit
+    fun pinChatMessage(session: StudentSession, conversationId: String, messageId: String?,kind:String="direct"): Result<Unit> = runCatching {
+        rpcRaw(session,"student_pin_chat_beta",JSONObject().put("p_kind",kind).put("p_thread",conversationId).put("p_message", messageId ?: JSONObject.NULL)); Unit
     }
+
+    fun markRoomReadBeta(session:StudentSession,roomId:String,messageId:String):Result<Unit> = runCatching {
+        rpcRaw(session,"student_mark_room_read_beta",JSONObject().put("p_room",roomId).put("p_message",messageId));Unit
+    }
+
+    fun setChatTypingBeta(session:StudentSession,kind:String,threadId:String,typing:Boolean):Result<Unit> = runCatching {
+        rpcRaw(session,"student_set_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId).put("p_typing",typing));Unit
+    }
+    fun chatTypingBeta(session:StudentSession,kind:String,threadId:String):Result<List<ChatTypingUser>> = runCatching {
+        val rows=rpcArray(session,"student_get_chat_typing_beta",JSONObject().put("p_kind",kind).put("p_thread",threadId))
+        buildList { for(i in 0 until rows.length()){val o=rows.getJSONObject(i);add(ChatTypingUser(o.optString("user_id"),o.optString("full_name"),o.optString("expires_at")))} }
+    }
+    fun observeChatTypingBeta(session:StudentSession,threadId:String,onChange:()->Unit):Closeable =
+        observeMessageChanges(session,"student_chat_typing_beta","thread_id",threadId,onChange)
 
     fun addSocialRoomMember(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
         rpcRaw(session,"student_add_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
@@ -1470,19 +1569,31 @@ class SupabaseApi {
     }
 
     fun socialRoomMessages(session: StudentSession, roomId: String, limit: Int = 200, before: String? = null, beforeId: String? = null): Result<List<SocialRoomMessage>> = runCatching {
-        val cursor = if (before != null && beforeId != null) {
-            val time = java.net.URLEncoder.encode(before, "UTF-8")
-            val id = java.net.URLEncoder.encode(beforeId, "UTF-8")
-            "&or=(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
-        } else ""
-        val arr=getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
-        val senders=mutableSetOf<String>(); for(i in 0 until arr.length()) senders+=arr.getJSONObject(i).optString("sender_id")
+        val args=JSONObject().put("p_room",roomId).put("p_before",before ?: JSONObject.NULL).put("p_before_id",beforeId ?: JSONObject.NULL).put("p_limit",limit)
+        val arr=runCatching{rpcArray(session,"student_get_room_messages_beta_v2",args)}.getOrElse{
+            if(!missingChatBetaRpc(it))throw it
+            val cursor=if(before!=null&&beforeId!=null){
+                val time=java.net.URLEncoder.encode(before,"UTF-8");val id=java.net.URLEncoder.encode(beforeId,"UTF-8")
+                "&or=(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
+            }else ""
+            getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
+        }
+        val senders=mutableSetOf<String>();for(i in 0 until arr.length())senders+=arr.getJSONObject(i).optString("sender_id")
         val profiles=profileMap(session,senders.filter{it.isNotBlank()})
-        buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); val sid=o.optString("sender_id"); val p=profiles[sid]; add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"))) } }
+        buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i);val sid=o.optString("sender_id");val p=profiles[sid]
+            add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,
+                o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"),
+                o.optLong("file_size",-1L).takeIf{it>=0L},o.optInt("read_count",-1).takeIf{it>=0},nullable(o,"reply_body")))
+        } }
     }
 
-    fun sendSocialRoomMessage(session: StudentSession, roomId: String, body: String, type: String="text", mediaUrl: String?=null, fileName: String?=null, replyTo: String?=null): Result<String> = runCatching {
-        val raw=rpcRaw(session,"student_send_social_room_message",JSONObject().put("p_room",roomId).put("p_body",body).put("p_type",type).put("p_media_url",mediaUrl?:JSONObject.NULL).put("p_file_name",fileName?:JSONObject.NULL).put("p_reply_to",replyTo?:JSONObject.NULL)); raw.trim().trim('"')
+    fun sendSocialRoomMessage(session: StudentSession, roomId: String, body: String, type: String="text", mediaUrl: String?=null, fileName: String?=null, replyTo: String?=null,fileSize:Long?=null): Result<String> = runCatching {
+        val args=JSONObject().put("p_room",roomId).put("p_body",body).put("p_type",type).put("p_media_url",mediaUrl?:JSONObject.NULL).put("p_file_name",fileName?:JSONObject.NULL).put("p_reply_to",replyTo?:JSONObject.NULL)
+        val raw=runCatching{rpcRaw(session,"student_send_room_message_beta_v2",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL))}.getOrElse{
+            if(!missingChatBetaRpc(it))throw it
+            rpcRaw(session,"student_send_social_room_message",args)
+        }
+        raw.trim().trim('"')
     }
 
     fun editSocialRoomMessage(session: StudentSession, messageId: String, body: String): Result<Unit> = runCatching {
@@ -1494,7 +1605,7 @@ class SupabaseApi {
     }
 
     fun forwardSocialRoomMessage(session: StudentSession, roomId: String, message: SocialRoomMessage): Result<Unit> = runCatching {
-        sendSocialRoomMessage(session,roomId,message.body,message.messageType,message.mediaUrl,message.fileName,null).getOrThrow(); Unit
+        sendSocialRoomMessage(session,roomId,message.body,message.messageType,message.mediaUrl,message.fileName,null,message.fileSize).getOrThrow(); Unit
     }
 
     fun roomMessageReactionCount(session: StudentSession, messageId: String): Result<Int> = runCatching {
@@ -2461,16 +2572,15 @@ class SupabaseApi {
     }
 
     fun unreadNotificationCount(session: StudentSession): Result<Int> = smartNotificationUnread(session).recoverCatching {
-        getArray(session, "notifications?select=id,actor_id&is_read=eq.false&limit=1000").let { arr ->
-            var count = 0
-            for (i in 0 until arr.length()) {
-                val actor = nullable(arr.getJSONObject(i), "actor_id")
-                if (actor == null || actor != session.userId) count++
+        var count = 0
+        forEachLegacyNotificationPage(session) { page ->
+            for (i in 0 until page.length()) {
+                val row = page.getJSONObject(i)
+                if (legacyNotificationVisible(session, row) && !legacyNotificationIsRead(session, row)) count++
             }
-            count
         }
+        count
     }
-
 
     fun generateAcademicReport(
         session: StudentSession,

@@ -265,7 +265,17 @@ data class SocialRoomItem(
     val createdAt: String = "",
     val membersCanText: Boolean = kind == "group",
     val membersCanMedia: Boolean = kind == "group",
-    val membersCanFiles: Boolean = kind == "group"
+    val membersCanFiles: Boolean = kind == "group",
+    val lastMessage: String = "",
+    val lastMessageAt: String? = null,
+    val unreadCount: Int = 0,
+    val lastSenderId: String? = null,
+    val lastReadCount: Int = 0,
+    val pinnedMessageId: String? = null,
+    val pinnedBody: String? = null,
+    val pinnedMediaUrl: String? = null,
+    val pinnedMessageType: String? = null,
+    val pinnedFileName: String? = null
 ) {
     val canManage: Boolean get() = memberRole == "owner" || memberRole == "admin"
     fun canSend(type: String): Boolean = canManage || when (type) {
@@ -302,7 +312,10 @@ data class SocialRoomMessage(
     val mediaUrl: String?,
     val fileName: String?,
     val replyTo: String?,
-    val createdAt: String
+    val createdAt: String,
+    val fileSize: Long? = null,
+    val readCount: Int? = null,
+    val replyBody: String? = null
 )
 
 data class EducationStage(
@@ -792,3 +805,6 @@ data class RemoteActionDefinition(
 
 
 data class FollowRequestItem(val id:String,val sender:ProfileSearchItem)
+
+
+data class ChatTypingUser(val userId:String,val fullName:String,val expiresAt:String)
