@@ -55,8 +55,8 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
 val studentFeatureZone: ZoneId = ZoneId.of("Asia/Baghdad")
 
 // PostgreSQL timestamps may use Z or +00:00. UTC is stored; Baghdad is a display zone.
-fun featureInstant(value: String?): Instant? = value?.takeIf(String::isNotBlank)?.let {
-    runCatching { Instant.parse(it) }.recoverCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
+fun featureInstant(value: String?): Instant? = value?.takeIf(String::isNotBlank)?.let { raw ->
+    runCatching { Instant.parse(raw) }.recoverCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
 }
 
 data class StudentFeatureControl(
