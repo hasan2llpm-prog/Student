@@ -1079,7 +1079,8 @@ private fun WritingSection(api: SupabaseApi, session: StudentSession) {
                 value = answer,
                 onValueChange = { answer = it.take(5000); checked = false },
                 label = { Text("اكتب إجابتك بالإنجليزية") },
-                minLines = 8,
+                minLines = 4,
+                maxLines = 8,
                 modifier = Modifier.fillMaxWidth()
             )
         }

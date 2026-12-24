@@ -23,7 +23,8 @@ fun SettingsScreen(
     profile: StudentProfile?,
     offlineMode: Boolean,
     onRefresh: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onOpenSupport: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var dataSaver by remember { mutableStateOf(true) }
@@ -64,10 +65,11 @@ fun SettingsScreen(
 
     if (emailDialog) {
         AlertDialog(
+            modifier = Modifier.imePadding().navigationBarsPadding(),
             onDismissRequest = { if (!busy) emailDialog = false },
             title = { Text("تغيير البريد الإلكتروني") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("قد يطلب Student تأكيد البريد الجديد قبل اعتماده.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = newEmail,
@@ -100,10 +102,11 @@ fun SettingsScreen(
 
     if (passwordDialog) {
         AlertDialog(
+            modifier = Modifier.imePadding().navigationBarsPadding(),
             onDismissRequest = { if (!busy) passwordDialog = false },
             title = { Text("تغيير كلمة المرور") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = newPassword,
                         onValueChange = { newPassword = it.take(128) },
@@ -146,7 +149,7 @@ fun SettingsScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(18.dp),
+        Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("إعدادات Student", style = MaterialTheme.typography.headlineSmall)
@@ -211,6 +214,12 @@ fun SettingsScreen(
             },
             modifier = Modifier.fillMaxWidth()
         ) { Text("إرسال رابط استعادة كلمة المرور للبريد") }
+
+        SettingsInfoSection(
+            canOpenInternalSupport = profile?.isVerified == true || profile?.role == "admin",
+            onOpenSupport = onOpenSupport,
+            onError = { message = it }
+        )
 
         OutlinedButton(onClick = { logoutConfirm = true }, modifier = Modifier.fillMaxWidth()) {
             Text("تسجيل الخروج")

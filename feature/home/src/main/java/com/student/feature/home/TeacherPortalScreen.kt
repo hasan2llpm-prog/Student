@@ -36,9 +36,9 @@ fun TeacherPortalScreen(api: SupabaseApi, session: StudentSession, profile: Stud
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 14.dp)
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -80,8 +80,8 @@ fun TeacherPortalScreen(api: SupabaseApi, session: StudentSession, profile: Stud
         OutlinedTextField(fullName, { fullName = it.take(100) }, label = { Text("الاسم الكامل") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(subject, { subject = it.take(100) }, label = { Text("مادة التدريس") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(stage, { stage = it.take(100) }, label = { Text("المرحلة التي تدرّسها") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(experience, { experience = it.take(1000) }, label = { Text("الخبرة") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-        OutlinedTextField(note, { note = it.take(1000) }, label = { Text("ملاحظات إضافية") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        OutlinedTextField(experience, { experience = it.take(1000) }, label = { Text("الخبرة") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+        OutlinedTextField(note, { note = it.take(1000) }, label = { Text("ملاحظات إضافية") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
         Button(
             onClick = {
                 if (busy || fullName.isBlank() || subject.isBlank() || stage.isBlank()) return@Button
@@ -123,7 +123,7 @@ private fun TeacherEducationPublisher(api: SupabaseApi, session: StudentSession,
             OutlinedTextField(subjectId, { subjectId = it.trim().take(80) }, label = { Text("Subject ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(universityLevelId, { universityLevelId = it.trim().take(80) }, label = { Text("University Level ID — اختياري") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(title, { title = it.take(160) }, label = { Text("عنوان الدرس") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(description, { description = it.take(4000) }, label = { Text("الشرح") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+            OutlinedTextField(description, { description = it.take(4000) }, label = { Text("الشرح") }, modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 8)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("text", "link", "video", "pdf").forEach { value ->
                     FilterChip(selected = materialType == value, onClick = { materialType = value }, label = { Text(value) })

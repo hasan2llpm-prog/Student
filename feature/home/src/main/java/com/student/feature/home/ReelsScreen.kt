@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
@@ -143,7 +145,7 @@ fun ReelsScreen(
     if (uploadOpen) {
         ModalBottomSheet(onDismissRequest = { if (!loading) { uploadOpen = false; selectedVideo = null; uploadCaption = "" } }) {
             Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("معاينة الريل", fontSize = 20.sp, fontWeight = FontWeight.Black)
@@ -710,7 +712,7 @@ private fun ReelCommentsSheet(
     }
 
     ModalBottomSheet(onDismissRequest = { if (!busy && deleteConfirm == null) onDismiss() }) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 680.dp).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().heightIn(max = 680.dp)) {
             Text("التعليقات", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), fontWeight = FontWeight.Black, fontSize = 19.sp)
             if (busy && comments.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
@@ -875,7 +877,7 @@ private fun ReelShareSheet(
 
     ModalBottomSheet(onDismissRequest = { if (!sending) onDismiss() }) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 700.dp).navigationBarsPadding().padding(bottom = 8.dp)
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().heightIn(max = 700.dp).padding(bottom = 8.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

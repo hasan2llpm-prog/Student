@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -25,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -143,11 +146,12 @@ private fun CreateRoomDialog(api: SupabaseApi, session: StudentSession, onDismis
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     AlertDialog(
+        modifier = Modifier.imePadding().navigationBarsPadding(),
         onDismissRequest = { if(!busy) onDismiss() },
         title = { Text(if(confirm) "تأكيد الإنشاء" else "إنشاء غرفة", fontWeight = FontWeight.Black) },
         text = {
             if(confirm) Text("تأكيد إنشاء الغرفة؟")
-            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it.take(60) }, label = { Text("اسم الغرفة") }, singleLine = true)
                 OutlinedTextField(description, { description = it.take(240) }, label = { Text("الوصف — اختياري") }, minLines = 2)
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -278,7 +282,8 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
         if (granted) scope.launch { if (canSpeak) runCatching { voiceRoom?.localParticipant?.setMicrophoneEnabled(true) }.onSuccess { micOn=true } }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF11131A))) {
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Box(Modifier.fillMaxSize().background(Color(0xFF11131A)).imePadding().navigationBarsPadding()) {
         backgroundUrl?.let { AsyncImage(it,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop) }
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=if(backgroundUrl==null).05f else .48f)))
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -301,12 +306,12 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
-                    MembersSidebar(members=members,session=session,onOpenProfile=onOpenProfile,onFollow={member->
+                    if (!keyboardVisible) MembersSidebar(members=members,session=session,onOpenProfile=onOpenProfile,onFollow={member->
                         scope.launch { val next=!member.isFollowing; withContext(Dispatchers.IO){api.setFollowing(session,member.userId,next)}.onSuccess{refreshMembers()}.onFailure{message=friendlyRoomError(it.message)} }
                     })
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            MicSeats(
+                            if (!keyboardVisible) MicSeats(
                                 members=members, unlockedMics=unlockedMics, isOwner=isOwner, speakingUserIds=speakingUserIds,
                                 onSeatClick={slot,occupant,locked->
                                     when {
@@ -349,7 +354,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
                             }
 
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp).imePadding().navigationBarsPadding(),
+                                Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),
                                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)
                             ){
                                 OutlinedTextField(

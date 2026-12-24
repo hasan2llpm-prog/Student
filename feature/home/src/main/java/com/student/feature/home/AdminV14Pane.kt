@@ -2,6 +2,8 @@ package com.student.feature.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,14 +38,14 @@ fun AdminV14Pane(api: SupabaseApi, session: StudentSession, onMessage: (String)-
     fun refresh(){scope.launch{busy=true;val a=withContext(Dispatchers.IO){api.v14FeatureControls(session)};val b=withContext(Dispatchers.IO){api.adminVerificationRequests(session)};val c=withContext(Dispatchers.IO){api.socialRoomSettings(session)};val d=withContext(Dispatchers.IO){api.adminSupportTickets(session)};a.onSuccess{flags=it};b.onSuccess{requests=it};c.onSuccess{settings=it;groupPrice=it.groupPriceDiamonds.toString();channelPrice=it.channelPriceDiamonds.toString();maxMembers=it.maxMembers.toString()};d.onSuccess{supportTickets=it};busy=false}}
     LaunchedEffect(Unit){refresh()}
 
-    review?.let{(r,approve)->AlertDialog(onDismissRequest={review=null},title={Text(if(approve)"قبول طلب التوثيق" else "رفض طلب التوثيق")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Text(r.fullName,fontWeight=FontWeight.Black);Text("${r.governorate} • ${r.schoolName.ifBlank{"لا مدرسة"}} • ${r.universityName.ifBlank{"لا جامعة"}}",color=StudentMuted);if(r.reason.isNotBlank())Text("السبب: ${r.reason}");OutlinedTextField(note,{note=it.take(1000)},label={Text("ملاحظة الإدارة")},modifier=Modifier.fillMaxWidth(),minLines=2)}},confirmButton={Button(onClick={scope.launch{busy=true;val x=withContext(Dispatchers.IO){api.adminReviewVerificationRequest(session,r.id,approve,note)};busy=false;x.onSuccess{onMessage(if(approve)"تم توثيق الحساب." else "تم رفض الطلب.");review=null;note="";refresh()}.onFailure{onMessage(it.message?:"تعذر تنفيذ الطلب.")}}}){Text("تأكيد")}},dismissButton={TextButton(onClick={review=null}){Text("إلغاء")}})}
+    review?.let{(r,approve)->AlertDialog(modifier=Modifier.imePadding().navigationBarsPadding(),onDismissRequest={review=null},title={Text(if(approve)"قبول طلب التوثيق" else "رفض طلب التوثيق")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(r.fullName,fontWeight=FontWeight.Black);Text("${r.governorate} • ${r.schoolName.ifBlank{"لا مدرسة"}} • ${r.universityName.ifBlank{"لا جامعة"}}",color=StudentMuted);if(r.reason.isNotBlank())Text("السبب: ${r.reason}");OutlinedTextField(note,{note=it.take(1000)},label={Text("ملاحظة الإدارة")},modifier=Modifier.fillMaxWidth(),minLines=2)}},confirmButton={Button(onClick={scope.launch{busy=true;val x=withContext(Dispatchers.IO){api.adminReviewVerificationRequest(session,r.id,approve,note)};busy=false;x.onSuccess{onMessage(if(approve)"تم توثيق الحساب." else "تم رفض الطلب.");review=null;note="";refresh()}.onFailure{onMessage(it.message?:"تعذر تنفيذ الطلب.")}}}){Text("تأكيد")}},dismissButton={TextButton(onClick={review=null}){Text("إلغاء")}})}
 
     supportReplyTo?.let { t ->
         AlertDialog(
         modifier = Modifier.imePadding().navigationBarsPadding(),
             onDismissRequest = { supportReplyTo = null },
             title = { Text("رد على طلب الدعم") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(t.subject, fontWeight = FontWeight.Black); Text(t.message, color = StudentMuted); OutlinedTextField(supportReply,{supportReply=it.take(5000)},label={Text("رد الإدارة")},modifier=Modifier.fillMaxWidth(),minLines=3) } },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(t.subject, fontWeight = FontWeight.Black); Text(t.message, color = StudentMuted); OutlinedTextField(supportReply,{supportReply=it.take(5000)},label={Text("رد الإدارة")},modifier=Modifier.fillMaxWidth(),minLines=3,maxLines=6) } },
             confirmButton = { Button(onClick = { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.adminAnswerSupportTicket(session,t.id,supportReply,false)}; busy=false; r.onSuccess{onMessage("تم إرسال رد الدعم.");supportReplyTo=null;supportReply="";refresh()}.onFailure{onMessage(it.message?:"تعذر إرسال الرد.")} } }, enabled=supportReply.isNotBlank()&&!busy) { Text("إرسال الرد") } },
             dismissButton = { TextButton(onClick={supportReplyTo=null}){Text("إلغاء")} }
         )
@@ -59,7 +61,7 @@ fun AdminV14Pane(api: SupabaseApi, session: StudentSession, onMessage: (String)-
                 items(requests,key={it.id}){r->StudentOutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(r.fullName,fontWeight=FontWeight.Black);Text("${r.governorate} • ${r.schoolName.ifBlank{"—"}} • ${r.universityName.ifBlank{"—"}}",color=StudentMuted);if(r.reason.isNotBlank())Text(r.reason);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={note="";review=r to true},modifier=Modifier.weight(1f)){Text("قبول")};OutlinedButton(onClick={note="";review=r to false},modifier=Modifier.weight(1f)){Text("رفض")}}}}}
                 if(requests.isEmpty()&&!busy)item{Text("لا توجد طلبات توثيق معلقة.",Modifier.padding(14.dp),color=StudentMuted)}
             }
-            2->Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            2->Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("أسعار إنشاء القنوات والمجموعات",fontWeight=FontWeight.Black)
                 Text("يتم الخصم مباشرة من رصيد الألماس للحساب الموثق. الأدمن لا يُخصم منه.",color=StudentMuted)
                 OutlinedTextField(groupPrice,{groupPrice=it.filter(Char::isDigit).take(7)},label={Text("سعر المجموعة بالماس")},modifier=Modifier.fillMaxWidth())

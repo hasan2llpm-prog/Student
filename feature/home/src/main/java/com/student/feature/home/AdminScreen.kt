@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -355,7 +357,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
             "ai" -> AdminAiAlertsPane(api, session, aiAlerts, { refresh() }) { message = it }
 
             "broadcast" -> Column(
-                Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 4.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp, horizontal = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("نشر إشعار للجميع", fontWeight = FontWeight.Black, fontSize = 19.sp, color = StudentText)
@@ -371,7 +373,8 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                     onValueChange = { broadcastBody = it },
                     label = { Text("النص") },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 4
+                    minLines = 4,
+                    maxLines = 8
                 )
                 Button(
                     onClick = {
@@ -451,6 +454,7 @@ private fun AdminGiftDialog(
     }
 
     AlertDialog(
+        modifier = Modifier.imePadding().navigationBarsPadding(),
         onDismissRequest = onDismiss,
         title = {
             Column {
@@ -459,7 +463,7 @@ private fun AdminGiftDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("إدارة الحساب والهدايا", color = StudentMuted, fontSize = 12.sp)
                 TabRow(selectedTabIndex = giftTab, containerColor = Color.Transparent, contentColor = StudentBlue) {
                     Tab(selected = giftTab == 0, onClick = { giftTab = 0 }, text = { Text("توثيق", fontSize = 11.sp) })

@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -81,7 +83,7 @@ fun AdminOperationsPane(api: SupabaseApi, session: StudentSession, onMessage: (S
             onDismissRequest = { if (!busy) { reviewTeacher = null; note = "" } },
             title = { Text(if (approve) "تأكيد قبول المدرس" else "تأكيد رفض الطلب") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${request.fullName} — ${request.subject}")
                     if (approve) Text("عند الموافقة سيتحول الدور إلى مدرس ويُمنح التوثيق الأحمر تلقائيًا.", color = StudentMuted)
                     OutlinedTextField(note, { note = it.take(500) }, label = { Text("ملاحظة الإدارة") }, modifier = Modifier.fillMaxWidth())
@@ -128,10 +130,11 @@ fun AdminOperationsPane(api: SupabaseApi, session: StudentSession, onMessage: (S
 
     storeAction?.let { action ->
         AlertDialog(
+            modifier = Modifier.imePadding().navigationBarsPadding(),
             onDismissRequest = { if (!busy) { storeAction = null; storeNote = "" } },
             title = { Text(action.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(action.message)
                     if (action.kind == "agency") {
                         OutlinedTextField(
@@ -311,7 +314,7 @@ private fun LearnEnglishAdmin(api: SupabaseApi, session: StudentSession, busy: B
     var arabic by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("مفردات") }
     var level by remember { mutableStateOf("all") }
-    Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("إضافة محتوى Learn English", fontWeight = FontWeight.Black)
         OutlinedTextField(title, { title = it.take(120) }, label = { Text("العنوان") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(english, { english = it.take(2000) }, label = { Text("النص الإنجليزي") }, modifier = Modifier.fillMaxWidth(), minLines = 2)

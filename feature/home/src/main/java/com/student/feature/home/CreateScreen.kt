@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -263,7 +265,7 @@ fun CreateScreen(api: SupabaseApi, session: StudentSession, onDone: () -> Unit) 
     }
 
     Column(
-        Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(18.dp),
+        Modifier.fillMaxSize().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("نشر في المجتمع", style = MaterialTheme.typography.headlineSmall)
@@ -275,7 +277,7 @@ fun CreateScreen(api: SupabaseApi, session: StudentSession, onDone: () -> Unit) 
                 drafts.edit().putString("community_post_text", text).apply()
             },
             label = { Text("ماذا تريد أن تنشر؟") },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 220.dp),
             enabled = !busy
         )
         OutlinedButton(

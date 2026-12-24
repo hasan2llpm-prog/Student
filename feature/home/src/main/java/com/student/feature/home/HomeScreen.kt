@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -235,7 +236,9 @@ fun HomeScreen(
         StudentRoute.LEARN_ENGLISH, StudentRoute.ENGLISH_ACADEMY, StudentRoute.ROOMS, StudentRoute.REMOTE_ACTION, StudentRoute.REMOTE_SCREEN
     )
     val showTopBar = nativeConfig.bool("navigation.show_top_bar", true) && (routeKey in topRoutes || route == StudentRoute.WALLET) && route !in immersiveRoutes
-    val showBottomBar = nativeConfig.bool("navigation.show_bottom_bar", true) && routeKey in bottomRoutes && route !in immersiveRoutes
+    // Hide nonessential navigation while the IME uses the screen; the route's composer stays accessible.
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val showBottomBar = !keyboardVisible && nativeConfig.bool("navigation.show_bottom_bar", true) && routeKey in bottomRoutes && route !in immersiveRoutes
 
     val pullRefreshConnection = remember(route) {
         object : NestedScrollConnection {
@@ -358,7 +361,7 @@ fun HomeScreen(
                         }
                     }
                     StudentRoute.ADMIN -> AdminScreen(api, session, profile, onBack = { goBack() })
-                    StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely)
+                    StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely, onOpenSupport = { navigate(StudentRoute.SUPPORT) })
                     StudentRoute.REELS -> ReelsScreen(api, session, initialReelId = initialReelId, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.ROOMS -> RoomsScreen(api, session, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.REMOTE_ACTION -> RemoteActionScreen(api, session, remoteActionKey.orEmpty(), onBack = { goBack() })
