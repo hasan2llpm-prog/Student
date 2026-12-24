@@ -422,8 +422,12 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
         if (connected && canSpeak==publishGranted) stageSyncRequested=null
         if(joined && connected && canSpeak!=publishGranted && stageSyncRequested!=canSpeak){
             stageSyncRequested=canSpeak
-            runCatching{voiceRoom?.localParticipant?.setMicrophoneEnabled(false)}
-            disconnectAudio();connectVoice()
+            // The reconnect itself must survive this effect's connected-state
+            // key change. Screen disposal still cancels the remembered scope.
+            scope.launch {
+                runCatching{voiceRoom?.localParticipant?.setMicrophoneEnabled(false)}
+                disconnectAudio();connectVoice()
+            }
         }
     }
     LaunchedEffect(feed.size) {

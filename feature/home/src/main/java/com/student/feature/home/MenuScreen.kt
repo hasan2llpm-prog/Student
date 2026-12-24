@@ -28,6 +28,7 @@ fun MenuScreen(
     onEducation: () -> Unit,
     onStudentAi: () -> Unit,
     onFileReader: () -> Unit,
+    onGamesHub: () -> Unit,
     onLearnEnglish: () -> Unit,
     onTeacherPortal: () -> Unit,
     onSuggestions: () -> Unit,
@@ -74,6 +75,7 @@ fun MenuScreen(
         if (visible(StudentFeature.FILE_READER)) {
             item { MenuEntry(Icons.Rounded.MenuBook, "قارئ الملفات", onFileReader) }
         }
+        if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, "ساحة التحديات", onGamesHub) }
         item { MenuEntry(Icons.Rounded.Badge, "نظام المدرس", onTeacherPortal) }
         if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, "المتجر", onStore) }
         if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, "محفظة الألماس", onWallet) }

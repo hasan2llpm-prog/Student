@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 enum class StudentRoute {
     HOME, SEARCH, CREATE, SAVED, MENU,
     PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, WALLET, ADMIN, SETTINGS, STORIES,
-    STUDENT_AI, ASK_AI, FILE_READER, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
+    STUDENT_AI, ASK_AI, FILE_READER, GAMES_HUB, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
 }
 
 // Shared destination mapping: guarded even when entered via a notification or old deep link.
@@ -58,6 +58,7 @@ private fun StudentRoute.feature(): StudentFeature? = when (this) {
     StudentRoute.STORE -> StudentFeature.STORE
     StudentRoute.WALLET -> StudentFeature.DIAMONDS
     StudentRoute.FILE_READER -> StudentFeature.FILE_READER
+    StudentRoute.GAMES_HUB -> StudentFeature.GAME_HUB
     StudentRoute.EDUCATION -> StudentFeature.EDUCATION
     else -> null
 }
@@ -76,6 +77,11 @@ internal fun studentFeatureForTarget(value: String): StudentFeature? {
         route in setOf("store","shop","order") -> StudentFeature.STORE
         route in setOf("wallet","diamonds","diamond","diamond_wallet") -> StudentFeature.DIAMONDS
         route in setOf("reader","file_reader","interactive_reader","files") -> StudentFeature.FILE_READER
+        route in setOf("game","games","game_hub","games_hub","language_games") -> StudentFeature.GAME_HUB
+        route in setOf("guess_game","guessing","oxford_game") -> StudentFeature.GUESS_GAME
+        route in setOf("word_duel","duel") -> StudentFeature.WORD_DUEL
+        route in setOf("context_run","speed_run") -> StudentFeature.CONTEXT_RUN
+        route in setOf("listen_spell","spelling") -> StudentFeature.LISTEN_SPELL
         route in setOf("speech","tts","pronunciation") -> StudentFeature.SPEECH
         route in setOf("education","lesson","subject") -> StudentFeature.EDUCATION
         else -> null
@@ -177,6 +183,7 @@ fun HomeScreen(
             "store" in v || "order" in v -> StudentRoute.STORE
             "reel" in v -> StudentRoute.REELS
             v in setOf("file_reader", "reader", "interactive_reader") -> StudentRoute.FILE_READER
+            studentFeatureForTarget(v) in setOf(StudentFeature.GAME_HUB, StudentFeature.GUESS_GAME, StudentFeature.WORD_DUEL, StudentFeature.CONTEXT_RUN, StudentFeature.LISTEN_SPELL) -> StudentRoute.GAMES_HUB
             "education" in v || "lesson" in v || "subject" in v -> StudentRoute.EDUCATION
             "profile" in v || "follow" in v -> StudentRoute.PUBLIC_PROFILE
             "admin" in v || "teacher_request" in v -> StudentRoute.ADMIN
@@ -212,6 +219,7 @@ fun HomeScreen(
                 StudentFeature.STORE -> StudentRoute.STORE
                 StudentFeature.DIAMONDS -> StudentRoute.WALLET
                 StudentFeature.FILE_READER -> StudentRoute.FILE_READER
+                StudentFeature.GAME_HUB, StudentFeature.GUESS_GAME, StudentFeature.WORD_DUEL, StudentFeature.CONTEXT_RUN, StudentFeature.LISTEN_SPELL -> StudentRoute.GAMES_HUB
                 StudentFeature.EDUCATION -> StudentRoute.EDUCATION
                 else -> null
             }
@@ -243,6 +251,7 @@ fun HomeScreen(
             "wallet" in lower -> navigate(StudentRoute.WALLET)
             "store" in lower || "order" in lower -> navigate(StudentRoute.STORE)
             lower.removePrefix("student://") in setOf("file_reader", "reader", "interactive_reader") -> navigate(StudentRoute.FILE_READER)
+            studentFeatureForTarget(lower) in setOf(StudentFeature.GAME_HUB, StudentFeature.GUESS_GAME, StudentFeature.WORD_DUEL, StudentFeature.CONTEXT_RUN, StudentFeature.LISTEN_SPELL) -> navigate(StudentRoute.GAMES_HUB)
             "education" in lower || "lesson" in lower || "subject" in lower -> navigate(StudentRoute.EDUCATION)
             "admin" in lower || "teacher_request" in lower -> navigate(StudentRoute.ADMIN)
             "report" in lower || "academic" in lower -> navigate(StudentRoute.ACADEMIC_REPORTS)
@@ -304,6 +313,7 @@ fun HomeScreen(
         StudentRoute.STUDENT_AI -> "الترجمة"
         StudentRoute.ASK_AI -> "Ask AI"
         StudentRoute.FILE_READER -> "قارئ الملفات"
+        StudentRoute.GAMES_HUB -> "ساحة التحديات"
         StudentRoute.LEARN_ENGLISH -> "Learn English"
         StudentRoute.ENGLISH_ACADEMY -> "English"
         StudentRoute.ACADEMIC_REPORTS -> "التقارير الأكاديمية"
@@ -325,7 +335,7 @@ fun HomeScreen(
     val topRoutes = nativeConfig.strings("navigation.top_bar_routes", defaultTopRoutes).map { it.lowercase() }
     val bottomRoutes = (nativeConfig.strings("navigation.bottom_bar_routes", defaultBottomRoutes).map { it.lowercase() } + listOf("home", "search", "store", "reels", "messages")).distinct()
     val immersiveRoutes = setOf(
-        StudentRoute.MESSAGES, StudentRoute.REELS, StudentRoute.STUDENT_AI, StudentRoute.FILE_READER,
+        StudentRoute.MESSAGES, StudentRoute.REELS, StudentRoute.STUDENT_AI, StudentRoute.FILE_READER, StudentRoute.GAMES_HUB,
         StudentRoute.LEARN_ENGLISH, StudentRoute.ENGLISH_ACADEMY, StudentRoute.ROOMS, StudentRoute.REMOTE_ACTION, StudentRoute.REMOTE_SCREEN
     )
     val showTopBar = nativeConfig.bool("navigation.show_top_bar", true) && (routeKey in topRoutes || route == StudentRoute.WALLET) && route !in immersiveRoutes
@@ -455,6 +465,7 @@ fun HomeScreen(
                         onOpenAcademicReports = { navigate(StudentRoute.ACADEMIC_REPORTS) },
                         onOpenAskAi = { navigate(StudentRoute.ASK_AI) },
                         onOpenFileReader = { navigate(StudentRoute.FILE_READER) },
+                        onOpenGamesHub = { navigate(StudentRoute.GAMES_HUB) },
                         onOpenReels = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) },
                         onOpenRooms = { navigate(StudentRoute.ROOMS) },
                         onOpenRemoteTarget = { target -> openNotificationTarget(target) },
@@ -482,6 +493,7 @@ fun HomeScreen(
                         onEducation = { openEducation() },
                         onStudentAi = { navigate(StudentRoute.STUDENT_AI) },
                         onFileReader = { navigate(StudentRoute.FILE_READER) },
+                        onGamesHub = { navigate(StudentRoute.GAMES_HUB) },
                         onLearnEnglish = { navigate(StudentRoute.LEARN_ENGLISH) },
                         onTeacherPortal = { navigate(StudentRoute.TEACHER_PORTAL) },
                         onSuggestions = { navigate(StudentRoute.SUGGESTIONS) },
@@ -517,6 +529,7 @@ fun HomeScreen(
                     StudentRoute.STUDENT_AI -> StudentAiScreen(api, session)
                     StudentRoute.ASK_AI -> AskAiScreen(api, session)
                     StudentRoute.FILE_READER -> InteractiveFileReaderScreen(api, session, onBack = { goBack() })
+                    StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, onBack = { goBack() })
                     StudentRoute.LEARN_ENGLISH -> EnglishAcademyScreen(api, session, "hub")
                     StudentRoute.ENGLISH_ACADEMY -> EnglishAcademyScreen(api, session, englishSectionKey)
                     StudentRoute.ACADEMIC_REPORTS -> AcademicReportsScreen(api, session)

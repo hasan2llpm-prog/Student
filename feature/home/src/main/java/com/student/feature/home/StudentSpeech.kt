@@ -23,16 +23,23 @@ class StudentSpeechController(
         return false
     }
     private var engine: TextToSpeech? = null
-    private var ready = false
+    var isReady by mutableStateOf(false)
+        private set
+    var initializationFailed by mutableStateOf(false)
+        private set
+    @Volatile private var disposed = false
     private var pending: Triple<String, String, String>? = null
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) {
-                pending?.let { (text, accent, speed) ->
-                    pending = null
-                    if (isActive) speak(text, accent, speed)
+            if (!disposed) {
+                isReady = status == TextToSpeech.SUCCESS
+                initializationFailed = !isReady
+                if (isReady) {
+                    pending?.let { (text, accent, speed) ->
+                        pending = null
+                        if (isActive) speak(text, accent, speed)
+                    }
                 }
             }
         }
@@ -45,7 +52,7 @@ class StudentSpeechController(
         // A visible but unavailable feature has shown its gate, not a device error.
         if (!requestAccess()) return isVisible
         if (text.isBlank()) return false
-        if (!ready) {
+        if (!isReady) {
             pending = Triple(text, accent, speed)
             return true
         }
@@ -63,7 +70,7 @@ class StudentSpeechController(
 
             // Prefer a high-quality local voice so pronunciation keeps working offline.
             val voice = candidates
-                .filter { !it.isNetworkConnectionRequired }
+                 .filter { !it.isNetworkConnectionRequired }
                 .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency })
                 .firstOrNull()
                 ?: candidates.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency }).firstOrNull()
@@ -82,8 +89,34 @@ class StudentSpeechController(
         return true
     }
 
+    /**
+     * Game-only offline path: require the engine and an installed local voice of
+     * the requested accent. Do not queue a word while the engine initializes or
+     * silently fall back to network speech, because the practice timer starts only
+     * when the platform has accepted an actual local pronunciation request.
+     */
+    fun speakOffline(text: String, accent: String, speed: String = "normal"): Boolean {
+        if (!requestAccess() || !isReady || disposed || text.isBlank()) return false
+        val locale = if (accent.equals("british", true)) Locale.UK else Locale.US
+        val tts = engine ?: return false
+        return runCatching {
+            val voice = tts.voices.orEmpty()
+                 .filter { !it.isNetworkConnectionRequired &&
+                    it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true &&
+                    it.locale.language.equals("en", true) && it.locale.country.equals(locale.country, true) }
+                .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency })
+                .firstOrNull() ?: return@runCatching false
+            // setVoice also selects its locale; avoid setLanguage first, which could
+            // select and start downloading an unrelated default voice.
+            if (tts.setVoice(voice) != TextToSpeech.SUCCESS) return@runCatching false
+            tts.setPitch(1.0f)
+            tts.setSpeechRate(when (speed.lowercase()) { "slow" -> 0.64f; "fast" -> 1.22f; else -> 1.0f })
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "student-game-" + System.nanoTime()) == TextToSpeech.SUCCESS
+        }.getOrDefault(false)
+    }
+
     fun stop() { engine?.stop(); pending = null }
-    fun shutdown() { engine?.stop(); engine?.shutdown(); engine = null; ready = false; pending = null }
+    fun shutdown() { disposed = true; engine?.stop(); engine?.shutdown(); engine = null; isReady = false; pending = null }
 }
 
 @Composable

@@ -9,6 +9,10 @@
     <!-- Narrow Android 11+ package visibility for the official downloadable font provider. -->
     <queries>
         <provider android:authorities="com.google.android.gms.fonts" />
+        <!-- Android 11+ package visibility for the installed text-to-speech engine. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application

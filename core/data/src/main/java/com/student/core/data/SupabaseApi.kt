@@ -1627,6 +1627,64 @@ class SupabaseApi {
         rpcRaw(session,"student_admin_answer_support_ticket",JSONObject().put("p_id",id).put("p_reply",reply).put("p_close",close)); Unit
     }
 
+    // Optional server-verified game rewards, dormant until the owner enables the feature and rules.
+    private fun gameInts(o: JSONObject, key: String): List<Int> = o.optJSONArray(key)?.let { a -> List(a.length()){a.getInt(it)} } ?: emptyList()
+    private fun parseOxfordGameQuestion(o: JSONObject): OxfordGameQuestion {
+        val a=o.getJSONArray("choices"); val choices=List(a.length()){a.getString(it)}
+        check(choices.size==4 && choices.distinct().size==4)
+        return OxfordGameQuestion(o.getString("question_id"),choices,o.getString("clue"),o.getString("clue_type"),o.getInt("round_number"),o.getInt("total_questions"),o.getLong("server_now_ms"),o.getLong("deadline_ms"),gameInts(o,"eliminated_indexes"),nullable(o,"translation"),o.optInt("fifty_fifty_cost"),o.optInt("translation_cost"),nullable(o,"clue_source"),nullable(o,"clue_attribution"))
+    }
+    fun startOxfordGame(session:StudentSession):Result<OxfordGameRound> = runCatching {
+        val o=parseObjectFromRpc(rpcRaw(session,"student_oxford_game_start_beta",JSONObject()))
+        OxfordGameRound(o.getString("round_id"),o.optJSONObject("question")?.let(::parseOxfordGameQuestion),o.getInt("score"),o.getLong("balance"),o.getString("status"))
+    }
+    fun answerOxfordGame(session:StudentSession,roundId:String,questionId:String,choiceIndex:Int?):Result<OxfordGameAnswer> = runCatching {
+        val o=parseObjectFromRpc(rpcRaw(session,"student_oxford_game_answer_beta",JSONObject().put("p_round_id",roundId).put("p_question_id",questionId).put("p_choice_index",choiceIndex ?: JSONObject.NULL)))
+        OxfordGameAnswer(o.getString("round_id"),o.getString("question_id"),o.getInt("correct_index"),o.getBoolean("correct"),o.getBoolean("timed_out"),o.getInt("score"),o.optJSONObject("next_question")?.let(::parseOxfordGameQuestion),o.getBoolean("completed"))
+    }
+    fun useOxfordGameHint(session:StudentSession,roundId:String,questionId:String,hint:String):Result<OxfordGameHint> = runCatching {
+        require(hint in setOf("fifty_fifty","translation"))
+        val o=parseObjectFromRpc(rpcRaw(session,"student_oxford_game_hint_beta",JSONObject().put("p_round_id",roundId).put("p_question_id",questionId).put("p_hint",hint)))
+        OxfordGameHint(o.getString("hint_type"),gameInts(o,"eliminated_indexes"),nullable(o,"translation"),o.getInt("charged_diamonds"),o.getLong("balance"))
+    }
+    fun finishOxfordGame(session:StudentSession,roundId:String):Result<OxfordGameReward> = runCatching {
+        val o=parseObjectFromRpc(rpcRaw(session,"student_oxford_game_finish_beta",JSONObject().put("p_round_id",roundId)))
+        OxfordGameReward(o.getString("round_id"),o.getInt("score"),o.getInt("awarded_diamonds"),o.getLong("balance"),o.getBoolean("already_claimed"))
+    }
+    fun oxfordGamePaidStatus(session:StudentSession):Result<OxfordGamePaidStatus> = runCatching {
+        val o=parseObjectFromRpc(rpcRaw(session,"student_oxford_game_paid_status_beta",JSONObject()))
+        OxfordGamePaidStatus(o.optBoolean("available",false),nullable(o,"reason"),nullable(o,"round_status"),o.optInt("reward_threshold",8),o.optInt("standard_reward"),o.optInt("perfect_reward"),o.optInt("fifty_fifty_cost"),o.optInt("translation_cost"))
+    }
+    private fun parseGameRewardRule(o:JSONObject):GameRewardRule = GameRewardRule(o.getString("mode_key"),o.getBoolean("server_capable"),o.getBoolean("enabled"),o.getInt("reward_threshold"),o.getInt("standard_reward"),o.getInt("perfect_reward"),o.getInt("fifty_fifty_cost"),o.getInt("translation_cost"),o.getString("updated_at"))
+    fun adminGameRewardRules(session:StudentSession):Result<List<GameRewardRule>> = runCatching {
+        val a=rpcArray(session,"student_admin_game_reward_rules_beta",JSONObject());List(a.length()){parseGameRewardRule(a.getJSONObject(it))}
+    }
+    fun adminSaveGameRewardRule(session:StudentSession,rule:GameRewardRule):Result<GameRewardRule> = runCatching {
+        val raw=rpcRaw(session,"student_admin_save_game_reward_rule_beta",JSONObject().put("p_mode_key",rule.modeKey).put("p_enabled",rule.enabled).put("p_reward_threshold",rule.rewardThreshold).put("p_standard_reward",rule.standardReward).put("p_perfect_reward",rule.perfectReward).put("p_fifty_fifty_cost",rule.fiftyFiftyCost).put("p_translation_cost",rule.translationCost).put("p_expected_updated_at",rule.updatedAt))
+        parseGameRewardRule(parseObjectFromRpc(raw))
+    }
+
+    // Free authenticated friend duels use server-validated answers and private match state.
+    fun wordDuelLobby(session: StudentSession): Result<List<WordDuelState>> = runCatching {
+        WordDuelState.decodeLobby(rpcRaw(session, "student_duel_lobby_beta_v1", JSONObject()))
+    }
+    fun inviteWordDuel(session: StudentSession, username: String): Result<WordDuelState> = runCatching {
+        WordDuelState.decode(rpcRaw(session,"student_duel_invite_beta_v1",JSONObject().put("p_username",username)))
+    }
+    fun wordDuelSnapshot(session: StudentSession, id: String): Result<WordDuelState> = runCatching {
+        WordDuelState.decode(rpcRaw(session,"student_duel_snapshot_beta_v1",JSONObject().put("p_duel",id)))
+    }
+    fun respondWordDuel(session: StudentSession,id:String,action:String):Result<WordDuelState> = runCatching {
+        WordDuelState.decode(rpcRaw(session,"student_duel_respond_beta_v1",JSONObject().put("p_duel",id).put("p_action",action)))
+    }
+    fun answerWordDuel(session: StudentSession,id:String,position:Int,option:Int):Result<WordDuelState> = runCatching {
+        WordDuelState.decode(rpcRaw(session,"student_duel_answer_beta_v1",JSONObject().put("p_duel",id).put("p_position",position).put("p_option_index",option)))
+    }
+    fun observeWordDuel(session:StudentSession,id:String,onChange:()->Unit,onDisconnect:()->Unit):Closeable =
+        observeMessageChanges(session,"student_word_duels_beta_v1","id",id,onChange,onDisconnect,true)
+    fun observeWordDuelInvites(session:StudentSession,onChange:()->Unit,onDisconnect:()->Unit):Closeable =
+        observeMessageChanges(session,"student_word_duels_beta_v1","invitee_id",session.userId,onChange,onDisconnect,true)
+
     fun betaFeatureSnapshot(session: StudentSession): Result<BetaFeatureSnapshot> = runCatching {
         BetaFeatureSnapshot.decode(rpcRaw(session, "student_beta_feature_snapshot_v1", JSONObject()))
     }

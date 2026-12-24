@@ -20,7 +20,13 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
     DIAMONDS("diamonds", "الألماس والمحفظة"),
     FILE_READER("file_reader", "قارئ الملفات"),
     SPEECH("speech", "النطق"),
-    EDUCATION("education", "التعليم", FeatureAvailability.COMING_SOON);
+    EDUCATION("education", "التعليم", FeatureAvailability.COMING_SOON),
+    GAME_HUB("game_hub", "ساحة التحديات والألعاب"),
+    GUESS_GAME("guess_game", "التخمين البصري الذكي"),
+    WORD_DUEL("word_duel", "مناظرة الكلمات"),
+    CONTEXT_RUN("context_run", "سباق السياق والجمل"),
+    LISTEN_SPELL("listen_spell", "تحدي الاستماع والإملاء"),
+    GUESS_GAME_DIAMONDS("guess_game_diamonds", "ربط مكافآت الألعاب بالألماس", FeatureAvailability.HIDDEN);
 
     companion object {
         fun fromKey(raw: String): StudentFeature? {
@@ -34,6 +40,11 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
                 "files", "reader", "file", "file_viewer" -> "file_reader"
                 "voice", "tts" -> "speech"
                 "lesson", "subject" -> "education"
+                "game", "games", "games_hub", "language_games" -> "game_hub"
+                "guessing", "oxford_game" -> "guess_game"
+                "duel" -> "word_duel"
+                "context", "speed_run" -> "context_run"
+                "spelling", "listen" -> "listen_spell"
                 else -> raw.trim().lowercase()
             }
             return values().firstOrNull { it.key == key }

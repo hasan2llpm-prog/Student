@@ -68,6 +68,7 @@ fun FeedScreen(
     onOpenAcademicReports: () -> Unit,
     onOpenAskAi: () -> Unit,
     onOpenFileReader: () -> Unit,
+    onOpenGamesHub: () -> Unit,
     onOpenReels: (String?) -> Unit,
     onOpenRooms: () -> Unit,
     onOpenRemoteTarget: (String) -> Unit,
@@ -172,6 +173,7 @@ fun FeedScreen(
                     onOpenReports = onOpenAcademicReports,
                     onOpenAskAi = onOpenAskAi,
                     onOpenFileReader = onOpenFileReader,
+                    onOpenGamesHub = onOpenGamesHub,
                     onOpenRooms = onOpenRooms
                 )
             }
@@ -364,6 +366,7 @@ private fun EnglishHomeFeatureGrid(
     onOpenReports: () -> Unit,
     onOpenAskAi: () -> Unit,
     onOpenFileReader: () -> Unit,
+    onOpenGamesHub: () -> Unit,
     onOpenRooms: () -> Unit
 ) {
     data class HomeEnglishItem(val key:String,val label:String,val icon:ImageVector,val action:()->Unit)
@@ -378,10 +381,12 @@ private fun EnglishHomeFeatureGrid(
         HomeEnglishItem("skills", "مهارات اللغة", Icons.Rounded.Headphones) { onOpenSection("skills") },
         HomeEnglishItem("reports", "التقارير", Icons.Rounded.Description, onOpenReports),
         HomeEnglishItem("rooms", "الغرف", Icons.Rounded.Groups, onOpenRooms),
-        HomeEnglishItem("file_reader", "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader)
+        HomeEnglishItem("file_reader", "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader),
+        HomeEnglishItem("game_hub", "ساحة التحديات", Icons.Rounded.SportsEsports, onOpenGamesHub)
     ).filter { item ->
         val controlled = when (item.key) {
             "file_reader" -> StudentFeature.FILE_READER
+            "game_hub" -> StudentFeature.GAME_HUB
             "rooms" -> StudentFeature.ROOMS
             else -> null
         }

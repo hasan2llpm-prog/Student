@@ -815,3 +815,11 @@ data class FollowRequestItem(val id:String,val sender:ProfileSearchItem)
 
 
 data class ChatTypingUser(val userId:String,val fullName:String,val expiresAt:String)
+
+data class OxfordGameQuestion(val questionId:String,val choices:List<String>,val clue:String,val clueType:String,val roundNumber:Int,val totalQuestions:Int,val serverNowMillis:Long,val deadlineMillis:Long,val eliminatedIndexes:List<Int> = emptyList(),val translation:String? = null,val fiftyFiftyCost:Int = 0,val translationCost:Int = 0,val clueSource:String? = null,val clueAttribution:String? = null)
+data class OxfordGameRound(val roundId:String,val question:OxfordGameQuestion?,val score:Int,val balance:Long,val status:String)
+data class OxfordGameAnswer(val roundId:String,val questionId:String,val correctIndex:Int,val correct:Boolean,val timedOut:Boolean,val score:Int,val nextQuestion:OxfordGameQuestion?,val completed:Boolean)
+data class OxfordGameHint(val hintType:String,val eliminatedIndexes:List<Int>,val translation:String?,val chargedDiamonds:Int,val balance:Long)
+data class OxfordGameReward(val roundId:String,val score:Int,val awardedDiamonds:Int,val balance:Long,val alreadyClaimed:Boolean)
+data class OxfordGamePaidStatus(val available:Boolean,val reason:String?,val roundStatus:String?,val rewardThreshold:Int,val standardReward:Int,val perfectReward:Int,val fiftyFiftyCost:Int,val translationCost:Int)
+data class GameRewardRule(val modeKey:String,val serverCapable:Boolean,val enabled:Boolean,val rewardThreshold:Int,val standardReward:Int,val perfectReward:Int,val fiftyFiftyCost:Int,val translationCost:Int,val updatedAt:String)

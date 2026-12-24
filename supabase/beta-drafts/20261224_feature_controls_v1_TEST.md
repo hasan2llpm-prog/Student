@@ -3,8 +3,8 @@
 Do not apply `20261224_feature_controls_v1.sql` to the shared Stable database.
 After approval, use an isolated Beta Supabase project and the Beta app build.
 
-- Confirm the ten default rows: Stories hidden, Education and Store coming soon,
-  and all others active. Reapply the draft in the isolated environment and verify
+- Confirm the sixteen default rows: Stories and game-diamonds hidden, Education and Store coming soon,
+  and all other features (including four free games and the hub) active. Reapply the draft in the isolated environment and verify
   existing settings are not overwritten.
 - Anonymous callers cannot read or write feature settings. Authenticated non-admin
   accounts can fetch the snapshot but cannot PATCH rows, insert rows or invoke
@@ -28,6 +28,7 @@ After approval, use an isolated Beta Supabase project and the Beta app build.
 - Disconnect/Reconnect Realtime; a long-lived subscription uses Phoenix heartbeat
   and reconnects with bounded delay. Only the currently visible launch popup
   updates per second; no per-screen timer or repeated feed downloads.
+- Verify all four game tiles independently obey visibility rules. With game-diamonds disabled, no game wallet operations occur. Admin reward rule defaults are disabled and zero; unsupported modes cannot enable server rewards.
 - Verify Stable's legacy feature flags and existing UI remain untouched.
 
 Pre-integration checks: read-only inspection confirmed `supabase_realtime`

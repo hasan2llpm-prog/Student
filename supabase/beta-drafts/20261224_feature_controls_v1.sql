@@ -4,7 +4,7 @@ begin;
 
 create table if not exists public.student_beta_feature_controls_v1 (
     feature_key text primary key check (feature_key in (
-      'stories','reels','posts','chats','rooms','store','diamonds','file_reader','speech','education')),
+      'stories','reels','posts','chats','rooms','store','diamonds','file_reader','speech','education','game_hub','guess_game','word_duel','context_run','listen_spell','guess_game_diamonds')),
     scope text not null default 'beta' check (scope = 'beta'),
     availability text not null check (availability in ('ACTIVE','HIDDEN','COMING_SOON','SCHEDULED')),
     custom_message text not null default '' check (char_length(custom_message) <= 500),
@@ -13,12 +13,19 @@ create table if not exists public.student_beta_feature_controls_v1 (
     check ((availability = 'SCHEDULED') = (launch_at is not null))
 );
 
+-- Add newly registered controls safely if an earlier isolated draft was applied.
+alter table public.student_beta_feature_controls_v1 drop constraint if exists student_beta_feature_controls_v1_feature_key_check;
+alter table public.student_beta_feature_controls_v1 add constraint student_beta_feature_controls_v1_feature_key_check
+check (feature_key in ('stories','reels','posts','chats','rooms','store','diamonds','file_reader','speech','education','game_hub','guess_game','word_duel','context_run','listen_spell','guess_game_diamonds'));
+
 -- Defaults intentionally preserve the current Beta rollout. Never overwrite an
 -- administrator's earlier choice when reapplying the draft.
 insert into public.student_beta_feature_controls_v1(feature_key, availability) values
  ('stories','HIDDEN'), ('reels','ACTIVE'), ('posts','ACTIVE'), ('chats','ACTIVE'),
  ('rooms','ACTIVE'), ('store','COMING_SOON'), ('diamonds','ACTIVE'),
- ('file_reader','ACTIVE'), ('speech','ACTIVE'), ('education','COMING_SOON')
+ ('file_reader','ACTIVE'), ('speech','ACTIVE'), ('education','COMING_SOON'),
+ ('game_hub','ACTIVE'), ('guess_game','ACTIVE'), ('word_duel','ACTIVE'), ('context_run','ACTIVE'), ('listen_spell','ACTIVE'),
+ ('guess_game_diamonds','HIDDEN')
 on conflict(feature_key) do nothing;
 
 alter table public.student_beta_feature_controls_v1 enable row level security;
@@ -29,7 +36,7 @@ drop policy if exists beta_feature_controls_authenticated_read on public.student
 create policy beta_feature_controls_authenticated_read on public.student_beta_feature_controls_v1
     for select to authenticated using ((select auth.uid()) is not null and scope = 'beta');
 
--- Snapshot gives the client a trusted UTC clock and all ten configuration rows
+-- Snapshot gives the client a trusted UTC clock and all configuration rows
 -- in one request, including after a missed Realtime event.
 create or replace function public.student_beta_feature_snapshot_v1()
 returns jsonb language sql stable security invoker set search_path = '' as $$
@@ -58,7 +65,7 @@ begin
         raise exception 'forbidden' using errcode = '42501';
     end if;
     if p_feature_key is null or p_feature_key not in
-        ('stories','reels','posts','chats','rooms','store','diamonds','file_reader','speech','education') then
+        ('stories','reels','posts','chats','rooms','store','diamonds','file_reader','speech','education','game_hub','guess_game','word_duel','context_run','listen_spell','guess_game_diamonds') then
         raise exception 'invalid_feature';
     end if;
     if requested_status not in ('ACTIVE','HIDDEN','COMING_SOON','SCHEDULED') then

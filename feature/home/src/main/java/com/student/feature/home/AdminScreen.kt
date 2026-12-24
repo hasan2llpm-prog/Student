@@ -153,12 +153,12 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
         )
     }
 
-    val defaultTabs = listOf("dashboard", "users", "features", "broadcast", "ai", "v14", "operations", "rooms", "update")
-    val allowedTabs = (listOf("dashboard") + cfg.strings("admin.tab_order", defaultTabs) + listOf("v14", "ai")).map { it.lowercase() }.distinct().filter { key ->
+    val defaultTabs = listOf("dashboard", "users", "features", "game_rewards", "broadcast", "ai", "v14", "operations", "rooms", "update")
+    val allowedTabs = (listOf("dashboard") + cfg.strings("admin.tab_order", defaultTabs) + listOf("v14", "ai", "game_rewards")).map { it.lowercase() }.distinct().filter { key ->
         when (key) {
             "dashboard" -> true
             "users" -> cfg.bool("admin.show_users_tab", true)
-            "features" -> cfg.bool("admin.show_features_tab", true)
+            "features", "game_rewards" -> cfg.bool("admin.show_features_tab", true)
             "broadcast" -> cfg.bool("admin.show_broadcast_tab", true)
             "ai" -> true
             "v14" -> true
@@ -247,6 +247,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                     when (tabKey) {
                         "users" -> "المستخدمون"
                         "features" -> "الميزات والتحكم"
+                        "game_rewards" -> "مكافآت الألعاب"
                         "broadcast" -> "الإشعارات العامة"
                         "ai" -> "مراقبة Ask AI"
                         "v14" -> "التوثيق والدعم"
@@ -333,13 +334,24 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
             }
 
             "features" -> if (checked && allowed && featureManager != null) {
-                AdminFeatureControlPane(featureManager) { message = it }
+                Column(Modifier.weight(1f)) {
+                    OutlinedButton(
+                        onClick = { tabKey = "game_rewards" },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.SportsEsports, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("إدارة مكافآت الألعاب")
+                    }
+                    Box(Modifier.weight(1f)) { AdminFeatureControlPane(featureManager) { message = it } }
+                }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("إعدادات Beta غير متاحة حالياً.")
                 }
             }
 
+            "game_rewards" -> if (checked && allowed) GameRewardAdminPane(api, session) else Text("مكافآت الألعاب غير متاحة حالياً.")
             "v14" -> AdminV14Pane(api, session) { message = it }
             "ai" -> AdminAiAlertsPane(api, session, aiAlerts, { refresh() }) { message = it }
 
