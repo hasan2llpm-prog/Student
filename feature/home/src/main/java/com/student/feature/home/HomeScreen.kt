@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 enum class StudentRoute {
     HOME, SEARCH, CREATE, SAVED, MENU,
-    PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, ADMIN, SETTINGS, STORIES,
+    PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, WALLET, ADMIN, SETTINGS, STORIES,
     STUDENT_AI, ASK_AI, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
 }
 
@@ -109,7 +109,8 @@ fun HomeScreen(
             v.startsWith("screen:") -> StudentRoute.REMOTE_SCREEN
             "message" in v || "chat" in v -> StudentRoute.MESSAGES
             v == "saved" || v == "saved/" || v == "bookmarks" || v == "favorites" || v.startsWith("saved/") || v.startsWith("bookmarks/") -> StudentRoute.SAVED
-            "store" in v || "order" in v || "wallet" in v -> StudentRoute.STORE
+            "wallet" in v -> StudentRoute.WALLET
+            "store" in v || "order" in v -> StudentRoute.STORE
             "reel" in v -> StudentRoute.REELS
             "education" in v || "lesson" in v || "subject" in v -> StudentRoute.EDUCATION
             "profile" in v || "follow" in v -> StudentRoute.PUBLIC_PROFILE
@@ -155,7 +156,8 @@ fun HomeScreen(
             "english" in lower || "daily_learning" in lower -> { englishSectionKey = if ("daily" in lower) "daily" else "hub"; navigate(StudentRoute.ENGLISH_ACADEMY) }
             "profile" in lower || "follow" in lower -> idAfter("profile", "user", "follow")?.let(::openProfile) ?: navigate(StudentRoute.SEARCH)
             "message" in lower || "chat" in lower || "conversation" in lower -> { initialConversationId = idAfter("message", "chat", "conversation"); navigate(StudentRoute.MESSAGES) }
-            "store" in lower || "order" in lower || "wallet" in lower -> navigate(StudentRoute.STORE)
+            "wallet" in lower -> navigate(StudentRoute.WALLET)
+            "store" in lower || "order" in lower -> navigate(StudentRoute.STORE)
             "education" in lower || "lesson" in lower || "subject" in lower -> navigate(StudentRoute.EDUCATION)
             "admin" in lower || "teacher_request" in lower -> navigate(StudentRoute.ADMIN)
             "report" in lower || "academic" in lower -> navigate(StudentRoute.ACADEMIC_REPORTS)
@@ -210,6 +212,7 @@ fun HomeScreen(
         StudentRoute.NOTIFICATIONS -> "الإشعارات"
         StudentRoute.EDUCATION -> "التعليم"
         StudentRoute.STORE -> "المتجر"
+        StudentRoute.WALLET -> "محفظة الألماس"
         StudentRoute.ADMIN -> "لوحة الأدمن"
         StudentRoute.SETTINGS -> "الإعدادات"
         StudentRoute.STORIES -> "Stories"
@@ -231,7 +234,7 @@ fun HomeScreen(
     }
 
     val routeKey = route.name.lowercase()
-    val defaultTopRoutes = listOf("home", "search", "create", "saved", "menu", "profile", "messages", "notifications", "education", "store", "admin", "settings", "student_ai", "ask_ai", "learn_english", "english_academy", "academic_reports", "suggestions", "teacher_portal", "support", "community", "activity")
+    val defaultTopRoutes = listOf("home", "search", "create", "saved", "menu", "profile", "messages", "notifications", "education", "store", "wallet", "admin", "settings", "student_ai", "ask_ai", "learn_english", "english_academy", "academic_reports", "suggestions", "teacher_portal", "support", "community", "activity")
     val defaultBottomRoutes = listOf("home", "search", "store", "reels", "messages")
     val topRoutes = nativeConfig.strings("navigation.top_bar_routes", defaultTopRoutes).map { it.lowercase() }
     val bottomRoutes = (nativeConfig.strings("navigation.bottom_bar_routes", defaultBottomRoutes).map { it.lowercase() } + listOf("home", "search", "store", "reels", "messages")).distinct()
@@ -239,7 +242,7 @@ fun HomeScreen(
         StudentRoute.MESSAGES, StudentRoute.REELS, StudentRoute.STUDENT_AI,
         StudentRoute.LEARN_ENGLISH, StudentRoute.ENGLISH_ACADEMY, StudentRoute.ROOMS, StudentRoute.REMOTE_ACTION, StudentRoute.REMOTE_SCREEN
     )
-    val showTopBar = nativeConfig.bool("navigation.show_top_bar", true) && routeKey in topRoutes && route !in immersiveRoutes
+    val showTopBar = nativeConfig.bool("navigation.show_top_bar", true) && (routeKey in topRoutes || route == StudentRoute.WALLET) && route !in immersiveRoutes
     val showBottomBar = nativeConfig.bool("navigation.show_bottom_bar", true) && routeKey in bottomRoutes && route !in immersiveRoutes
 
     val pullRefreshConnection = remember(route) {
@@ -368,6 +371,7 @@ fun HomeScreen(
                     StudentRoute.MESSAGES -> MessagesScreen(api, session, initialConversationId = initialConversationId, onOpenProfile = ::openProfile, onOpenReel = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) }, onConversationStateChanged = { messagesDetail = it })
                     StudentRoute.NOTIFICATIONS -> NotificationsScreen(api, session, isAdmin = profile?.role == "admin", onOpenTarget = { target -> openNotificationTarget(target) }, onUnreadChanged = { unreadCount = it })
                     StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
+                    StudentRoute.WALLET -> SmartWalletScreen(api,session)
                     StudentRoute.STORE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Rounded.Storefront, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))

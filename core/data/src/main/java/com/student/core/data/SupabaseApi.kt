@@ -2390,7 +2390,24 @@ class SupabaseApi {
     }
 
 
-    fun unreadNotificationCount(session: StudentSession): Result<Int> = runCatching {
+    // Server groups before applying the 15-row keyset limit.
+    fun smartNotificationPage(session: StudentSession, cursor: SmartNotification? = null): Result<List<SmartNotification>> = runCatching {
+        SmartNotification.decodePage(rpcRaw(session, "student_smart_notification_page_beta",
+            JSONObject().put("p_limit",15).put("p_before",cursor?.createdAt ?: JSONObject.NULL)
+                .put("p_before_id",cursor?.id ?: JSONObject.NULL)))
+    }
+
+    fun smartNotificationMark(session: StudentSession, key: String?, cutoff: String, all: Boolean): Result<Unit> = runCatching {
+        rpcRaw(session,"student_smart_notification_mark_beta",JSONObject()
+            .put("p_group_key",key ?: JSONObject.NULL).put("p_before",cutoff).put("p_all",all))
+        Unit
+    }
+
+    fun smartNotificationUnread(session: StudentSession): Result<Int> = runCatching {
+        rpcRaw(session,"student_smart_notification_unread_beta",JSONObject()).trim().toInt()
+    }
+
+    fun unreadNotificationCount(session: StudentSession): Result<Int> = smartNotificationUnread(session).recoverCatching {
         getArray(session, "notifications?select=id,actor_id&is_read=eq.false&limit=1000").let { arr ->
             var count = 0
             for (i in 0 until arr.length()) {

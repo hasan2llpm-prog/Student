@@ -1,6 +1,24 @@
 package com.student.feature.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import java.time.*
+import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,14 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.student.core.data.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-private fun isAdminOnlyNotification(n: StudentNotification): Boolean {
-    val k = n.kind.lowercase()
-    return k.startsWith("admin_") || k in setOf("verification_request","verified_support","recharge_request","teacher_request","store_order_admin")
-}
 
 @Composable
 fun NotificationsScreen(
@@ -29,68 +39,42 @@ fun NotificationsScreen(
     onUnreadChanged: (Int) -> Unit = {}
 ) {
     val cfg = LocalNativeRemoteConfig.current
+    // Rollout stays opt-in until the matching SQL migration passes beta tests.
+    if (!cfg.bool("notifications.smart_feed_enabled", false)) {
+        LegacyNotificationsScreen(api,session,isAdmin,onOpenTarget,onUnreadChanged)
+        return
+    }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val offline = remember { OfflineStore(context) }
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf(offline.loadNotifications().filter { isAdmin || !isAdminOnlyNotification(it) }) }
-    var loading by remember { mutableStateOf(false) }
-    var requests by remember(session.userId){mutableStateOf<List<FollowRequestItem>>(emptyList())}
-    var decision by remember {mutableStateOf<Pair<FollowRequestItem,Boolean>?>(null)}
-    var message by remember { mutableStateOf<String?>(null) }
+    val controller = remember(session.userId, api) { SmartNotificationController(context,api,session,scope) }
+    val state = controller.state
+    val loading = state.loading
+    val requests = state.requests
+    val listState = rememberLazyListState()
+    var decision by remember { mutableStateOf<Pair<FollowRequestItem,Boolean>?>(null) }
     var broadcastOpen by remember { mutableStateOf(false) }
     var broadcastConfirm by remember { mutableStateOf(false) }
     var broadcastTitle by remember { mutableStateOf("") }
     var broadcastBody by remember { mutableStateOf("") }
     var broadcastLink by remember { mutableStateOf("") }
+    var now by remember { mutableStateOf(Instant.now()) }
 
-    fun refresh() {
-        scope.launch {
-            loading = true
-            val r = withContext(Dispatchers.IO) {
-                api.notifications(session, cfg.int("notifications.limit", 60, 10, 200))
-            }
-            r.onSuccess { fresh ->
-                val visible = fresh.filter { isAdmin || !isAdminOnlyNotification(it) }
-                items = visible
-                offline.saveNotifications(visible)
-                message = null
-                onUnreadChanged(visible.count { !it.isRead })
-            }.onFailure {
-                message = if (items.isEmpty()) it.message else "Offline: آخر إشعارات محفوظة"
-            }
-            withContext(Dispatchers.IO){api.incomingFollowRequests(session)}.onSuccess{requests=it}
-            loading = false
-        }
+    LaunchedEffect(controller) { controller.refresh() }
+    LaunchedEffect(state.unread) { onUnreadChanged(state.unread) }
+    LaunchedEffect(Unit) { while(true) { delay(60_000); now=Instant.now() } }
+    val nearEnd by remember { derivedStateOf {
+        val layout=listState.layoutInfo
+        layout.totalItemsCount>0 && (layout.visibleItemsInfo.lastOrNull()?.index ?: -1)>=layout.totalItemsCount-4
+    } }
+    LaunchedEffect(nearEnd,state.more,loading,state.pageError) {
+        if(nearEnd && state.more && !loading && !state.pageError) controller.loadMore()
     }
-
-    fun markAllRead() {
-        scope.launch {
-            loading = true
-            val r = withContext(Dispatchers.IO) { api.markAllNotificationsRead(session) }
-            loading = false
-            r.onSuccess {
-                items = items.map { it.copy(isRead = true) }
-                offline.saveNotifications(items)
-                onUnreadChanged(0)
-                message = "تم تحديد كل الإشعارات كمقروءة."
-            }.onFailure { message = it.message ?: "تعذر تحديث الإشعارات." }
-        }
-    }
-
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(message) {
-        if (message != null) {
-            kotlinx.coroutines.delay(cfg.long("notifications.status_duration_ms", 2600L, 500L, 10000L))
-            message = null
-        }
-    }
-
-    decision?.let{(req,accept)->
+    fun refresh() = controller.refresh()
+    decision?.let { (req,accept) ->
         AlertDialog(onDismissRequest={decision=null},title={Text(if(accept)"قبول طلب المتابعة؟" else "رفض طلب المتابعة؟")},
             text={Text("@${req.sender.username}")},
-            confirmButton={Button(onClick={decision=null;scope.launch{loading=true;withContext(Dispatchers.IO){api.decideFollowRequest(session,req.id,accept)}
-              .onSuccess{requests=requests.filterNot{it.id==req.id};message="تم تحديث الطلب."}.onFailure{message=it.message};loading=false}},enabled=!loading){Text("تأكيد")}},
+            confirmButton={Button(onClick={decision=null;controller.decide(req,accept)}){Text("تأكيد")}},
             dismissButton={TextButton(onClick={decision=null}){Text("إلغاء")}})
     }
     if (broadcastOpen) {
@@ -142,23 +126,10 @@ fun NotificationsScreen(
                 Button(
                     enabled = !loading,
                     onClick = {
-                        scope.launch {
-                            loading = true
-                            val r = withContext(Dispatchers.IO) {
-                                api.adminBroadcast(session, broadcastTitle.trim(), broadcastBody.trim(), broadcastLink.trim().ifBlank { null })
-                            }
-                            loading = false
-                            r.onSuccess {
-                                broadcastConfirm = false
-                                broadcastTitle = ""
-                                broadcastBody = ""
-                                broadcastLink = ""
-                                message = "تم إرسال الإشعار للجميع."
-                                refresh()
-                            }.onFailure {
-                                broadcastConfirm = false
-                                message = it.message ?: "تعذر بث الإشعار."
-                            }
+                        controller.broadcast(broadcastTitle.trim(),broadcastBody.trim(),
+                            broadcastLink.trim().ifBlank { null }) { success ->
+                            broadcastConfirm=false
+                            if(success) { broadcastTitle=""; broadcastBody=""; broadcastLink="" }
                         }
                     }
                 ) { Text("إرسال للجميع") }
@@ -177,8 +148,8 @@ fun NotificationsScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (items.any { !it.isRead }) {
-                        OutlinedButton(onClick = ::markAllRead, enabled = !loading) {
+                    if (state.unread > 0 || state.rows.any { !it.isRead }) {
+                        OutlinedButton(onClick = { controller.mark() }, enabled = !loading) {
                             Text("تحديد الكل كمقروء")
                         }
                     }
@@ -191,9 +162,10 @@ fun NotificationsScreen(
             }
         }
 
-        message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        state.message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(cfg.int("notifications.list_padding_dp", 12, 4, 24).dp),
             verticalArrangement = Arrangement.spacedBy(cfg.int("notifications.card_spacing_dp", 8, 2, 20).dp)
         ) {
@@ -212,43 +184,113 @@ fun NotificationsScreen(
                     }
                 }
             }
-            items(items, key = { it.id }) { n ->
-                ElevatedCard(
-                    Modifier.fillMaxWidth().clickable {
-                        if (!n.isRead) {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { api.markNotificationRead(session, n.id) }
-                                items = items.map { if (it.id == n.id) it.copy(isRead = true) else it }
-                                offline.saveNotifications(items)
-                                onUnreadChanged(items.count { !it.isRead })
-                            }
-                        }
-                        val target = if(n.kind in setOf("follow_request","friend_request","follow") && !n.actorId.isNullOrBlank()) "profile/${n.actorId}"
-                        else n.link?.takeIf{it.isNotBlank()} ?: if(!n.targetType.isNullOrBlank() && !n.targetId.isNullOrBlank()) "${n.targetType}/${n.targetId}" else notificationTarget(n)
-                        if (target.startsWith("http://", true) || target.startsWith("https://", true)) {
-                            runCatching { uriHandler.openUri(target) }
-                        } else {
-                            onOpenTarget(target)
-                        }
-                    }
-                ) {
-                    Column(Modifier.padding(cfg.int("notifications.card_padding_dp", 14, 8, 24).dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(n.title, style = MaterialTheme.typography.titleMedium)
-                            if (cfg.bool("notifications.show_new_badge", true) && !n.isRead) {
-                                Badge { Text(cfg.string("notifications.new_badge_text", "جديد")) }
-                            }
-                        }
-                        if (cfg.bool("notifications.show_body", true) && n.body.isNotBlank()) {
-                            Text(n.body, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (cfg.bool("notifications.show_time", true)) {
-                            Text(prettyTime(n.createdAt), style = MaterialTheme.typography.labelSmall)
+            val sections = state.rows.groupBy { smartSection(it.createdAt,now) }
+            sections.forEach { (section,rows) ->
+                item(key="section-$section") {
+                    Text(section,Modifier.padding(vertical=10.dp),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                }
+                items(rows,key={it.groupKey}) { n ->
+                    SmartNotificationRow(n,now) {
+                        controller.mark(n)
+                        n.destination?.let { target ->
+                            if(target.startsWith("https://",true) || target.startsWith("http://",true))
+                                runCatching { uriHandler.openUri(target) }
+                            else onOpenTarget(target)
                         }
                     }
                 }
             }
-            if (items.isEmpty() && requests.isEmpty() && !loading) item { Text("لا توجد إشعارات.") }
+            if(state.pageError) item { TextButton(onClick={controller.loadMore()}) { Text("إعادة المحاولة") } }
+            if(loading) item { Box(Modifier.fillMaxWidth().padding(12.dp),contentAlignment=Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+            if(state.rows.isEmpty() && requests.isEmpty() && !loading && state.message==null)
+                item { Text("لا توجد إشعارات.",Modifier.padding(16.dp)) }
+        }
+    }
+}
+
+private val notificationZone = ZoneId.of("Asia/Baghdad")
+private fun smartSection(value: String, now: Instant): String {
+    val today=now.atZone(notificationZone).toLocalDate()
+    val date=runCatching { Instant.parse(value).atZone(notificationZone).toLocalDate() }.getOrNull() ?: return "أقدم"
+    return when {
+        date==today -> "اليوم"
+        !date.isBefore(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) -> "هذا الأسبوع"
+        YearMonth.from(date)==YearMonth.from(today) -> "هذا الشهر"
+        else -> "أقدم"
+    }
+}
+private fun smartTime(value: String,now: Instant): String {
+    val minutes=runCatching { Duration.between(Instant.parse(value),now).toMinutes().coerceAtLeast(0) }.getOrNull() ?: return ""
+    return when {
+        minutes<1 -> "الآن"
+        minutes<60 -> "منذ $minutes دقيقة"
+        minutes<1440 -> "منذ ${minutes/60} ساعة"
+        else -> "منذ ${minutes/1440} يوم"
+    }
+}
+private fun SmartNotification.icon(): String = when {
+    kind.contains("like") || kind.contains("reaction") -> "♥"
+    kind.contains("comment") || kind.contains("reply") || kind.contains("message") -> "💬"
+    kind.contains("follow") || kind.contains("friend") -> "👤"
+    kind.contains("diamond") || targetType=="wallet" -> "💎"
+    else -> "🔔"
+}
+private fun SmartNotification.actorText(): String {
+    val names=actors.mapNotNull { it.name?.takeIf(String::isNotBlank) }
+    val others=(actorCount-names.size).coerceAtLeast(0)
+    return when {
+        names.isEmpty() && others>0 -> "$others حساب"
+        others>0 -> names.joinToString("، ")+"، و$others آخرون"
+        else -> names.joinToString("، ")
+    }
+}
+private fun SmartNotification.actionText(): String {
+    val objectName=when(targetType) { "reel"->"فيديو الريلز الخاص بك";"story"->"قصتك";else->"منشورك" }
+    val plural=actorCount>1
+    return when {
+        kind.contains("like") -> (if(plural) "أعجبوا ب" else "أعجب ب")+objectName
+        kind.contains("comment") || kind.contains("reply") -> "علّق على $objectName"+excerpt.takeIf { it.isNotBlank() }.let { if(it==null) "" else ": «$it»" }
+        kind=="follow_request" -> "أرسل إليك طلب متابعة"
+        kind=="friend_request" -> "أرسل إليك طلب صداقة"
+        kind=="follow" -> "بدأ متابعتك"
+        kind.contains("message") -> "أرسل إليك رسالة"
+        else -> listOf(title,body).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    }
+}
+@Composable
+private fun SmartNotificationRow(n: SmartNotification, now: Instant, onClick: ()->Unit) {
+    val context=LocalContext.current
+    val actor=n.actors.firstOrNull()
+    val name=n.actorText()
+    val color=MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if(n.isRead) color.surface else color.primary.copy(alpha=0.07f))
+            .clickable(onClick=onClick).padding(12.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)
+    ) {
+        Box(Modifier.size(52.dp)) {
+            if(actor?.name!=null || actor?.avatar!=null)
+                StudentAvatar(actor?.name.orEmpty(),actor?.avatar,null,48.dp)
+            else Box(Modifier.size(48.dp).clip(CircleShape).background(color.secondaryContainer),contentAlignment=Alignment.Center) { Text(n.icon()) }
+            if(actor!=null) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(color.surface),contentAlignment=Alignment.Center) {
+                Text(n.icon(),color=if(n.icon()=="♥") Color(0xFFE34D66) else color.primary,style=MaterialTheme.typography.labelMedium)
+            }
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Text(buildAnnotatedString {
+                if(name.isNotBlank()) {
+                    withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(name) }
+                    append(" ")
+                }
+                append(n.actionText())
+            },style=MaterialTheme.typography.bodyMedium,maxLines=4,overflow=TextOverflow.Ellipsis)
+            Text(smartTime(n.createdAt,now),color=color.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+        }
+        if(!n.isRead) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2176F3)))
+        n.thumbnail?.takeIf { it.startsWith("https://",true) }?.let { url ->
+            AsyncImage(model=ImageRequest.Builder(context).data(url).size(128).crossfade(false).build(),
+                contentDescription="معاينة المحتوى",modifier=Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)),contentScale=ContentScale.Crop)
         }
     }
 }
