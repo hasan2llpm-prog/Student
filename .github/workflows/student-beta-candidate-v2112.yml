@@ -1,0 +1,100 @@
+name: Verify signed Student Beta candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta-candidate-v2.11.2-isolated]
+    paths:
+      - '.github/workflows/student-beta-candidate-v2112.yml'
+permissions:
+  contents: read
+concurrency:
+  group: student-beta-candidate-v2112-isolated
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/beta-candidate-v2.11.2-isolated'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+      - name: Run Beta compilation and unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:compileBetaReleaseKotlin :app:testBetaReleaseUnitTest :feature:home:testDebugUnitTest
+      - name: Run Beta lint
+        run: gradle --no-daemon --stacktrace :app:lintBetaRelease
+      - name: Build Beta APK with existing release key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
+          STUDENT_KEYSTORE_PASSWORD: ${{ secrets.STUDENT_KEYSTORE_PASSWORD }}
+          STUDENT_KEY_ALIAS: ${{ secrets.STUDENT_KEY_ALIAS }}
+          STUDENT_KEY_PASSWORD: ${{ secrets.STUDENT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in KEYSTORE_B64 STUDENT_KEYSTORE_PASSWORD STUDENT_KEY_ALIAS STUDENT_KEY_PASSWORD; do
+            test -n "${!v:-}" || { echo "Required signing secret missing: $v" >&2; exit 1; }
+          done
+          umask 077
+          export STUDENT_KEYSTORE_PATH="$RUNNER_TEMP/student-candidate.jks"
+          trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$STUDENT_KEYSTORE_PATH"
+          unset KEYSTORE_B64
+          test -s "$STUDENT_KEYSTORE_PATH"
+          gradle --no-daemon --stacktrace :app:assembleBetaRelease
+      - name: Verify Beta identity, signature, ZIP and device ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK=app/build/outputs/apk/beta/release/app-beta-release.apk
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$TOOLS/zipalign" -c -P 16 4 "$APK"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/beta-certs.txt"
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/beta-certs.txt" | sort > dist/verified-signing-fingerprints.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115' dist/verified-signing-fingerprints.txt
+          test "$("$TOOLS/aapt2" dump packagename "$APK")" = com.studentiraq.app.beta
+          "$TOOLS/aapt2" dump badging "$APK" > dist/apk-badging.txt
+          python3 - <<'PY'
+          import re, pathlib
+          s=pathlib.Path("dist/apk-badging.txt").read_text()
+          line=s.splitlines()[0]
+          assert "versionCode='53'" in line and "versionName='2.11.2-beta'" in line, line
+          assert "sdkVersion:'24'" in s and "targetSdkVersion:'36'" in s, s
+          abi=next(x for x in s.splitlines() if x.startswith("native-code:"))
+          assert "'armeabi-v7a'" in abi and "'arm64-v8a'" in abi, abi
+          assert "'x86'" not in abi and "'x86_64'" not in abi, abi
+          print(line); print(abi)
+          PY
+          "$TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          ! grep -q 'StudentMessagingService' "$RUNNER_TEMP/manifest.txt"
+          ! grep -q 'UpdateDownloadReceiver' "$RUNNER_TEMP/manifest.txt"
+          ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/manifest.txt"
+          cp "$APK" dist/Student-v2.11.2-beta.apk
+          (cd dist && sha256sum Student-v2.11.2-beta.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          stat -c '%s' dist/Student-v2.11.2-beta.apk
+      - name: Keep signed Beta artifact only; do not publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: Student-v2.11.2-beta-signed-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

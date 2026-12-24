@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val api = SupabaseApi()
+    private val sharedBeta: Boolean get() = packageName.endsWith(".beta")
     private var pendingDestination by mutableStateOf<String?>(null)
     private var pendingRecoveryToken by mutableStateOf<String?>(null)
     private var pendingOAuthTokens by mutableStateOf<Pair<String, String>?>(null)
@@ -116,7 +117,7 @@ class MainActivity : ComponentActivity() {
 
     /** The ready notification opens the verified, already downloaded APK installer. */
     private fun installReadyUpdateFromIntent(incoming: Intent?) {
-        if (incoming?.getStringExtra("student_destination") != "update_ready") return
+        if (sharedBeta || incoming?.getStringExtra("student_destination") != "update_ready") return
         lifecycleScope.launch {
             kotlinx.coroutines.delay(350)
             val ready = StudentUpdateManager.infoFromPrefs(this@MainActivity) ?: return@launch
@@ -135,12 +136,26 @@ class MainActivity : ComponentActivity() {
         captureRecoveryIntent(intent)
         captureOAuthIntent(intent)
         installReadyUpdateFromIntent(intent)
-        FirebaseMessaging.getInstance().isAutoInitEnabled = true
-        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (!sharedBeta) {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             StudentTheme {
                 // Reserve the IME inset at the app root; scrollable forms can keep focused fields visible.
-                Surface(Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.background) { StudentRoot() }
+                Surface(Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.background) {
+                    if (sharedBeta) {
+                        androidx.compose.foundation.layout.Column {
+                            androidx.compose.material3.Text(
+                                "نسخة Beta تجريبية: بيانات الحساب والرسائل مشتركة مع الأصلية. الإدارة والمدفوعات والتحديثات والإشعارات الآلية معطّلة.",
+                                modifier = Modifier,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            StudentRoot()
+                        }
+                    } else StudentRoot()
+                }
             }
         }
     }
@@ -170,15 +185,16 @@ class MainActivity : ComponentActivity() {
         var profile by remember { mutableStateOf(offline.loadProfile()?.takeIf { it.id == session?.userId }) }
         var profileCheckedUser by remember { mutableStateOf<String?>(null) }
         val appVersionForDiagnostics = remember { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()?.takeIf { Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?").matches(it) } ?: "0.0.0" }
-        val adminLive = session?.let { rememberStudentAdminLiveEvents(api, it, appVersionForDiagnostics) }
+        val adminLive = if (sharedBeta) null else session?.let { rememberStudentAdminLiveEvents(api, it, appVersionForDiagnostics) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var offlineMode by remember { mutableStateOf(false) }
-        var updateChecked by remember { mutableStateOf(false) }
+        var updateChecked by remember { mutableStateOf(sharedBeta) }
         var forcedUpdate by remember { mutableStateOf<ForcedUpdateInfo?>(null) }
         var downloadedUpdate by remember { mutableStateOf<ForcedUpdateInfo?>(null) }
 
         LaunchedEffect(Unit) {
+            if (sharedBeta) return@LaunchedEffect
             val prefs = getSharedPreferences("student_update_gate", MODE_PRIVATE)
             val runtime = withContext(Dispatchers.IO) { api.runtimeUpdateConfig() }.getOrNull()
             val remote = if (runtime == null) withContext(Dispatchers.IO) { api.nativeRemoteConfig() }.getOrNull() else null
@@ -271,6 +287,7 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
+            if (sharedBeta) return@LaunchedEffect
             while(true){
                 kotlinx.coroutines.delay(30_000L)
                 val runtime=withContext(Dispatchers.IO){api.runtimeUpdateConfig()}.getOrNull()?:continue
@@ -469,7 +486,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onRegister = { name, email, password, requestedRole ->
-                    scope.launch {
+                    if (sharedBeta) { message = "إنشاء الحساب من النسخة الأصلية، ثم سجّل الدخول هنا." }
+                    else scope.launch {
                         busy = true
                         message = null
                         val result = withContext(Dispatchers.IO) { api.register(name, email, password, requestedRole) }
@@ -484,7 +502,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onForgotPassword = { email ->
-                    scope.launch {
+                    if (sharedBeta) { message = "استعد كلمة المرور من النسخة الأصلية." }
+                    else scope.launch {
                         busy = true
                         message = null
                         val result = withContext(Dispatchers.IO) { api.sendPasswordRecovery(email) }
@@ -535,6 +554,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun registerPush(session: StudentSession) {
+        if (sharedBeta) return
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
             getSharedPreferences("student_push", MODE_PRIVATE).edit().putString("fcm_token", token).apply()
             Thread { api.registerPushToken(session, token) }.start()

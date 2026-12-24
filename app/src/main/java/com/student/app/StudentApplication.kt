@@ -21,6 +21,10 @@ class StudentApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        if (packageName.endsWith(".beta")) {
+            StudentUpdateChecks.cancel(this)
+            return
+        }
         StudentUpdateChecks.schedule(this)
         StudentUpdateChecks.enqueueNow(this)
         if (FirebaseApp.getApps(this).isEmpty()) {

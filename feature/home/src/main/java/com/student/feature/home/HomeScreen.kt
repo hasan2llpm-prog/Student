@@ -108,6 +108,7 @@ fun HomeScreen(
     onLogout: () -> Unit,
     onExitApp: () -> Unit
 ) {
+    val sharedBeta = androidx.compose.ui.platform.LocalContext.current.packageName.endsWith(".beta")
     val featureManager = rememberStudentFeatureManager(api, session)
     val backStack = remember { mutableStateListOf(StudentRoute.HOME) }
     var gatedRoute by remember { mutableStateOf<StudentRoute?>(null) }
@@ -530,9 +531,9 @@ fun HomeScreen(
                     StudentRoute.MESSAGES -> MessagesScreen(api, session, initialConversationId = initialConversationId, onOpenProfile = ::openProfile, onOpenReel = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) }, onConversationStateChanged = { messagesDetail = it })
                     StudentRoute.NOTIFICATIONS -> NotificationsScreen(api, session, isAdmin = profile?.role == "admin", onOpenTarget = { target -> openNotificationTarget(target) }, onUnreadChanged = { unreadCount = it })
                     StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
-                    StudentRoute.WALLET -> SmartWalletScreen(api, session)
-                    StudentRoute.STORE -> StoreScreen(api, session, initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
-                    StudentRoute.ADMIN -> AdminScreen(api, session, profile, onBack = { goBack() })
+                    StudentRoute.WALLET -> if (sharedBeta) SharedBetaProtectedScreen() else SmartWalletScreen(api, session)
+                    StudentRoute.STORE -> if (sharedBeta) SharedBetaProtectedScreen() else StoreScreen(api, session, initialStoreProductType, onInitialProductConsumed = { initialStoreProductType = null }, onProfileRefresh = onRefreshProfile)
+                    StudentRoute.ADMIN -> if (sharedBeta) SharedBetaProtectedScreen() else AdminScreen(api, session, profile, onBack = { goBack() })
                     StudentRoute.SETTINGS -> SettingsScreen(api, session, profile, offlineMode, onRefreshProfile, ::logoutSafely, onOpenSupport = { navigate(StudentRoute.SUPPORT) })
                     StudentRoute.REELS -> ReelsScreen(api, session, initialReelId = initialReelId, onBack = { goBack() }, onOpenProfile = ::openProfile)
                     StudentRoute.ROOMS -> RoomsScreen(api, session, onBack = { goBack() }, onOpenProfile = ::openProfile)
@@ -640,5 +641,14 @@ private fun RowScope.StudentBottomItem(outlined: ImageVector, filled: ImageVecto
         Icon(if (selected) filled else outlined, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         Text(label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         Box(Modifier.padding(top = 2.dp).size(4.dp).background(if (selected) tint else Color.Transparent, CircleShape))
+    }
+}
+
+
+/** Never open privileged production operations from the shared-backend Beta. */
+@Composable
+private fun SharedBetaProtectedScreen() {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text("هذا القسم معطّل في Beta لحماية بيانات النسخة الأصلية. يتطلب خادم اختبار منفصلاً.", style = MaterialTheme.typography.bodyMedium)
     }
 }

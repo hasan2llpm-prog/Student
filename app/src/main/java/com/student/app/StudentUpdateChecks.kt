@@ -30,7 +30,14 @@ internal object StudentUpdateChecks {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
+    fun cancel(context: Context) {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        manager.cancelUniqueWork(PERIODIC_NAME)
+        manager.cancelUniqueWork(IMMEDIATE_NAME)
+    }
+
     fun schedule(context: Context) {
+        if (context.packageName.endsWith(".beta")) return
         val request = PeriodicWorkRequestBuilder<StudentUpdateWorker>(15, TimeUnit.MINUTES)
             .setConstraints(networkConstraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -43,6 +50,7 @@ internal object StudentUpdateChecks {
     }
 
     fun enqueueNow(context: Context) {
+        if (context.packageName.endsWith(".beta")) return
         val request = OneTimeWorkRequestBuilder<StudentUpdateWorker>()
             .setConstraints(networkConstraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -71,6 +79,7 @@ class StudentUpdateWorker(
     }.getOrDefault(0)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (applicationContext.packageName.endsWith(".beta")) return@withContext Result.success()
         val runtime = SupabaseApi().runtimeUpdateConfig().getOrElse {
             return@withContext Result.retry()
         }
