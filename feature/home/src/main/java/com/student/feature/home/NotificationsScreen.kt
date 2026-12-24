@@ -198,7 +198,8 @@ fun NotificationsScreen(
                                 onUnreadChanged(items.count { !it.isRead })
                             }
                         }
-                        val target = notificationTarget(n)
+                        val target = if(n.kind in setOf("follow_request","friend_request","follow") && !n.actorId.isNullOrBlank()) "profile/${n.actorId}"
+                        else n.link?.takeIf{it.isNotBlank()} ?: if(!n.targetType.isNullOrBlank() && !n.targetId.isNullOrBlank()) "${n.targetType}/${n.targetId}" else notificationTarget(n)
                         if (target.startsWith("http://", true) || target.startsWith("https://", true)) {
                             runCatching { uriHandler.openUri(target) }
                         } else {

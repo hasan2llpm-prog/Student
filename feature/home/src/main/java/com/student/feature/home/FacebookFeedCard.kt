@@ -2,6 +2,7 @@ package com.student.feature.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,7 +33,8 @@ internal fun FacebookPostCard(
     session: StudentSession,
     post: PostItem,
     onOpenProfile: () -> Unit,
-    onOpenComments: () -> Unit
+    onOpenComments: () -> Unit,
+    onOpenLiker: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
@@ -42,6 +44,8 @@ internal fun FacebookPostCard(
     var reactionsOpen by remember(post.id) { mutableStateOf(false) }
     var optionsOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
+    var likesOpen by remember(post.id){mutableStateOf(false)}
+    if(likesOpen)PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenLiker)
 
     LaunchedEffect(post.id) {
         liked = withContext(Dispatchers.IO) { api.isPostLiked(session, post.id).getOrDefault(false) }
@@ -93,7 +97,7 @@ internal fun FacebookPostCard(
             PostMediaGrid(post)
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (likeCount > 0) Text("👍 ❤️  $likeCount", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                if (likeCount > 0) Text("👍 ❤️  $likeCount", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).clickable{likesOpen=true}) else Spacer(Modifier.weight(1f))
                 Text("$commentCount تعليق", color = StudentMuted, fontSize = 12.sp)
             }
             HorizontalDivider(color = Color(0xFFE9ECF1))

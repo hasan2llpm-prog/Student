@@ -42,13 +42,28 @@ class MainActivity : ComponentActivity() {
             when (data.host.orEmpty().lowercase()) {
                 "post" -> if (id.isNotBlank()) return "post/$id"
                 "reel" -> if (id.isNotBlank()) return "reel/$id"
+                "story" -> if(id.isNotBlank()) return "story/$id"
+                "message","chat" -> if(id.isNotBlank()) return "message/$id"
                 "profile" -> if (id.isNotBlank()) return "profile/$id"
                 "room" -> if (id.isNotBlank()) return "room/$id"
+            }
+        }
+        val meta = runCatching { org.json.JSONObject(intent.getStringExtra("metadata") ?: intent.getStringExtra("student_metadata") ?: "") }.getOrNull()
+        val metaTarget = meta?.let { m ->
+            val post=m.optString("post_id");val comment=m.optString("comment_id")
+            val t=m.optString("target_type");val id=m.optString("target_id")
+            when {
+                post.isNotBlank() -> "post/$post"+if(comment.isNotBlank())"/comment/$comment" else ""
+                m.optString("story_id").isNotBlank() -> "story/${m.optString("story_id")}"
+                m.optString("conversation_id").isNotBlank() -> "message/${m.optString("conversation_id")}"
+                t.isNotBlank() && id.isNotBlank() -> "$t/$id"
+                else -> null
             }
         }
         return intent.getStringExtra("student_destination")?.takeIf { it.isNotBlank() }
             ?: intent.getStringExtra("link")?.takeIf { it.isNotBlank() }
             ?: intent.getStringExtra("student_link")?.takeIf { it.isNotBlank() }
+            ?: metaTarget
             ?: intent.getStringExtra("kind")?.takeIf { it.isNotBlank() }
             ?: intent.getStringExtra("student_kind")?.takeIf { it.isNotBlank() }
             ?: intent.getStringExtra("notification_id")?.takeIf { it.isNotBlank() }?.let { "notifications/$it" }
@@ -146,7 +161,8 @@ class MainActivity : ComponentActivity() {
     private fun StudentRoot() {
         val scope = rememberCoroutineScope()
         var session by remember { mutableStateOf<StudentSession?>(store.load()) }
-        var profile by remember { mutableStateOf(offline.loadProfile()) }
+        var profile by remember { mutableStateOf(offline.loadProfile()?.takeIf { it.id == session?.userId }) }
+        var profileCheckedUser by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var offlineMode by remember { mutableStateOf(false) }
@@ -304,7 +320,7 @@ class MainActivity : ComponentActivity() {
                     val flushed = withContext(Dispatchers.IO) { offline.flushPending(api, pair.first) }
                     message = if (flushed > 0) "تمت مزامنة $flushed عملية محفوظة من وضع Offline." else null
                 } else {
-                    val cached = offline.loadProfile()
+                    val cached = offline.loadProfile()?.takeIf { it.id == current.userId }
                     if (cached != null) {
                         profile = cached
                         offlineMode = true
@@ -313,6 +329,7 @@ class MainActivity : ComponentActivity() {
                         message = pair.second.exceptionOrNull()?.message ?: "تعذر تحميل الحساب."
                     }
                 }
+                profileCheckedUser = current.userId
                 busy = false
                 registerPush(session ?: current)
             }
@@ -410,6 +427,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             )
+        } else if (profileCheckedUser != session?.userId || profile?.id != session?.userId) {
+            ProfileLoadingGate(busy=busy, message=message, onRetry={session?.let{loadProfile(it)}}, onLogout={
+                store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null;message=null
+            })
+        } else if (profile?.hasRequiredIdentity != true) {
+            RequiredProfileScreen(api,session!!,profile!!,onComplete={fresh ->
+                profile=fresh;offline.saveProfile(fresh)
+            },onLogout={store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null;message=null})
         } else {
             HomeScreen(
                 api = api,
@@ -430,6 +455,7 @@ class MainActivity : ComponentActivity() {
                     offline.clear()
                     profile = null
                     session = null
+                    profileCheckedUser = null
                     message = null
                     offlineMode = false
                 },

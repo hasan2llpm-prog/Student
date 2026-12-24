@@ -43,11 +43,12 @@ fun ForcedUpdateScreen(info: ForcedUpdateInfo) {
                             Text("↑", fontSize = 32.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    Text("تحديث Student مطلوب", fontSize = 23.sp, fontWeight = FontWeight.Black)
+                    if(info.apkUrl.isNotBlank()) Text("تحديث Student مطلوب", fontSize = 23.sp, fontWeight = FontWeight.Black)
                     Text(
                         info.message.ifBlank { "يتوفر تحديث ضروري لمتابعة استخدام Student." },
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if(info.apkUrl.isNotBlank()) {
                     Text(
                         "نسختك الحالية لم تعد مدعومة. يجب تحديث التطبيق للمتابعة.",
                         style = MaterialTheme.typography.bodySmall,
@@ -58,8 +59,6 @@ fun ForcedUpdateScreen(info: ForcedUpdateInfo) {
                         enabled = info.apkUrl.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(52.dp)
                     ) { Text("تحديث الآن", fontWeight = FontWeight.Bold) }
-                    if (info.apkUrl.isBlank()) {
-                        Text("رابط التحديث غير مضبوط من لوحة الإدارة.", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                     }
                 }
             }

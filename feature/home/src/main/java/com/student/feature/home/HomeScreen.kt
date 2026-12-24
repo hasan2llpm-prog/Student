@@ -139,6 +139,9 @@ fun HomeScreen(
             lower.startsWith("screen:") -> { remoteScreenKey = raw.substringAfter(":").trim(); navigate(StudentRoute.REMOTE_SCREEN) }
             lower == "saved" || lower == "saved/" || lower == "bookmarks" || lower == "favorites" || lower.startsWith("saved/") || lower.startsWith("bookmarks/") -> navigate(StudentRoute.SAVED)
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> runCatching { uriHandler.openUri(raw) }
+            lower.startsWith("story/") || lower.startsWith("student://story/") -> {
+                initialStoryId=idAfter("story");openStoryComposer=false;navigate(StudentRoute.STORIES)
+            }
             "reel" in lower -> { initialReelId = idAfter("reel", "reels"); navigate(StudentRoute.REELS) }
             "post" in lower || "comment" in lower -> {
                 initialPostId = idAfter("post", "posts")
@@ -325,7 +328,8 @@ fun HomeScreen(
                         onOpenAskAi = { navigate(StudentRoute.ASK_AI) },
                         onOpenReels = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) },
                         onOpenRooms = { navigate(StudentRoute.ROOMS) },
-                        onOpenRemoteTarget = { target -> openNotificationTarget(target) }
+                        onOpenRemoteTarget = { target -> openNotificationTarget(target) },
+                        onOpenLiker=::openProfile
                     )
                     StudentRoute.SEARCH -> SearchScreen(api, session, onOpenMessages = { conversationId -> initialConversationId = conversationId; navigate(StudentRoute.MESSAGES) }, onOpenProfile = ::openProfile)
                     StudentRoute.CREATE -> CreateScreen(api, session, onDone = { initialPostId = null; initialCommentId = null; selectRoot(StudentRoute.COMMUNITY) })

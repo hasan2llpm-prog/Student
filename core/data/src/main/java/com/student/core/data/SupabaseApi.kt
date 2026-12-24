@@ -271,10 +271,29 @@ class SupabaseApi {
         Unit
     }
 
+    fun completeRequiredProfile(session: StudentSession, name: String, username: String, governorate: String, requestedRole: String, avatar: String): Result<StudentProfile> = runCatching {
+        rpcRaw(session,"student_complete_profile_beta",JSONObject()
+            .put("p_name",name.trim()).put("p_username",username.trim().lowercase())
+            .put("p_governorate",governorate.trim()).put("p_requested_role",requestedRole)
+            .put("p_avatar_url",avatar))
+        profile(session).getOrThrow().also { check(it.hasRequiredIdentity) { "لم تكتمل البيانات المطلوبة." } }
+    }
+
     fun updateAvatar(session: StudentSession, avatarUrl: String): Result<Unit> = runCatching {
         val body = JSONObject().put("avatar_url", avatarUrl)
         requestJson(session, "profiles?id=eq.${session.userId}", "PATCH", body, "return=minimal")
         Unit
+    }
+
+    fun postById(session: StudentSession, postId: String): Result<PostItem> = runCatching {
+        java.util.UUID.fromString(postId)
+        val rows=getArray(session,"posts?select=*&id=eq.$postId&deleted_at=is.null&limit=1")
+        check(rows.length()>0) { "المنشور غير متاح أو تم حذفه." }
+        val o=rows.getJSONObject(0); val uid=o.getString("user_id"); val p=profileMap(session,listOf(uid))[uid]
+        PostItem(id=o.getString("id"),userId=uid,postType=o.optString("post_type","text"),content=o.optString("content"),
+            mediaUrl=nullable(o,"media_url"),mediaLowUrl=nullableFirst(o,"media_low_url","video_low_url"),mediaMime=nullable(o,"media_mime"),
+            createdAt=first(o,"created_at"),authorName=p?.fullName?:"مستخدم",authorUsername=p?.username?:"student",
+            authorAvatarUrl=p?.avatarUrl,authorFrameUrl=p?.profileFrameUrl,authorVerified=p?.isVerified?:false,authorVerificationColor=p?.verificationColor)
     }
 
     fun feed(session: StudentSession, limit: Int = 40, offset: Int = 0): Result<List<PostItem>> = runCatching {
@@ -446,13 +465,17 @@ class SupabaseApi {
     }
 
     fun postLikeUsers(session: StudentSession, postId: String): Result<List<ProfileSearchItem>> = runCatching {
-        val likes = getArray(session, "post_likes?select=user_id&post_id=eq.$postId&limit=5000")
-        val ids = buildList {
-            for (i in 0 until likes.length()) likes.getJSONObject(i).optString("user_id").takeIf { it.isNotBlank() }?.let(::add)
-        }.distinct()
-        val profiles = profileMap(session, ids)
-        ids.mapNotNull { id -> profiles[id]?.let { p ->
-            ProfileSearchItem(p.id, p.fullName, p.username, p.role, p.avatarUrl, p.isVerified, p.verificationColor, p.profileFrameUrl)
+        java.util.UUID.fromString(postId)
+        val ids=mutableListOf<String>(); var offset=0
+        while(true){
+            val likes=getArray(session,"post_likes?select=user_id&post_id=eq.$postId&order=user_id.asc&limit=200&offset=$offset")
+            for(i in 0 until likes.length()) likes.getJSONObject(i).optString("user_id").takeIf{it.isNotBlank()}?.let(ids::add)
+            if(likes.length()<200)break
+            offset+=likes.length()
+        }
+        val profiles=ids.distinct().chunked(50).flatMap{profileMap(session,it).entries}.associate{it.key to it.value}
+        ids.distinct().mapNotNull { id -> profiles[id]?.let { p ->
+            ProfileSearchItem(p.id,p.fullName,p.username,p.role,p.avatarUrl,p.isVerified,p.verificationColor,p.profileFrameUrl)
         } }
     }
 
@@ -761,6 +784,8 @@ class SupabaseApi {
 
     fun notifications(session: StudentSession, limit: Int = 60): Result<List<StudentNotification>> = runCatching {
         val arr = getArray(session, "notifications?select=*&order=created_at.desc&limit=$limit")
+        val actors = buildList { for(i in 0 until arr.length()) nullable(arr.getJSONObject(i),"actor_id")?.let(::add) }.distinct()
+        val actorProfiles = actors.chunked(50).flatMap { profileMap(session,it).entries }.associate { it.key to it.value }
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -769,11 +794,27 @@ class SupabaseApi {
                 add(
                     run {
                         val metadata = o.optJSONObject("metadata")
+                        val kind=first(o,"kind").ifBlank{"general"}
+                        val actor=actorId?.let{actorProfiles[it]}?.fullName?.takeIf{it.isNotBlank()}
+                            ?: metadata?.optString("actor_name")?.takeIf{it.isNotBlank()}
+                        val namedTitle=actor?.let { n -> when(kind.lowercase()){
+                            "post_like" -> "أعجب $n بمنشورك"
+                            "reel_like" -> "أعجب $n بفيديوك"
+                            "story_like","story_reaction" -> "تفاعل $n مع قصتك"
+                            "story_reply" -> "رد $n على قصتك"
+                            "follow_request" -> "أرسل إليك $n طلب متابعة"
+                            "friend_request" -> "أرسل إليك $n طلب صداقة"
+                            "follow" -> "بدأ $n بمتابعتك"
+                            "comment" -> "علّق $n على منشورك"
+                            "comment_reply" -> "رد $n على تعليقك"
+                            "message","new_message","chat_message" -> "أرسل إليك $n رسالة"
+                            else -> null
+                        } }
                         StudentNotification(
                             id = o.optString("id"),
-                            title = first(o, "title").ifBlank { "Student" },
-                            body = first(o, "body"),
-                            kind = first(o, "kind").ifBlank { "general" },
+                            title = first(o,"title").takeIf{actor!=null && it.contains(actor)} ?: namedTitle ?: first(o,"title").ifBlank{"Student"},
+                            body = if(namedTitle!=null && kind !in setOf("message","new_message","chat_message")) "" else first(o, "body"),
+                            kind = kind,
                             createdAt = first(o, "created_at"),
                             isRead = o.optBoolean("is_read", false),
                             link = nullable(o, "link"),
@@ -782,6 +823,7 @@ class SupabaseApi {
                                 ?: when {
                                     metadata?.has("post_id") == true -> "post"
                                     metadata?.has("reel_id") == true -> "reel"
+                                    metadata?.has("story_id") == true -> "story"
                                     metadata?.has("conversation_id") == true -> "message"
                                     metadata?.has("comment_id") == true -> "comment"
                                     metadata?.has("subject_id") == true -> "subject"
@@ -792,6 +834,7 @@ class SupabaseApi {
                             targetId = metadata?.optString("target_id")?.takeIf { it.isNotBlank() }
                                 ?: metadata?.optString("post_id")?.takeIf { it.isNotBlank() }
                                 ?: metadata?.optString("reel_id")?.takeIf { it.isNotBlank() }
+                                ?: metadata?.optString("story_id")?.takeIf { it.isNotBlank() }
                                 ?: metadata?.optString("conversation_id")?.takeIf { it.isNotBlank() }
                                 ?: metadata?.optString("comment_id")?.takeIf { it.isNotBlank() }
                                 ?: metadata?.optString("subject_id")?.takeIf { it.isNotBlank() }

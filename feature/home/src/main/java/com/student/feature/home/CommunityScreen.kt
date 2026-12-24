@@ -79,14 +79,21 @@ fun CommunityScreen(
     }
 
     LaunchedEffect(session.userId) { refresh() }
-    LaunchedEffect(initialPostId, initialCommentId, posts) {
-        val pid = initialPostId ?: return@LaunchedEffect
-        if (initialCommentId != null) openedComments = pid
-        else posts.indexOfFirst { it.id == pid }.takeIf { it >= 0 }?.let { listState.scrollToItem(it) }
+    var targetPost by remember(initialPostId){mutableStateOf<PostItem?>(null)}
+    var targetHandled by remember(initialPostId,initialCommentId){mutableStateOf(false)}
+    LaunchedEffect(initialPostId,initialCommentId) {
+        val pid=initialPostId?:return@LaunchedEffect
+        withContext(Dispatchers.IO){api.postById(session,pid)}
+            .onSuccess { targetPost=it; if(initialCommentId!=null)openedComments=pid }
+            .onFailure{message=it.message?:"المنشور غير متاح."}
+    }
+    if(targetPost!=null && !targetHandled && openedComments==null){
+        PostDetailScreen(api,session,targetPost!!,onBack={targetHandled=true},onOpenProfile=onOpenProfile)
+        return
     }
 
     openedComments?.let { pid ->
-        CommunityComments(api, session, pid, initialCommentId, onClose = { openedComments = null })
+        CommunityComments(api, session, pid, initialCommentId, onClose = { openedComments = null;targetHandled=true })
         return
     }
 
@@ -145,6 +152,8 @@ private fun CommunityPostCard(
     var busy by remember { mutableStateOf(false) }
     var imageOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
+    var likesOpen by remember(post.id){mutableStateOf(false)}
+    if(likesOpen) PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenProfile)
 
     fun reloadCounts() {
         scope.launch {
@@ -209,8 +218,9 @@ private fun CommunityPostCard(
                             .onSuccess { liked = next; likeCount = (likeCount + if (next) 1 else -1).coerceAtLeast(0) }
                     }
                 }) {
-                    Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null); Spacer(Modifier.width(4.dp)); Text("$likeCount")
+                    Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "إعجاب")
                 }
+                TextButton(onClick={likesOpen=true},enabled=likeCount>0){Text("$likeCount إعجاب")}
                 OutlinedButton(onClick = onComments) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("تعليقات $commentCount") }
                 IconButton(onClick = { shareOpen = true }) { Icon(Icons.Rounded.Share, "مشاركة") }
             }

@@ -140,7 +140,7 @@ internal fun PostDetailScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PostLikesSheet(
+internal fun PostLikesSheet(
     api: SupabaseApi,
     session: StudentSession,
     postId: String,
@@ -149,8 +149,9 @@ private fun PostLikesSheet(
 ) {
     var users by remember(postId) { mutableStateOf<List<ProfileSearchItem>>(emptyList()) }
     var loading by remember(postId) { mutableStateOf(true) }
+    var error by remember(postId){mutableStateOf<String?>(null)}
     LaunchedEffect(postId) {
-        users = withContext(Dispatchers.IO) { api.postLikeUsers(session, postId).getOrDefault(emptyList()) }
+        withContext(Dispatchers.IO) { api.postLikeUsers(session, postId) }.onSuccess{users=it}.onFailure{error=it.message?:"تعذر تحميل الإعجابات."}
         loading = false
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -166,7 +167,8 @@ private fun PostLikesSheet(
                         leadingContent = { StudentAvatar(u.fullName, u.avatarUrl, u.profileFrameUrl, 42.dp) }
                     )
                 }
-                if (!loading && users.isEmpty()) item { Text("لا توجد إعجابات بعد.", Modifier.padding(20.dp), color = StudentMuted) }
+                if (error!=null) item {Text(error!!,Modifier.padding(16.dp),color=MaterialTheme.colorScheme.error)}
+                if (!loading && error==null && users.isEmpty()) item { Text("لا توجد إعجابات بعد.", Modifier.padding(20.dp), color = StudentMuted) }
             }
         }
     }

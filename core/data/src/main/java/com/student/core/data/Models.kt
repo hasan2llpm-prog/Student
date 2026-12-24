@@ -35,7 +35,13 @@ data class StudentProfile(
     val governorate: String = "",
     val schoolName: String = "",
     val universityName: String = ""
-)
+) {
+    val hasRequiredIdentity: Boolean get() =
+        fullName.trim().length >= 2 && fullName.trim() !in setOf("مستخدم","طالب","Student") &&
+        username.trim().matches(Regex("[A-Za-z0-9_]{3,30}")) && username.lowercase() != "student" &&
+        !avatarUrl.isNullOrBlank() && governorate.isNotBlank() &&
+        (requestedRole in setOf("student","teacher") || role in setOf("admin","teacher"))
+}
 
 data class PostItem(
     val id: String,

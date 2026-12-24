@@ -64,7 +64,8 @@ fun FeedScreen(
     onOpenAskAi: () -> Unit,
     onOpenReels: (String?) -> Unit,
     onOpenRooms: () -> Unit,
-    onOpenRemoteTarget: (String) -> Unit
+    onOpenRemoteTarget: (String) -> Unit,
+    onOpenLiker: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -205,7 +206,8 @@ fun FeedScreen(
                 session = session,
                 post = post,
                 onOpenProfile = onOpenProfile,
-                onOpenComments = { commentsPost = post }
+                onOpenComments = { commentsPost = post },
+                onOpenLiker=onOpenLiker
             )
         }
         if (loadingMore) item {

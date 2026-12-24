@@ -56,6 +56,7 @@ class StudentMessagingService : FirebaseMessagingService() {
             ?: when {
                 metadata?.has("post_id") == true -> "post"
                 metadata?.has("reel_id") == true -> "reel"
+                metadata?.has("story_id") == true -> "story"
                 metadata?.has("conversation_id") == true -> "message"
                 metadata?.has("user_id") == true -> "profile"
                 else -> null
@@ -64,6 +65,7 @@ class StudentMessagingService : FirebaseMessagingService() {
             ?: metadata?.optString("target_id")?.takeIf { it.isNotBlank() }
             ?: metadata?.optString("post_id")?.takeIf { it.isNotBlank() }
             ?: metadata?.optString("reel_id")?.takeIf { it.isNotBlank() }
+            ?: metadata?.optString("story_id")?.takeIf { it.isNotBlank() }
             ?: metadata?.optString("conversation_id")?.takeIf { it.isNotBlank() }
             ?: metadata?.optString("user_id")?.takeIf { it.isNotBlank() }
         val kind = message.data["kind"].orEmpty()
