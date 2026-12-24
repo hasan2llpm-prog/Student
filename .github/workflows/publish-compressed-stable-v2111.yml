@@ -1,0 +1,76 @@
+name: Publish exact compressed Student Stable v2.11.1 asset
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-asset-compressed-v2111]
+    paths:
+      - '.github/workflows/publish-compressed-stable-v2111.yml'
+permissions:
+  contents: write
+concurrency:
+  group: compressed-stable-v2111
+  cancel-in-progress: false
+jobs:
+  compress:
+    if: github.ref == 'refs/heads/stable-asset-compressed-v2111'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v2.11.1
+      APK: Student-v2.11.1.apk
+      APK_SHA: f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a
+      APK_SIZE: '182291793'
+      ARCHIVE: Student-v2.11.1-Compressed.zip
+    steps:
+      - name: Verify existing public stable release and absence of compressed asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg sha "$APK_SHA" --arg archive "$ARCHIVE" --argjson size "$APK_SIZE" '
+            .tag_name==$tag and .draft==false and .prerelease==false
+            and ([.assets[]|select(.name==$apk and .size==$size and (.digest==null or .digest==("sha256:"+$sha)))]|length)==1
+            and ([.assets[]|select(.name==$archive)]|length)==0
+          ' release.json
+      - name: Download exact APK and produce losslessly compressed archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK"
+          curl --fail --location --retry 4 --retry-all-errors "$URL" -o "$APK"
+          test "$(stat -c%s "$APK")" = "$APK_SIZE"
+          echo "$APK_SHA  $APK" | sha256sum -c -
+          unzip -tq "$APK"
+          zip -9 -q -X "$ARCHIVE" "$APK"
+          unzip -tq "$ARCHIVE"
+          test "$(unzip -Z1 "$ARCHIVE")" = "$APK"
+          actual="$(unzip -p "$ARCHIVE" "$APK" | sha256sum | cut -d' ' -f1)"
+          test "$actual" = "$APK_SHA"
+          ZIP_SIZE="$(stat -c%s "$ARCHIVE")"
+          echo "Original: $APK_SIZE bytes; archive: $ZIP_SIZE bytes"
+          test "$ZIP_SIZE" -le "$((APK_SIZE * 9 / 10))" || { echo "Archive saves less than 10%; not publishing"; exit 1; }
+          sha256sum "$ARCHIVE"
+      - name: Add only new archive asset to existing release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
+      - name: Verify anonymous archive download and extracted APK checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir verify
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ARCHIVE"
+          curl --fail --location --retry 5 --retry-all-errors "$URL" -o "verify/$ARCHIVE"
+          cmp "$ARCHIVE" "verify/$ARCHIVE"
+          unzip -tq "verify/$ARCHIVE"
+          test "$(unzip -Z1 "verify/$ARCHIVE")" = "$APK"
+          test "$(unzip -p "verify/$ARCHIVE" "$APK" | sha256sum | cut -d' ' -f1)" = "$APK_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg archive "$ARCHIVE" --arg apk "$APK" '
+            .tag_name==$tag and .draft==false and .prerelease==false
+            and ([.assets[]|select(.name==$archive)]|length)==1
+            and ([.assets[]|select(.name==$apk)]|length)==1
+          '
+          echo "Verified archive URL: $URL"
+          stat -c%s "$ARCHIVE"
