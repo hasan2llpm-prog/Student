@@ -100,3 +100,5 @@ jobs:
           retention-days: 14
 
 # Recheck actual notification permission guards after lint identified common-source notification calls.
+
+# Keep permission declared for common source static analysis; Beta never requests or registers it.
