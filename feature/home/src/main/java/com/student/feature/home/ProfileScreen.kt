@@ -46,6 +46,7 @@ fun ProfileScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var editor by remember { mutableStateOf<ProfileEditorState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -139,7 +140,10 @@ fun ProfileScreen(
             checked.onSuccess { usernameAvailable = it }.onFailure { usernameCheckFailed = true }
         }
     }
-    LaunchedEffect(message) { if (message != null) { delay(4500); message = null } }
+    // Keep validation feedback visible until acknowledged; never shift the form.
+    LaunchedEffect(message, confirmLock) {
+        if (message != null || confirmLock) focusManager.clearFocus(force = true)
+    }
 
     BackHandler(enabled = editor != null || selectedReel != null || selectedPost != null) {
         if (busy) return@BackHandler
@@ -232,11 +236,23 @@ fun ProfileScreen(
         }
     }
 
+    if (message != null && !confirmLock) {
+        val notice = message.orEmpty()
+        val success = notice == "تم حفظ الملف الشخصي."
+        AlertDialog(
+            onDismissRequest = { message = null },
+            icon = { Icon(if (success) Icons.Rounded.CheckCircle else Icons.Rounded.Info, null) },
+            title = { Text(if (success) "تم الحفظ" else "تنبيه") },
+            text = { Text(notice, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { Button(onClick = { message = null }) { Text("حسناً") } }
+        )
+    }
     if (confirmLock) {
         AlertDialog(
             onDismissRequest = { confirmLock = false },
             title = { Text("تثبيت بيانات الملف الشخصي") },
-            text = { Text("تنبيه: هذه المعلومات ستُثبّت في ملفك الشخصي ولا يمكن تعديلها إلا بعد مرور 30 يومًا.") },
+            icon = { Icon(Icons.Rounded.Lock, null) },
+            text = { Text("سيُقفل تعديل الاسم والصورة والبيانات الأساسية لمدة 30 يوماً بعد الحفظ. يمكنك تعديل النبذة والخصوصية خلال هذه الفترة.") },
             confirmButton = { Button(onClick = { confirmLock = false; saveProfile() }) { Text("تأكيد الحفظ") } },
             dismissButton = { TextButton(onClick = { confirmLock = false }) { Text("إلغاء") } }
         )
@@ -254,7 +270,6 @@ fun ProfileScreen(
                 if (locked) Text("إتاحة تعديل البيانات الأساسية بعد: " + profileLockTime(remaining),
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             }
-            message?.let { statusText -> item { Text(statusText, color = MaterialTheme.colorScheme.error) } }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (editing.avatarUri != null) {
@@ -314,8 +329,9 @@ fun ProfileScreen(
                                 message = "تحقق من توفر اسم المستخدم أولاً."
                                 return@Button
                             }
+                            focusManager.clearFocus(force = true)
                             confirmLock = true
-                        } else saveProfile()
+                        } else { focusManager.clearFocus(force = true); saveProfile() }
                     }, modifier = Modifier.weight(1f)) { Text(if (busy) "جارٍ الحفظ..." else "حفظ") }
                 }
             }
@@ -346,7 +362,6 @@ fun ProfileScreen(
                     }, modifier = Modifier.weight(1f)) { Text("مشاركة الملف", fontSize = 12.sp) }
                 }
                 if (locked) Text("تعديل البيانات الأساسية بعد: " + profileLockTime(remaining), color = StudentMuted, fontSize = 11.sp)
-                message?.let { Text(it, color = StudentMuted) }
             }
             }
         }

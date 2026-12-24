@@ -60,7 +60,7 @@ private fun LanguageGameMode.blockedBy(manager: StudentFeatureManager?): Student
 }
 
 @Composable
-fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit) {
+fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, initialDuelId: String? = null, onBack: () -> Unit) {
     val manager = LocalStudentFeatureManager.current
     if (manager != null && !manager.isActive(StudentFeature.GAME_HUB)) {
         Column(Modifier.fillMaxSize()) {
@@ -71,7 +71,8 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
     }
     val context = LocalContext.current.applicationContext
     val practiceStore = remember(context, session.userId) { GamePracticeStore(context, session.userId) }
-    var mode by remember { mutableStateOf<LanguageGameMode?>(null) }
+    var mode by remember(initialDuelId) { mutableStateOf<LanguageGameMode?>(if(initialDuelId!=null) LanguageGameMode.DUEL else null) }
+    var duelId by remember(initialDuelId) { mutableStateOf(initialDuelId) }
     var gatedFeature by remember { mutableStateOf<StudentFeature?>(null) }
     var pendingMode by remember { mutableStateOf<LanguageGameMode?>(null) }
     var daily by remember { mutableStateOf<GamePracticeSummary?>(null) }
@@ -119,7 +120,7 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
                 next?.let { openMode(it) }
             })
     }
-    BackHandler(enabled = selected != null) { mode = null }
+    BackHandler(enabled = selected != null) { mode = null; duelId=null }
     LaunchedEffect(mode, foreground, dailyRetry) {
         if (mode == null && foreground) {
             dailyError = false
@@ -138,7 +139,7 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
     if (selected != null && selectedVisible && selectedBlocked == null) {
         when (selected) {
             LanguageGameMode.GUESS -> SmartGuessGameScreen(api, session) { mode = null }
-            LanguageGameMode.DUEL -> WordDuelScreen(api, session) { mode = null }
+            LanguageGameMode.DUEL -> WordDuelScreen(api, session, duelId) { mode = null; duelId=null }
             LanguageGameMode.CONTEXT -> ContextSpeedRunScreen(session) { mode = null }
             LanguageGameMode.LISTEN -> ListenAndSpellScreen(session) { mode = null }
         }

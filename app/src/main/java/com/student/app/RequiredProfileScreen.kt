@@ -79,7 +79,9 @@ internal fun RequiredProfileScreen(api: SupabaseApi, session: StudentSession, pr
     )) }
     var selected by remember(profile.id) { mutableStateOf<android.net.Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(error) { if (error != null) focusManager.clearFocus(force = true) }
     var provinceMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf(UsernameCheck.IDLE) }
@@ -186,13 +188,16 @@ internal fun RequiredProfileScreen(api: SupabaseApi, session: StudentSession, pr
                     Text("هذه البيانات تثبت لمدة 30 يومًا بعد الحفظ.",style=MaterialTheme.typography.bodyMedium)
                 }
             }
-            error?.let { Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer,modifier=Modifier.fillMaxWidth()){Text(it,modifier=Modifier.padding(12.dp),style=MaterialTheme.typography.bodyMedium)} }
-            Button(onClick = { confirm = true }, enabled = valid && !busy, modifier = Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)) {
+            Button(onClick = { focusManager.clearFocus(force = true); confirm = true }, enabled = valid && !busy, modifier = Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,color=MaterialTheme.colorScheme.onPrimary)
                 else Text("حفظ ومتابعة", fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = onLogout, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text("تسجيل الخروج") }
         }
+    }
+    if (error != null && !confirm) {
+        AlertDialog(onDismissRequest={error=null},title={Text("تعذر حفظ البيانات")},
+            text={Text(error.orEmpty())},confirmButton={Button(onClick={error=null}){Text("حسناً")}})
     }
     if (confirm) {
         AlertDialog(shape=RoundedCornerShape(16.dp),onDismissRequest = { confirm = false }, title = { Text("تثبيت البيانات") },

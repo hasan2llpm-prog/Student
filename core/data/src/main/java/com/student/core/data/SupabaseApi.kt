@@ -3304,7 +3304,7 @@ class SupabaseApi {
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                add(DiamondPackage(o.optString("id"), o.optString("title"), o.optInt("diamonds"), o.optInt("user_price_iqd"), o.optInt("agent_price_iqd"), o.optBoolean("is_active", true)))
+                add(DiamondPackage(o.optString("id"), o.optString("title"), o.optInt("diamonds"), o.optInt("user_price_iqd"), o.optInt("agent_price_iqd"), o.optBoolean("is_active", true), nullable(o,"image_url")))
             }
         }
     }
@@ -3318,6 +3318,23 @@ class SupabaseApi {
             "return=minimal"
         )
         Unit
+    }
+
+    fun signedDiamondReceipt(session:StudentSession,path:String):Result<String> = runCatching {
+        require(path.matches(Regex("[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(jpg|png|webp)")))
+        val req=Request.Builder().url("${StudentConfig.SUPABASE_URL}/storage/v1/object/sign/student-diamond-receipts/$path")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .post(JSONObject().put("expiresIn",120).toString().toRequestBody(jsonType)).build()
+        client.newCall(req).execute().use{response->
+            val raw=response.body?.string().orEmpty()
+            check(response.isSuccessful){"تعذر فتح الإيصال."}
+            val signed=JSONObject(raw).getString("signedURL")
+            if(signed.startsWith("/storage/v1/")) "${StudentConfig.SUPABASE_URL}$signed"
+            else "${StudentConfig.SUPABASE_URL}/storage/v1$signed"
+        }
+    }
+    fun submitDiamondPaymentWithReceipt(session:StudentSession,pack:DiamondPackage,senderName:String,cardLast4:String,path:String):Result<String> = runCatching {
+        rpcRaw(session,"student_submit_diamond_receipt_v2",JSONObject().put("p_package_id",pack.id).put("p_sender_name",senderName.trim()).put("p_card_last4",cardLast4.trim()).put("p_receipt_path",path)).trim().trim('"')
     }
 
     fun submitDiamondPayment(session: StudentSession, pack: DiamondPackage, senderName: String, cardLast4: String): Result<String> = runCatching {
@@ -3429,7 +3446,7 @@ class SupabaseApi {
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                add(DiamondPackage(o.optString("id"), o.optString("title"), o.optInt("diamonds"), o.optInt("user_price_iqd"), o.optInt("agent_price_iqd"), o.optBoolean("is_active", true)))
+                add(DiamondPackage(o.optString("id"), o.optString("title"), o.optInt("diamonds"), o.optInt("user_price_iqd"), o.optInt("agent_price_iqd"), o.optBoolean("is_active", true), nullable(o,"image_url")))
             }
         }
     }

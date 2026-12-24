@@ -49,6 +49,10 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(2800); message = null } }
     var purchase by remember { mutableStateOf<DiamondPackage?>(null) }
+    var receiptUri by remember { mutableStateOf<Uri?>(null) }
+    var receiptPath by remember { mutableStateOf<String?>(null) }
+    var paymentError by remember { mutableStateOf<String?>(null) }
+    val pickReceipt=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->if(uri!=null){receiptUri=uri;receiptPath=null;paymentError=null}}
     var senderName by remember { mutableStateOf("") }
     var cardLast4 by remember { mutableStateOf("") }
     var paidConfirmed by remember { mutableStateOf(false) }
@@ -78,7 +82,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
     purchase?.let { pack ->
         AlertDialog(
             modifier = Modifier.imePadding(),
-            onDismissRequest = { if (!busy) purchase = null },
+            onDismissRequest = { if (!busy) {purchase=null;receiptUri=null;receiptPath=null;paymentError=null} },
             title = { Text("دفع باقة ${pack.diamonds} ألماسة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -93,6 +97,9 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                     Text("حوّل المبلغ بالضبط، ثم اكتب اسم صاحب البطاقة وآخر 4 أرقام من البطاقة التي حوّلت منها. لا نطلب PIN أو OTP أو الرقم الكامل.", color = StudentMuted)
                     OutlinedTextField(senderName, { senderName = it.take(80) }, label = { Text("اسم صاحب البطاقة") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(cardLast4, { cardLast4 = it.filter(Char::isDigit).take(4) }, label = { Text("آخر 4 أرقام") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick={pickReceipt.launch("image/*")},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(receiptUri==null)"اختيار صورة إيصال التحويل" else "تغيير صورة الإيصال")}
+                    receiptUri?.let{coil.compose.AsyncImage(it,"الإيصال المختار",Modifier.fillMaxWidth().heightIn(max=160.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit)}
+                    paymentError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Checkbox(checked = paidConfirmed, onCheckedChange = { paidConfirmed = it })
                         Text("أؤكد أنني أكملت التحويل")
@@ -103,40 +110,48 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                 Button(onClick = {
                     if (featureManager?.isActive(StudentFeature.STORE) == false ||
                         featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@Button
-                    if (!paidConfirmed || senderName.trim().length < 2 || cardLast4.length != 4) {
-                        message = "أكمل بيانات الدفع أولًا."
+                    if (!paidConfirmed || senderName.trim().length < 2 || cardLast4.length != 4 || receiptUri==null) {
+                        paymentError = "أكمل بيانات الدفع وأرفق صورة الإيصال."
                         return@Button
                     }
                     scope.launch {
                         if (featureManager?.isActive(StudentFeature.STORE) == false ||
                             featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                         busy = true
-                        val r = withContext(Dispatchers.IO) { api.submitDiamondPayment(session, pack, senderName, cardLast4) }
+                        paymentError=null
+                        val picked=receiptUri ?: run{busy=false;return@launch}
+                        val r=withContext(Dispatchers.IO){runCatching{
+                            val existing=receiptPath
+                            val path=if(existing!=null)existing else {
+                                val mime=context.contentResolver.getType(picked)
+                                val suffix=when(mime){"image/jpeg"->"jpg";"image/png"->"png";"image/webp"->"webp";else->error("اختر صورة JPG أو PNG أو WebP.")}
+                                val file=materializeUriToCacheFile(context,picked,suffix,5*1024*1024L)
+                                try{
+                                    val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                    android.graphics.BitmapFactory.decodeFile(file.absolutePath,options)
+                                    require(options.outWidth>0&&options.outHeight>0){"الصورة غير صالحة."}
+                                    val key="${session.userId}/${java.util.UUID.randomUUID()}.$suffix"
+                                    api.uploadObjectFile(session,"student-diamond-receipts",key,file,mime!!).getOrThrow()
+                                    key
+                                }finally{file.delete()}
+                            }
+                            withContext(Dispatchers.Main){receiptPath=path}
+                            api.submitDiamondPaymentWithReceipt(session,pack,senderName,cardLast4,path).getOrThrow()
+                        }}
                         busy = false
                         r.onSuccess { requestId ->
-                            val text = listOf(
-                                "طلب شراء ألماس - Student",
-                                "رقم الطلب: $requestId",
-                                "الباقة: ${pack.title}",
-                                "الكمية: ${pack.diamonds} ألماسة",
-                                "المبلغ: ${pack.userPriceIqd} د.ع",
-                                "اسم صاحب البطاقة: ${senderName.trim()}",
-                                "آخر 4 أرقام: ${cardLast4.trim()}"
-                            ).joinToString("\n")
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappNumber?text=${Uri.encode(text)}")))
-                            }
-                            message = "تم إرسال الطلب للإدارة وفتح واتساب لإرسال الإثبات."
+                            message = "تم إرسال الطلب وصورة الإيصال للإدارة للمراجعة."
+                            receiptUri=null;receiptPath=null;paymentError=null
                             purchase = null
                             senderName = ""
                             cardLast4 = ""
                             paidConfirmed = false
                             refresh()
-                        }.onFailure { message = it.message ?: "تعذر إرسال طلب الدفع." }
+                        }.onFailure { paymentError = it.message ?: "تعذر إرسال طلب الدفع." }
                     }
-                }, enabled = !busy) { Text("إرسال الطلب وفتح واتساب") }
+                }, enabled = !busy) { Text("إرسال الطلب والإيصال") }
             },
-            dismissButton = { TextButton(onClick = { purchase = null }, enabled = !busy) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { purchase=null;receiptUri=null;receiptPath=null;paymentError=null }, enabled = !busy) { Text("إلغاء") } }
         )
     }
 
@@ -224,14 +239,15 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            Column {
+                            pack.imageUrl?.takeIf{it.startsWith("https://")}?.let{coil.compose.AsyncImage(it,pack.title,Modifier.size(56.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit)}
+                            Column(Modifier.weight(1f).padding(horizontal=8.dp)) {
                                 Text(pack.title, fontWeight = FontWeight.Black, color = Color.White)
                                 Text("${pack.diamonds} ألماسة", color = Color(0xFFFFE08A), fontWeight = FontWeight.Bold)
                                 Text("${pack.userPriceIqd} IQD", color = Color.White.copy(alpha = .76f), fontSize = 11.sp)
                             }
                             Button(onClick = {
                                 if (featureManager?.isActive(StudentFeature.STORE) != false &&
-                                    featureManager?.isActive(StudentFeature.DIAMONDS) != false) purchase = pack
+                                    featureManager?.isActive(StudentFeature.DIAMONDS) != false) {purchase=pack;receiptUri=null;receiptPath=null;paymentError=null}
                             }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF4C1D95))) { Text("شراء") }
                         }
                     }

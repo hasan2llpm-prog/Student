@@ -114,6 +114,7 @@ fun HomeScreen(
     var unreadCount by remember { mutableIntStateOf(-1) }
     var selectedProfileId by remember { mutableStateOf<String?>(null) }
     var initialConversationId by remember { mutableStateOf<String?>(null) }
+    var initialDuelId by remember { mutableStateOf<String?>(null) }
     var initialPostId by remember { mutableStateOf<String?>(null) }
     var initialReelId by remember { mutableStateOf<String?>(null) }
     var initialCommentId by remember { mutableStateOf<String?>(null) }
@@ -237,6 +238,10 @@ fun HomeScreen(
             lower.startsWith("screen:") -> { remoteScreenKey = raw.substringAfter(":").trim(); navigate(StudentRoute.REMOTE_SCREEN) }
             lower == "saved" || lower == "saved/" || lower == "bookmarks" || lower == "favorites" || lower.startsWith("saved/") || lower.startsWith("bookmarks/") -> navigate(StudentRoute.SAVED)
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> runCatching { uriHandler.openUri(raw) }
+            lower.removePrefix("student://").startsWith("word_duel/") -> {
+                initialDuelId = idAfter("word_duel")
+                navigate(StudentRoute.GAMES_HUB)
+            }
             "reel" in lower -> { initialReelId = idAfter("reel", "reels"); navigate(StudentRoute.REELS) }
             "post" in lower || "comment" in lower -> {
                 initialPostId = idAfter("post", "posts")
@@ -539,7 +544,7 @@ fun HomeScreen(
                     StudentRoute.STUDENT_AI -> StudentAiScreen(api, session)
                     StudentRoute.ASK_AI -> AskAiScreen(api, session)
                     StudentRoute.FILE_READER -> InteractiveFileReaderScreen(api, session, onBack = { goBack() })
-                    StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, onBack = { goBack() })
+                    StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, initialDuelId = initialDuelId, onBack = { initialDuelId=null; goBack() })
                     StudentRoute.YOUTUBE_LEARNING -> YoutubeLearningScreen(api, session, initialUrl = initialYoutubeUrl)
                     StudentRoute.LEARN_ENGLISH -> EnglishAcademyScreen(api, session, "hub")
                     StudentRoute.ENGLISH_ACADEMY -> EnglishAcademyScreen(api, session, englishSectionKey)

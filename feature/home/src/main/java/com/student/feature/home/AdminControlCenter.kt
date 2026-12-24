@@ -84,6 +84,13 @@ internal fun AdminControlCenter(api:SupabaseApi,session:StudentSession,onBack:()
     var province by remember{mutableStateOf("")}
     var editor by remember{mutableStateOf<AdminEdit?>(null)}
     var connection by remember{mutableStateOf(false)}
+    var receiptPreview by remember{mutableStateOf<String?>(null)}
+    var receiptError by remember{mutableStateOf<String?>(null)}
+    val context=androidx.compose.ui.platform.LocalContext.current
+    receiptPreview?.let{url->AlertDialog(onDismissRequest={receiptPreview=null},title={Text("إيصال التحويل")},text={
+        coil.compose.AsyncImage(coil.request.ImageRequest.Builder(context).data(url).diskCachePolicy(coil.request.CachePolicy.DISABLED).memoryCachePolicy(coil.request.CachePolicy.DISABLED).build(),"إيصال التحويل",Modifier.fillMaxWidth().heightIn(max=500.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+    },confirmButton={TextButton(onClick={receiptPreview=null}){Text("إغلاق")}})}
+    receiptError?.let{err->AlertDialog(onDismissRequest={receiptError=null},title={Text("تعذر فتح الإيصال")},text={Text(err)},confirmButton={TextButton(onClick={receiptError=null}){Text("حسناً")}})}
     BackHandler(onBack=onBack)
     LaunchedEffect(vm){vm.verify()}
     LaunchedEffect(state.authorized,section,search,role,province){
@@ -158,7 +165,7 @@ internal fun AdminControlCenter(api:SupabaseApi,session:StudentSession,onBack:()
                     if(state.loading)LinearProgressIndicator(Modifier.fillMaxWidth())
                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(vertical=8.dp)){
                         items(state.rows,key={it.str("id").ifBlank{it.str("feature_key")}}){row->
-                            AdminRecord(section,row,onEdit={editor=it})
+                            AdminRecord(section,row,onEdit={editor=it},onReceipt={path->scope.launch{withContext(Dispatchers.IO){api.signedDiamondReceipt(session,path)}.onSuccess{receiptPreview=it}.onFailure{receiptError=it.message?:"أعد المحاولة."}}})
                         }
                         if(state.more)item{TextButton(enabled=!state.loading,onClick={vm.load(section.key,search,role,province,true)}){Text("تحميل المزيد")}}
                         if(state.rows.isEmpty()&&!state.loading&&state.status==null)item{Text("لا توجد سجلات.",color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -194,7 +201,7 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
             AdminField("active","فعالة",r.optBoolean("is_active",true).toString(),listOf("true","false"))))
     }
 }
-@Composable private fun AdminRecord(section:AdminSection,r:JSONObject,onEdit:(AdminEdit)->Unit){
+@Composable private fun AdminRecord(section:AdminSection,r:JSONObject,onEdit:(AdminEdit)->Unit,onReceipt:(String)->Unit){
     val id=r.str("id")
     val title=when(section){
         AdminSection.FEATURES->StudentFeature.fromKey(r.str("feature_key"))?.label ?: r.str("feature_key")
@@ -238,6 +245,8 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
                 AdminSection.PAYMENTS->{
                     Text(r.str("diamonds")+" ألماسة – "+r.str("amount_iqd")+" د.ع")
                     Text("مرجع التحويل: "+str(r,"payment_reference","غير متوفر"));Text("الحالة: "+r.str("status"))
+                    if(r.str("receipt_path").isNotBlank()) TextButton(onClick={onReceipt(r.str("receipt_path"))}){Text("معاينة الإيصال الخاص")}
+                    else Text("لا يوجد إيصال مرفق بهذا الطلب.",color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(r.str("status")=="pending")Row{
                         TextButton(onClick={onEdit(action("الموافقة على شحن "+r.str("diamonds")+" ألماسة","approve_payment",id))}){Text("موافقة")}
                         TextButton(onClick={onEdit(action("رفض طلب الشحن","reject_payment",id))}){Text("رفض")}
@@ -249,9 +258,10 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
                 }
                 AdminSection.REPORTS->{
                     Text(r.str("reason"));Text(r.str("status"))
-                    if(r.str("status")=="pending" && r.str("target_kind")!="legacy_reel")Row{
-                        TextButton(onClick={onEdit(action("إزالة المحتوى المخالف","remove_report",id))}){Text("إزالة")}
-                        TextButton(onClick={onEdit(action("رفض البلاغ","dismiss_report",id))}){Text("رفض البلاغ")}
+                    if(r.str("status")=="pending")Row{
+                        val legacy=r.str("target_kind")=="legacy_reel"
+                        TextButton(onClick={onEdit(action("إزالة المحتوى المخالف",if(legacy)"legacy_reel_remove" else "remove_report",id))}){Text("إزالة")}
+                        TextButton(onClick={onEdit(action("رفض البلاغ",if(legacy)"legacy_reel_dismiss" else "dismiss_report",id))}){Text("رفض البلاغ")}
                     }
                 }
                 AdminSection.ERRORS->{Text(r.str("error_code"));Text(r.str("version"));Text(r.str("created_at"))}
@@ -264,7 +274,8 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
 }
 @Composable private fun AdminEditDialog(edit:AdminEdit,busy:Boolean,onDismiss:()->Unit,onSubmit:(String,JSONObject)->Unit,error:String?){
     val values=remember(edit){mutableStateMapOf<String,String>().apply{edit.fields.forEach{put(it.key,it.start)}}}
-    val operation=remember(edit){UUID.randomUUID().toString()}
+    var operation by remember(edit){mutableStateOf(UUID.randomUUID().toString())}
+    val context=androidx.compose.ui.platform.LocalContext.current
     var confirm by remember(edit){mutableStateOf(false)}
     var validation by remember(edit){mutableStateOf<String?>(null)}
     AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text(edit.title)},text={
@@ -274,6 +285,12 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
                     var open by remember(f.key){mutableStateOf(false)}
                     Box{OutlinedButton(enabled=!busy&&!confirm,onClick={open=true}){Text(f.label+": "+values[f.key].orEmpty())}
                         DropdownMenu(open,{open=false}){f.choices.forEach{v->DropdownMenuItem(text={Text(v)},onClick={values[f.key]=v;open=false})}}}
+                }else if(f.key=="launch_at"){
+                    val zone=java.time.ZoneId.of("Asia/Baghdad")
+                    val date=runCatching{java.time.Instant.parse(values[f.key]).atZone(zone)}.getOrNull() ?: java.time.ZonedDateTime.now(zone).plusHours(1)
+                    OutlinedButton(enabled=!busy&&!confirm,onClick={android.app.DatePickerDialog(context,{_,y,m,d->android.app.TimePickerDialog(context,{_,h,min->values[f.key]=java.time.LocalDateTime.of(y,m+1,d,h,min).atZone(zone).toInstant().toString()},date.hour,date.minute,true).show()},date.year,date.monthValue-1,date.dayOfMonth).show()}){
+                        Text(if(values[f.key].isNullOrBlank())"حدد تاريخ ووقت الإطلاق (بغداد)" else date.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"))+" (بغداد)")
+                    }
                 }else OutlinedTextField(values[f.key].orEmpty(),{values[f.key]=it.take(500)},enabled=!busy&&!confirm,label={Text(f.label)},modifier=Modifier.fillMaxWidth())
             }
             if(confirm)Text("تأكيد العملية؟ سيتم تعديل البيانات الفعلية على الخادم بعد التفعيل.",color=MaterialTheme.colorScheme.error)
@@ -282,12 +299,15 @@ private fun storeEdit(section:AdminSection,r:JSONObject):AdminEdit{
         }
     },confirmButton={Button(enabled=!busy,onClick={
         if(edit.fields.any{it.required&&values[it.key].isNullOrBlank()}){validation="أكمل الحقول المطلوبة.";return@Button}
-        if(!confirm){confirm=true;return@Button}
+        if(!confirm){
+            if(edit.action=="feature"&&values["availability"]=="SCHEDULED" && runCatching{java.time.Instant.parse(values["launch_at"]).isAfter(java.time.Instant.now())}.getOrDefault(false)==false){validation="حدد موعد إطلاق مستقبلياً.";return@Button}
+            confirm=true;return@Button
+        }
         val data=JSONObject(edit.fixed.toString()).put("confirm",true)
         values.forEach{(k,v)->data.put(k,v.trim())}
         if(edit.action=="feature"&&data.str("availability")!="SCHEDULED")data.put("launch_at","")
         onSubmit(operation,data)
-    }){Text(if(confirm)"تأكيد التنفيذ" else "متابعة")}},dismissButton={TextButton(enabled=!busy,onClick={if(confirm)confirm=false else onDismiss()}){Text("إلغاء")}})
+    }){Text(if(confirm)"تأكيد التنفيذ" else "متابعة")}},dismissButton={TextButton(enabled=!busy,onClick={if(confirm){confirm=false;operation=UUID.randomUUID().toString()} else onDismiss()}){Text("إلغاء")}})
 }
 
 

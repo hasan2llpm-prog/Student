@@ -39,7 +39,7 @@ private const val DUEL_DURATION_MS = 60_000L
 private enum class WordDuelMode { BOT, FRIEND }
 
 @Composable
-fun WordDuelScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit) {
+fun WordDuelScreen(api: SupabaseApi, session: StudentSession, initialDuelId: String? = null, onBack: () -> Unit) {
     val features = LocalStudentFeatureManager.current
     if (features != null) {
         val blocked = when {
@@ -49,7 +49,7 @@ fun WordDuelScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit
         }
         if (blocked != null) { StudentFeatureUnavailableContent(features, blocked); return }
     }
-    var mode by remember { mutableStateOf<WordDuelMode?>(null) }
+    var mode by remember(initialDuelId) { mutableStateOf<WordDuelMode?>(if(initialDuelId!=null) WordDuelMode.FRIEND else null) }
     BackHandler(enabled = mode != null) { mode = null }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -66,7 +66,7 @@ fun WordDuelScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit
         when (mode) {
             null -> DuelModePicker(onBot = { mode = WordDuelMode.BOT }, onFriend = { mode = WordDuelMode.FRIEND })
             WordDuelMode.BOT -> BotWordDuelScreen(session)
-            WordDuelMode.FRIEND -> FriendWordDuelScreen(api, session)
+            WordDuelMode.FRIEND -> FriendWordDuelScreen(api, session, initialDuelId)
         }
     }
 }
@@ -289,8 +289,8 @@ private fun BotWordDuelScreen(session: StudentSession) {
 }
 
 @Composable
-private fun FriendWordDuelScreen(api: SupabaseApi, session: StudentSession) {
-    var openedId by remember { mutableStateOf<String?>(null) }
+private fun FriendWordDuelScreen(api: SupabaseApi, session: StudentSession, initialDuelId:String?) {
+    var openedId by remember(initialDuelId) { mutableStateOf(initialDuelId) }
     BackHandler(enabled = openedId != null) { openedId = null }
     val id = openedId
     if (id == null) WordDuelLobby(api, session, onOpen = { openedId = it })
@@ -308,6 +308,8 @@ private fun duelStatusLabel(state: WordDuelState, uid: String): String = when (s
 }
 
 private fun duelError(message: String?): String = when {
+    message?.contains("duel_invalid_friend", true) == true -> "تحقق من اسم المستخدم، وليس الاسم الشخصي."
+    message?.contains("duel_not_participant", true) == true -> "هذه الدعوة ليست لحسابك."
     message?.contains("duel_feature_disabled", true) == true -> "المبارزة المباشرة مغلقة حالياً من الإدارة."
     message?.contains("duel_friend_unavailable", true) == true -> "لا توجد متابعة متبادلة مع هذا الحساب، أو الحساب غير متاح."
     message?.contains("duel_friend_busy", true) == true -> "هناك مبارزة أو دعوة معلقة بالفعل."
@@ -325,6 +327,11 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
     var loading by remember { mutableStateOf(true) }
     var inviting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
+    var contacts by remember(session.userId) { mutableStateOf<List<MessageContact>>(emptyList()) }
+    LaunchedEffect(session.userId) {
+        withContext(Dispatchers.IO){api.messageFollowers(session,60)}.onSuccess{contacts=it.filter{c->c.id!=session.userId}}
+    }
 
     LaunchedEffect(session.userId) {
         coroutineScope {
@@ -333,13 +340,13 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
                 for (ignored in requests) {
                     loading = true
                     withContext(Dispatchers.IO) { api.wordDuelLobby(session) }
-                        .onSuccess { matches = it; ready = true; error = null }
-                        .onFailure { error = "المبارزة المباشرة غير متاحة على خادم Beta الآن. يمكنك اللعب مع البوت دون إنترنت." }
+                        .onSuccess { matches = it; ready = true; connectionError = null }
+                        .onFailure { ready = false; connectionError = duelError(it.message) }
                     loading = false
                 }
             }
             launch {
-                while (isActive) { delay(5_000); if (ready) requests.trySend(Unit) }
+                while (isActive) { delay(if(ready) 5_000 else 3_000); requests.trySend(Unit) }
             }
         }
     }
@@ -363,11 +370,14 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
         item {
             DuelCard {
                 Text("تحدي صديق حقيقي", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Text("أدخل اسم مستخدم صديق بينكما متابعة متبادلة. يبدأ التحدي فقط بعد موافقته.")
+                Text("اختر زميلاً أو أدخل اسم المستخدم. يلزم وجود متابعة متبادلة ويبدأ التحدي بعد موافقته.")
                 OutlinedTextField(value = username, onValueChange = { username = it.take(31) },
                     label = { Text("اسم المستخدم @") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), shape = RoundedCornerShape(14.dp),
                     enabled = ready && !inviting)
+                contacts.filter{ username.isBlank() || it.username.contains(username.trimStart('@'),true) || it.fullName.contains(username,true) }.take(8).forEach{contact ->
+                    TextButton(onClick={username=contact.username;error=null},enabled=!inviting,modifier=Modifier.fillMaxWidth()){Text("${contact.fullName} • @${contact.username}")}
+                }
                 Button(onClick = {
                     scope.launch {
                         inviting = true; error = null
@@ -380,6 +390,7 @@ private fun WordDuelLobby(api: SupabaseApi, session: StudentSession, onOpen: (St
                     Text(if (inviting) "جارٍ إرسال الطلب…" else "أرسل دعوة مجانية")
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(24.dp))
+                connectionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 OutlinedButton(onClick = { requests.trySend(Unit) }, enabled = !loading,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -442,7 +453,7 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
             launch {
                 while (isActive) {
                     delay(2_500)
-                    if (match?.status in listOf("pending", "active")) refreshes.trySend(Unit)
+                    if (match == null || match?.status in listOf("pending", "active")) refreshes.trySend(Unit)
                 }
             }
         }
@@ -499,7 +510,7 @@ private fun LiveWordDuelMatch(api: SupabaseApi, session: StudentSession, id: Str
         error?.let {
             DuelCard {
                 Text(it, color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { loading = true; refreshes.trySend(Unit) }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("إعادة الاتصال") }
+                OutlinedButton(onClick = { loading = true; refreshes.trySend(Unit) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("إعادة الاتصال") }
             }
         }
         if (current == null) return@Column

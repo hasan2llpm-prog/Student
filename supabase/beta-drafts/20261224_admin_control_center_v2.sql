@@ -10,6 +10,7 @@ create table if not exists student_admin_v2_private.audit(
  operation_id uuid primary key, actor_id uuid not null, action text not null,
  target text, request_data jsonb not null, result jsonb not null default '{}', created_at timestamptz not null default now()
 );
+alter table student_admin_v2_private.audit enable row level security;
 create table if not exists public.student_admin_v2_refresh(
  scope text primary key, revision bigint not null default 0, changed_at timestamptz not null default now()
 );
@@ -99,7 +100,7 @@ begin
   if prior.actor_id<>auth.uid() or prior.action<>p_action or prior.target is distinct from p_target or prior.request_data is distinct from p_data then raise exception 'operation_conflict'; end if;
   return prior.result;
  end if;
- if p_action in ('ban','wallet','unlock','notify','approve_payment','reject_payment','delete_product','delete_package','delete_task','close_room','dismiss_report','remove_report','gift_verification','gift_frame','gift_badge') then v_id:=p_target::uuid; end if;
+ if p_action in ('ban','wallet','unlock','notify','approve_payment','reject_payment','delete_product','delete_package','delete_task','close_room','dismiss_report','remove_report','legacy_reel_remove','legacy_reel_dismiss','gift_verification','gift_frame','gift_badge') then v_id:=p_target::uuid; end if;
  case p_action
  when 'feature' then
   state:=p_data->>'availability';
@@ -152,6 +153,13 @@ begin
   if not found then raise exception 'room_not_active'; end if;
   -- Do not delete wallet/gift history. The media server requires a separately verified close operation.
   scope:='rooms';
+ when 'legacy_reel_remove','legacy_reel_dismiss' then
+  select * into report from public.reel_reports where id=v_id for update;
+  if not found then raise exception 'report_not_pending';end if;
+  if p_action='legacy_reel_remove' then
+   update public.reels set moderation_status='rejected',visibility='private' where id=report.reel_id;
+  end if;
+  delete from public.reel_reports where id=v_id;
  when 'dismiss_report','remove_report' then
   select * into report from public.student_admin_v2_reports where id=v_id and status='pending' for update;
   if not found then raise exception 'report_not_pending'; end if;

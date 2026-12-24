@@ -584,7 +584,8 @@ data class DiamondPackage(
     val diamonds: Int,
     val userPriceIqd: Int,
     val agentPriceIqd: Int,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val imageUrl: String? = null
 )
 
 data class AgencyApplication(
