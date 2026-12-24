@@ -1,4 +1,4 @@
-name: Test exact released Stable v2.11.1 APK installation
+name: Test exact released Stable v2.11.1 APK installation retry
 on:
   workflow_dispatch:
   push:
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: student-stable-install-qa-v2111
+  group: student-stable-install-qa-v2111-retry
   cancel-in-progress: false
 jobs:
   test-released-apk:
@@ -20,7 +20,7 @@ jobs:
       CURRENT_SHA256: f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a
       PRIOR_URL: https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.0/Student-v2.11.0.apk
       PRIOR_SHA256: b1e0983431f0f010b73061af28b917920558171fda1a06da80a089e192983d94
-      IMAGE: 'system-images;android-35;google_apis;x86_64'
+      IMAGE: 'system-images;android-34;google_apis;x86_64'
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -63,7 +63,7 @@ jobs:
           grep -q "versionCode='52'" current-badging.txt
           grep -q "versionCode='51'" prior-badging.txt
           diff -u prior-sha.txt current-sha.txt
-      - name: Boot disposable standard Android API 35 emulator
+      - name: Boot disposable standard Android API 34 emulator with startup diagnostics
         shell: bash
         run: |
           set -euo pipefail
@@ -74,19 +74,29 @@ jobs:
           fi
           sdkmanager "emulator" "$IMAGE"
           echo no | avdmanager create avd --force --name student-install-qa --package "$IMAGE"
-          "$ANDROID_HOME/emulator/emulator" -avd student-install-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-front none -camera-back none -accel on > "$RUNNER_TEMP/student-emulator.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/student-emulator.pid"
-          timeout 600 adb wait-for-device
-          for i in $(seq 1 90); do
-            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then
-              adb shell getprop ro.build.version.sdk
-              adb shell getprop ro.product.cpu.abilist
-              exit 0
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd student-install-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-front none -camera-back none -accel on -port 5554 -verbose > "$RUNNER_TEMP/student-emulator.log" 2>&1 &
+          PID=$!
+          echo "$PID" > "$RUNNER_TEMP/student-emulator.pid"
+          trap 'echo "::error::Emulator startup failed"; adb devices -l || true; tail -120 "$RUNNER_TEMP/student-emulator.log" || true' ERR
+          for i in $(seq 1 60); do
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "::error::Emulator process exited before Android booted"
+              tail -120 "$RUNNER_TEMP/student-emulator.log"
+              exit 1
+            fi
+            if adb devices | grep -Eq '^emulator-5554[[:space:]]+device'; then
+              if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then
+                adb shell getprop ro.build.version.sdk
+                adb shell getprop ro.product.cpu.abilist
+                exit 0
+              fi
             fi
             sleep 5
           done
-          echo "::error::Emulator did not boot"
-          tail -80 "$RUNNER_TEMP/student-emulator.log"
+          echo "::error::Emulator did not become ready within 300 seconds"
+          adb devices -l || true
+          tail -120 "$RUNNER_TEMP/student-emulator.log"
           exit 1
       - name: Fresh install and in-place upgrade on disposable emulator only
         shell: bash
