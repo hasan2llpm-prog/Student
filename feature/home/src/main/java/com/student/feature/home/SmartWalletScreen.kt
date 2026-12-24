@@ -21,7 +21,8 @@ internal fun SmartWalletScreen(api: SupabaseApi,session: StudentSession) {
     var wallet by remember(session.userId) { mutableStateOf<WalletSummary?>(null) }
     var error by remember(session.userId) { mutableStateOf(false) }
     var retry by remember(session.userId) { mutableIntStateOf(0) }
-    LaunchedEffect(session.userId,retry) {
+    val accountRevision = LocalStudentAdminLiveEvents.current?.accountRevision ?: 0
+    LaunchedEffect(session.userId,retry,accountRevision) {
         error=false
         withContext(Dispatchers.IO) { api.walletSummary(session) }
             .onSuccess { wallet=it }.onFailure { error=true }

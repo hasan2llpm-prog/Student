@@ -69,6 +69,16 @@ fun EnglishAcademyScreen(api: SupabaseApi, session: StudentSession, initialSecti
             dailyRefreshTick++
         }
     }
+    if (section == "vocabulary" && manager != null && !manager.isActive(StudentFeature.DICTIONARY)) {
+        if (!manager.isVisible(StudentFeature.DICTIONARY)) {
+            LaunchedEffect(section) { section = "hub" }
+            StudentFeatureUnavailableContent(manager, StudentFeature.DICTIONARY)
+        } else {
+            StudentFeatureUnavailableContent(manager, StudentFeature.DICTIONARY)
+            StudentFeatureGateDialog(manager, StudentFeature.DICTIONARY, onDismiss = { section = "hub" })
+        }
+        return
+    }
     if (section in speechRequiredSections && manager != null && !manager.isActive(StudentFeature.SPEECH)) {
         if (!manager.isVisible(StudentFeature.SPEECH)) {
             LaunchedEffect(section) { section = "hub" }
@@ -84,7 +94,7 @@ fun EnglishAcademyScreen(api: SupabaseApi, session: StudentSession, initialSecti
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { section = "hub" }) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
-                Text(sectionTitle(section), fontWeight = FontWeight.Black, fontSize = 20.sp, color = StudentText)
+                Text(if (section == "vocabulary") manager?.label(StudentFeature.DICTIONARY, sectionTitle(section)) ?: sectionTitle(section) else sectionTitle(section), fontWeight = FontWeight.Black, fontSize = 20.sp, color = StudentText)
             }
             HorizontalDivider(color = StudentBorder)
             Box(Modifier.fillMaxSize()) {
@@ -149,10 +159,12 @@ private fun sectionTitle(key: String) = when(key) {
 @Composable
 private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val canSeeSpeech = LocalStudentFeatureManager.current?.isVisible(StudentFeature.SPEECH) != false
+    val manager = LocalStudentFeatureManager.current
+    val canSeeSpeech = manager?.isVisible(StudentFeature.SPEECH) != false
+    val dictionaryManaged = manager?.control(StudentFeature.DICTIONARY)?.updatedAt != null
     val cards = listOf(
         Triple("cefr","CEFR & Placement Test","حدد مستواك من A1 إلى C2 وتابع تقدمك"),
-        Triple("vocabulary","تعلم المفردات","تتجدد يومياً الساعة 8:00 صباحاً"),
+        Triple("vocabulary",manager?.label(StudentFeature.DICTIONARY,"تعلم المفردات") ?: "تعلم المفردات",manager?.detail(StudentFeature.DICTIONARY,"تتجدد يومياً الساعة 8:00 صباحاً") ?: "تتجدد يومياً الساعة 8:00 صباحاً"),
         Triple("parts","Parts of Speech","الأنواع والعلاقات والوظائف"),
         Triple("verbs","Regular & Irregular Verbs","تتجدد يومياً الساعة 8:00 صباحاً"),
         Triple("grammar","Grammar & Tenses","شرح عربي + English • بحث • يتجدد يومياً الساعة 8"),
@@ -166,7 +178,10 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
         Triple("speaking","Speaking","تتجدد يومياً الساعة 8:00 صباحاً"),
         Triple("progress","تقدمي","راجع إنجازك والكلمات المحفوظة"),
         Triple("daily","Daily Challenge","اختبار يومي مختلط")
-    ).filter { (key,_,_) -> featureControls[key] != false && (canSeeSpeech || key !in speechRequiredSections) }
+    ).filter { (key,_,_) ->
+        val enabled = if (key == "vocabulary" && dictionaryManaged) manager?.isVisible(StudentFeature.DICTIONARY) != false else featureControls[key] != false
+        enabled && (canSeeSpeech || key !in speechRequiredSections)
+    }
     val visibleCards = cards.filter { query.isBlank() || it.second.contains(query, true) || it.third.contains(query, true) }
     LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {

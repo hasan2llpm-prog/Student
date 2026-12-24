@@ -208,6 +208,7 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
 
 @Composable
 private fun LanguageModeCard(mode: LanguageGameMode, status: String, onClick: () -> Unit) {
+    val manager = LocalStudentFeatureManager.current
     val primary = mode == LanguageGameMode.GUESS || mode == LanguageGameMode.CONTEXT
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -224,8 +225,9 @@ private fun LanguageModeCard(mode: LanguageGameMode, status: String, onClick: ()
                     Icon(mode.icon, contentDescription = null, modifier = Modifier.size(26.dp))
                 }
             }
-            Text(mode.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(manager?.label(mode.feature, mode.title) ?: mode.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val detail = manager?.detail(mode.feature, mode.subtitle) ?: mode.subtitle
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Text(status, style = MaterialTheme.typography.labelMedium,
                 color = if (status == "مجاني") colors.primary else colors.onSurfaceVariant)
         }

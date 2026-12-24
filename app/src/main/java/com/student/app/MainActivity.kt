@@ -20,6 +20,8 @@ import com.student.core.data.*
 import com.student.feature.auth.AuthScreen
 import com.student.feature.auth.ResetPasswordScreen
 import com.student.feature.home.HomeScreen
+import com.student.feature.home.LocalStudentAdminLiveEvents
+import com.student.feature.home.rememberStudentAdminLiveEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,7 +169,8 @@ class MainActivity : ComponentActivity() {
         var session by remember { mutableStateOf<StudentSession?>(store.load()) }
         var profile by remember { mutableStateOf(offline.loadProfile()?.takeIf { it.id == session?.userId }) }
         var profileCheckedUser by remember { mutableStateOf<String?>(null) }
-        var blockedAccount by remember(session?.userId){mutableStateOf(false)}
+        val appVersionForDiagnostics = remember { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()?.takeIf { Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?").matches(it) } ?: "0.0.0" }
+        val adminLive = session?.let { rememberStudentAdminLiveEvents(api, it, appVersionForDiagnostics) }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var offlineMode by remember { mutableStateOf(false) }
@@ -326,12 +329,14 @@ class MainActivity : ComponentActivity() {
                     if (result.isFailure && active.refreshToken.isNotBlank()) {
                         api.refresh(active.refreshToken).getOrNull()?.let { fresh ->
                             active = fresh
-                            store.save(fresh)
                             result = api.profile(fresh)
                         }
                     }
                     active to result
                 }
+                // A completed old request must not revive a signed-out or banned session.
+                if (session?.accessToken != current.accessToken) return@launch
+                if (pair.first.accessToken != current.accessToken) store.save(pair.first)
                 session = pair.first
                 val freshProfile = pair.second.getOrNull()
                 if (freshProfile != null) {
@@ -369,11 +374,34 @@ class MainActivity : ComponentActivity() {
                 if(it<2)kotlinx.coroutines.delay(30000L)
             }
         }
-        LaunchedEffect(session?.accessToken) {
-            val active=session?:return@LaunchedEffect
-            while(true){
-                withContext(Dispatchers.IO){api.accountAllowed(active)}.onSuccess{blockedAccount=!it}
-                kotlinx.coroutines.delay(30_000L)
+        LaunchedEffect(session?.accessToken, adminLive?.accountRevision) {
+            val active = session ?: return@LaunchedEffect
+            val status = withContext(Dispatchers.IO) { api.adminClientAccountStatus(active) }
+            if (session?.accessToken != active.accessToken) return@LaunchedEffect
+            status.onSuccess { confirmed ->
+                if (confirmed.banned) {
+                    store.clear()
+                    offline.clear()
+                    profile = null
+                    profileCheckedUser = null
+                    pendingDestination = null
+                    session = null
+                    offlineMode = false
+                    busy = false
+                    message = "هذا الحساب محظور حاليًا من الإدارة."
+                } else if (confirmed.identityLockKnown) {
+                    val local = profile
+                    if (local?.id == active.userId && local.identityLockedUntil != confirmed.identityLockedUntil &&
+                        (!local.hasRequiredIdentity || !local.requiresIdentityV2 || confirmed.identityLockedUntil != null)) {
+                        // Do not send a profile mutation; the server has already
+                        // authorized the new expiration. Only update local UI.
+                        val updated = local.copy(identityLockedUntil = confirmed.identityLockedUntil)
+                        profile = updated
+                        offline.saveProfile(updated)
+                    }
+                }
+            }.onFailure {
+                adminLive?.reportFailure(api, active, "ACCOUNT_STATUS_FAILED", "account")
             }
         }
         DisposableEffect(session?.accessToken) {
@@ -381,8 +409,10 @@ class MainActivity : ComponentActivity() {
             val observer = if (current != null) api.observeOwnProfile(current) {
                 scope.launch {
                     withContext(Dispatchers.IO) { api.profile(current) }.onSuccess { fresh ->
-                        profile = fresh
-                        offline.saveProfile(fresh)
+                        if (session?.accessToken == current.accessToken) {
+                            profile = fresh
+                            offline.saveProfile(fresh)
+                        }
                     }
                 }
             } else null
@@ -465,11 +495,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             )
-        } else if(blockedAccount){
-            ProfileLoadingGate(busy=false,message="هذا الحساب محظور حاليًا من الإدارة.",onRetry={
-                val active=session
-                if(active!=null)scope.launch{withContext(Dispatchers.IO){api.accountAllowed(active)}.onSuccess{blockedAccount=!it}}
-            },onLogout={store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null})
         } else if (profileCheckedUser != session?.userId || profile?.id != session?.userId) {
             ProfileLoadingGate(busy=busy, message=message, onRetry={session?.let{loadProfile(it)}}, onLogout={
                 store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null;message=null
@@ -479,6 +504,7 @@ class MainActivity : ComponentActivity() {
                 profile=fresh;offline.saveProfile(fresh)
             },onLogout={store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null;message=null})
         } else {
+            CompositionLocalProvider(LocalStudentAdminLiveEvents provides adminLive) {
             HomeScreen(
                 api = api,
                 session = session!!,
@@ -504,6 +530,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onExitApp = { finishAndRemoveTask() }
             )
+            }
         }
     }
 

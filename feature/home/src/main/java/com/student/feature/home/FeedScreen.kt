@@ -160,7 +160,7 @@ fun FeedScreen(
             else OutlinedButton(onClick = { onOpenStories(null) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Icon(Icons.Rounded.AutoStories, null)
                 Spacer(Modifier.width(8.dp))
-                Text("الستوري")
+                Text(manager?.label(StudentFeature.STORIES, "الستوري") ?: "الستوري")
             }
         }
         if (cfg.bool("home.show_features", true)) {
@@ -374,16 +374,17 @@ private fun EnglishHomeFeatureGrid(
     val all = listOf(
         HomeEnglishItem("ask_ai", "Ask AI", Icons.Rounded.AutoAwesome, onOpenAskAi),
         HomeEnglishItem("translation", "الترجمة", Icons.Rounded.Translate, onTranslation),
-        HomeEnglishItem("vocabulary", "المفردات", Icons.Rounded.MenuBook) { onOpenSection("vocabulary") },
+        HomeEnglishItem("vocabulary", manager?.label(StudentFeature.DICTIONARY, "المفردات") ?: "المفردات", Icons.Rounded.MenuBook) { onOpenSection("vocabulary") },
         HomeEnglishItem("grammar", "القواعد", Icons.Rounded.Spellcheck) { onOpenSection("grammar") },
         HomeEnglishItem("verbs", "الأفعال", Icons.Rounded.SyncAlt) { onOpenSection("verbs") },
         HomeEnglishItem("skills", "مهارات اللغة", Icons.Rounded.Headphones) { onOpenSection("skills") },
         HomeEnglishItem("reports", "التقارير", Icons.Rounded.Description, onOpenReports),
         HomeEnglishItem("rooms", "الغرف", Icons.Rounded.Groups, onOpenRooms),
-        HomeEnglishItem("file_reader", "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader),
-        HomeEnglishItem("game_hub", "ساحة التحديات", Icons.Rounded.SportsEsports, onOpenGamesHub)
+        HomeEnglishItem("file_reader", manager?.label(StudentFeature.FILE_READER, "قارئ الملفات") ?: "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader),
+        HomeEnglishItem("game_hub", manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", Icons.Rounded.SportsEsports, onOpenGamesHub)
     ).filter { item ->
         val controlled = when (item.key) {
+            "vocabulary" -> StudentFeature.DICTIONARY.takeIf { manager?.control(it)?.updatedAt != null }
             "file_reader" -> StudentFeature.FILE_READER
             "game_hub" -> StudentFeature.GAME_HUB
             "rooms" -> StudentFeature.ROOMS

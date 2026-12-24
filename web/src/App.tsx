@@ -9,6 +9,7 @@ import { posts as previewPosts, stories as previewStories, vocabulary, type Post
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { addStudentComment, claimStudentStoreTask, completeStudentVocabulary, loadStudentComments, loadStudentConversations, loadStudentHome, loadStudentMessages, loadStudentStore, loadStudentVocabulary, previewHomeData, sendStudentMessage, setStudentPostLiked, translateWithStudentAi, type StudentComment, type StudentConversation, type StudentHomeData, type StudentMessage, type StudentStoreProduct, type StudentStoreTask, type StudentVocabularyWord, type StudentWalletSummary } from './lib/studentData'
 import { AuthLoadingScreen, AuthView } from './AuthView'
+import AdminConsole from './AdminConsole'
 
 type Tab = 'home' | 'learn' | 'store' | 'messages' | 'admin'
 
@@ -21,7 +22,7 @@ const stories = previewStories
 const posts = previewPosts
 
 function App() {
-  const [tab, setTab] = useState<Tab>('home')
+  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#admin' ? 'admin' : 'home')
   const [dark, setDark] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -61,7 +62,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!session?.user) return
+    if (!session?.user || tab === 'admin') return
     let active = true
     setHomeLoading(true)
     loadStudentHome(session.user)
@@ -77,7 +78,14 @@ function App() {
         if (active) setHomeLoading(false)
       })
     return () => { active = false }
-  }, [session?.user.id])
+  }, [session?.user.id, tab === 'admin'])
+
+  function openAdmin() { window.location.hash = 'admin'; setTab('admin') }
+  function closeAdmin() { if (window.location.hash === '#admin') window.history.replaceState(null, '', window.location.pathname + window.location.search); setTab('home') }
+  useEffect(() => {
+    const sync = () => { if (window.location.hash === '#admin') setTab('admin'); else setTab(current => current === 'admin' ? 'home' : current) }
+    window.addEventListener('hashchange',sync); return () => window.removeEventListener('hashchange',sync)
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -154,6 +162,7 @@ function App() {
 
   if (authLoading) return <AuthLoadingScreen />
   if (!session) return <AuthView error={authError} onError={setAuthError} />
+  if (tab === 'admin') return <AdminConsole key={session.user.id} userId={session.user.id} dark={dark} onTheme={() => setDark(value => !value)} onBack={closeAdmin} onSignOut={() => void supabase.auth.signOut()} />
 
   return (
     <div className="app-shell">
@@ -168,6 +177,7 @@ function App() {
         <div className="top-search"><Search size={17} /><input aria-label="بحث" placeholder="ابحث عن كلمة، طالب، أو درس" /></div>
         <div className="top-actions">
           <button className="icon-button mobile-only" aria-label="القائمة"><Menu size={20} /></button>
+          {homeData.profile?.role === 'admin' && <button className="icon-button mobile-only" aria-label="لوحة الإدارة" onClick={openAdmin}><LayoutGrid size={20}/></button>}
           <button className="icon-button" aria-label="تبديل الوضع" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           <button className="icon-button notification-button" aria-label="الإشعارات"><Bell size={19} /><i /></button>
           <button className="mini-profile" title="تسجيل الخروج" onClick={() => void supabase.auth.signOut()}><img src={session.user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" /><span>{homeData.profile?.full_name || session.user.email?.split('@')[0] || 'Student'}</span></button>
@@ -181,7 +191,7 @@ function App() {
             <NavItem active={tab === 'learn'} icon={<BookOpen size={19} />} label="أكاديمية Student" onClick={() => setTab('learn')} />
             <NavItem active={tab === 'messages'} icon={<MessageCircle size={19} />} label="الرسائل" onClick={() => setTab('messages')} badge="3" />
             <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر والمهام" onClick={() => setTab('store')} />
-            {homeData.profile?.role === 'admin' && <NavItem active={tab === 'admin'} icon={<LayoutGrid size={19} />} label="لوحة الإدارة" onClick={() => setTab('admin')} />}
+            {homeData.profile?.role === 'admin' && <NavItem icon={<LayoutGrid size={19} />} label="لوحة الإدارة" onClick={openAdmin} />}
           </div>
           <div className="sidebar-divider" />
           <div className="sidebar-label">مساحتك</div>
@@ -196,7 +206,6 @@ function App() {
           {tab === 'learn' && <LearningView accent={accent} setAccent={setAccent} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} onNotice={setNotice} />}
           {tab === 'store' && <StoreView onNotice={setNotice} />}
           {tab === 'messages' && <MessagesView userId={session.user.id} onNotice={setNotice} />}
-          {tab === 'admin' && homeData.profile?.role === 'admin' && <AdminView onNotice={setNotice} />}
         </main>
 
         <aside className="right-rail">
@@ -271,36 +280,6 @@ function PostCard({ post, liked, onLike, onComments, onNotice }: { post: Post; l
     <div className="engagement"><span><span className="reaction-dots"><i>♥</i><i>✦</i></span> {post.likes + (liked ? 1 : 0)}</span><span>{post.comments} تعليق · {post.shares} مشاركة</span></div>
     <div className="post-actions"><button className={liked ? 'selected' : ''} onClick={onLike}><ThumbsUp size={17} /> إعجاب</button><button onClick={onComments}><MessageCircle size={17} /> تعليق</button><button onClick={() => onNotice('مشاركة المنشور ستُرسل عبر Supabase')}><Share2 size={17} /> مشاركة</button></div>
   </article>
-}
-
-function AdminView({ onNotice }: { onNotice: (message: string) => void }) {
-  const [alerts, setAlerts] = useState<Record<string, unknown>[]>([])
-  const [flags, setFlags] = useState<Record<string, unknown>[]>([])
-  const [userCount, setUserCount] = useState(0)
-  const [loading, setLoading] = useState(true)
-  async function refresh() {
-    setLoading(true)
-    try {
-      const [{ data: alertRows, error: alertError }, { data: flagRows, error: flagError }, { count, error: usersError }] = await Promise.all([
-        supabase.from('notifications').select('id,title,body,created_at,is_read,metadata').eq('kind', 'admin_student_ai_error').order('created_at', { ascending: false }).limit(20),
-        supabase.from('feature_flags').select('id,name,feature_key,enabled,updated_at').order('name').limit(100),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }),
-      ])
-      if (alertError) throw alertError
-      if (flagError) throw flagError
-      if (usersError) throw usersError
-      setAlerts(alertRows ?? []); setFlags(flagRows ?? []); setUserCount(count ?? 0)
-    } catch (error) { onNotice((error as Error).message || 'تعذر تحميل لوحة الإدارة.') }
-    finally { setLoading(false) }
-  }
-  useEffect(() => { void refresh() }, [])
-  async function toggleFlag(flag: Record<string, unknown>) {
-    const next = !Boolean(flag.enabled)
-    const { error } = await supabase.from('feature_flags').update({ enabled: next }).eq('id', flag.id)
-    if (error) { onNotice(error.message); return }
-    setFlags((current) => current.map((item) => item.id === flag.id ? { ...item, enabled: next } : item))
-  }
-  return <div className="admin-page"><div className="section-heading"><div><span className="eyebrow">مركز التحكم</span><h1>إدارة Student</h1></div><button className="soft-button" onClick={() => void refresh()}>{loading ? 'جاري التحديث...' : 'تحديث البيانات'}</button></div><div className="admin-metrics"><div className="admin-metric"><span>المستخدمون</span><strong>{userCount.toLocaleString('ar-IQ')}</strong><small>من profiles</small></div><div className="admin-metric"><span>تنبيهات Ask AI</span><strong>{alerts.length}</strong><small>آخر 20 تنبيهًا</small></div><div className="admin-metric"><span>الميزات</span><strong>{flags.filter((flag) => flag.enabled).length}</strong><small>مفعلة الآن</small></div></div><div className="admin-columns"><section className="card-surface admin-panel"><div className="panel-heading"><strong>مراقبة Ask AI</strong><span className="status-chip">من قاعدة البيانات</span></div>{alerts.length ? alerts.map((alert) => <div className="admin-alert" key={String(alert.id)}><span className="alert-dot" /><div><strong>{String(alert.title ?? 'تعطل Ask AI')}</strong><p>{String(alert.body ?? '')}</p><small>{alert.created_at ? new Date(String(alert.created_at)).toLocaleString('ar-IQ') : ''}</small></div></div>) : <div className="empty-state">لا توجد تنبيهات Ask AI مسجلة.</div>}</section><section className="card-surface admin-panel"><div className="panel-heading"><strong>أعلام الميزات</strong><span className="status-chip">Feature flags</span></div>{flags.length ? flags.map((flag) => <div className="flag-row" key={String(flag.id)}><span><strong>{String(flag.name ?? flag.feature_key)}</strong><small>{String(flag.feature_key ?? '')}</small></span><button className={`toggle-flag ${flag.enabled ? 'on' : ''}`} onClick={() => void toggleFlag(flag)}>{flag.enabled ? 'مفعل' : 'متوقف'}</button></div>) : <div className="empty-state">لا توجد أعلام ميزات.</div>}</section></div></div>
 }
 
 function LearningView({ accent, setAccent, showSuggestions, setShowSuggestions, onNotice }: { accent: 'us' | 'uk'; setAccent: (value: 'us' | 'uk') => void; showSuggestions: boolean; setShowSuggestions: (value: boolean) => void; onNotice: (message: string) => void }) {

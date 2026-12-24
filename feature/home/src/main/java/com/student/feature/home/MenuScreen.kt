@@ -72,18 +72,18 @@ fun MenuScreen(
                 }
             }
         }
-        if (visible(StudentFeature.EDUCATION)) item { MenuEntry(Icons.Rounded.School, "التعليم", onEducation) }
+        if (visible(StudentFeature.EDUCATION)) item { MenuEntry(Icons.Rounded.School, manager?.label(StudentFeature.EDUCATION, "التعليم") ?: "التعليم", onEducation, manager?.detail(StudentFeature.EDUCATION).orEmpty()) }
         if (visible(StudentFeature.FILE_READER)) {
-            item { MenuEntry(Icons.Rounded.MenuBook, "قارئ الملفات", onFileReader) }
+            item { MenuEntry(Icons.Rounded.MenuBook, manager?.label(StudentFeature.FILE_READER, "قارئ الملفات") ?: "قارئ الملفات", onFileReader, manager?.detail(StudentFeature.FILE_READER).orEmpty()) }
         }
-        if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, "ساحة التحديات", onGamesHub) }
+        if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", onGamesHub, manager?.detail(StudentFeature.GAME_HUB).orEmpty()) }
         item { MenuEntry(Icons.Rounded.PlayCircle, "التعلم من فيديو YouTube", onYoutubeLearning) }
         item { MenuEntry(Icons.Rounded.Badge, "نظام المدرس", onTeacherPortal) }
-        if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, "المتجر", onStore) }
-        if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, "محفظة الألماس", onWallet) }
+        if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, manager?.label(StudentFeature.STORE, "المتجر") ?: "المتجر", onStore, manager?.detail(StudentFeature.STORE).orEmpty()) }
+        if (visible(StudentFeature.DIAMONDS)) item { MenuEntry(Icons.Rounded.Diamond, manager?.label(StudentFeature.DIAMONDS, "محفظة الألماس") ?: "محفظة الألماس", onWallet, manager?.detail(StudentFeature.DIAMONDS).orEmpty()) }
         item { MenuEntry(Icons.Rounded.Bookmark, "المحفوظات", onSaved) }
         item { MenuEntry(Icons.Rounded.Notifications, "الإشعارات", onNotifications) }
-        if (visible(StudentFeature.POSTS)) item { MenuEntry(Icons.Rounded.Groups, "المجتمع", onCommunity) }
+        if (visible(StudentFeature.POSTS)) item { MenuEntry(Icons.Rounded.Groups, manager?.label(StudentFeature.POSTS, "المجتمع") ?: "المجتمع", onCommunity, manager?.detail(StudentFeature.POSTS).orEmpty()) }
         item { MenuEntry(Icons.Rounded.Bolt, "مركز النشاط", onActivity) }
         item { MenuEntry(Icons.Rounded.GroupAdd, "اقتراحات المتابعة", onSuggestions) }
         if (profile?.role.equals("admin", true)) item { MenuEntry(Icons.Rounded.AdminPanelSettings, "لوحة الأدمن", onAdmin) }
@@ -101,7 +101,7 @@ fun MenuScreen(
 }
 
 @Composable
-private fun MenuEntry(icon: ImageVector, title: String, onClick: () -> Unit) {
+private fun MenuEntry(icon: ImageVector, title: String, onClick: () -> Unit, detail: String = "") {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
@@ -115,7 +115,10 @@ private fun MenuEntry(icon: ImageVector, title: String, onClick: () -> Unit) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(8.dp))
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, color = StudentText, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = StudentText)
+                if (detail.isNotBlank()) Text(detail, color = StudentMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
             Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

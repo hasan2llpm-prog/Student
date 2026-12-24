@@ -407,7 +407,7 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (showTopBar) StudentNativeTopBar(
-                title = title,
+                title = route.feature()?.takeUnless { it == StudentFeature.ROOMS }?.let { featureManager.label(it, title) } ?: title,
                 home = route == StudentRoute.HOME,
                 welcomeName = profile?.fullName,
                 canGoBack = backStack.size > 1 && route !in listOf(StudentRoute.SEARCH, StudentRoute.STORE, StudentRoute.MESSAGES),
@@ -427,9 +427,9 @@ fun HomeScreen(
                     ) {
                         StudentBottomItem(Icons.Outlined.Home, Icons.Filled.Home, "الرئيسية", route == StudentRoute.HOME) { selectRoot(StudentRoute.HOME) }
                         StudentBottomItem(Icons.Outlined.Search, Icons.Filled.Search, "البحث", route == StudentRoute.SEARCH) { selectRoot(StudentRoute.SEARCH) }
-                        if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Outlined.Storefront, Icons.Filled.Storefront, "المتجر", route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
-                        if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, "Reels", route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
-                        if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Outlined.Send, Icons.Filled.Send, "الرسائل", route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
+                        if (featureManager.isVisible(StudentFeature.STORE)) StudentBottomItem(Icons.Outlined.Storefront, Icons.Filled.Storefront, featureManager.label(StudentFeature.STORE, "المتجر"), route == StudentRoute.STORE) { selectRoot(StudentRoute.STORE) }
+                        if (featureManager.isVisible(StudentFeature.REELS)) StudentBottomItem(Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, featureManager.label(StudentFeature.REELS, "Reels"), route == StudentRoute.REELS) { initialReelId = null; selectRoot(StudentRoute.REELS) }
+                        if (featureManager.isVisible(StudentFeature.CHATS)) StudentBottomItem(Icons.Outlined.Send, Icons.Filled.Send, featureManager.label(StudentFeature.CHATS, "الرسائل"), route == StudentRoute.MESSAGES) { selectRoot(StudentRoute.MESSAGES) }
                     }
                 }
             }

@@ -93,7 +93,7 @@ fun CommunityScreen(
     }
 
     openedComments?.let { pid ->
-        CommunityComments(api, session, pid, initialCommentId, onClose = { openedComments = null;targetHandled=true })
+        CommunityComments(api,session,pid,initialCommentId,onOpenProfile=onOpenProfile,onClose={openedComments=null;targetHandled=true})
         return
     }
 
@@ -147,18 +147,23 @@ private fun CommunityPostCard(
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
     var likeCount by remember(post.id) { mutableIntStateOf(0) }
+    var likeCountKnown by remember(post.id){mutableStateOf(false)}
+    var likeBusy by remember(post.id){mutableStateOf(false)}
+    var likeError by remember(post.id){mutableStateOf<String?>(null)}
     var commentCount by remember(post.id) { mutableIntStateOf(0) }
     var deleteConfirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var imageOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
     var likesOpen by remember(post.id){mutableStateOf(false)}
-    if(likesOpen) PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenProfile)
+    if(likesOpen)PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},{likesOpen=false},onOpenProfile)
+    var reportOpen by remember(post.id) { mutableStateOf(false) }
+    if (reportOpen) StudentContentReportDialog(api, session, "post", post.id) { reportOpen = false }
 
     fun reloadCounts() {
         scope.launch {
             liked = withContext(Dispatchers.IO) { api.isPostLiked(session, post.id).getOrDefault(false) }
-            likeCount = withContext(Dispatchers.IO) { api.postLikeCount(session, post.id).getOrDefault(0) }
+            withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
             commentCount = withContext(Dispatchers.IO) { api.comments(session, post.id).getOrDefault(emptyList()).size }
         }
     }
@@ -201,6 +206,7 @@ private fun CommunityPostCard(
                     }
                 }
                 if (post.userId == session.userId) IconButton(onClick = { deleteConfirm = true }) { Icon(Icons.Rounded.DeleteOutline, "حذف") }
+                else IconButton(onClick = { reportOpen = true }) { Icon(Icons.Rounded.Flag, "إبلاغ") }
             }
             if (post.content.isNotBlank()) Text(post.content, style = MaterialTheme.typography.bodyLarge)
             post.mediaUrl?.takeIf { it.isNotBlank() }?.let { url ->
@@ -211,24 +217,34 @@ private fun CommunityPostCard(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(onClick = {
-                    scope.launch {
-                        val next = !liked
-                        withContext(Dispatchers.IO) { api.setPostLiked(session, post.id, next) }
-                            .onSuccess { liked = next; likeCount = (likeCount + if (next) 1 else -1).coerceAtLeast(0) }
+                FilledTonalButton(enabled=!likeBusy,onClick={
+                    if(!likeBusy){
+                        likeBusy=true;likeError=null
+                        val next=!liked
+                        scope.launch{
+                            try{
+                                withContext(Dispatchers.IO){api.setPostLiked(session,post.id,next)}
+                                    .onSuccess{
+                                        liked=next
+                                        if(likeCountKnown)likeCount=(likeCount+if(next)1 else -1).coerceAtLeast(0)
+                                        else withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
+                                    }.onFailure{likeError="تعذر تحديث الإعجاب."}
+                            }finally{likeBusy=false}
+                        }
                     }
-                }) {
-                    Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "إعجاب")
+                }){
+                    Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(liked)"إلغاء الإعجاب" else "إعجاب")
                 }
-                TextButton(onClick={likesOpen=true},enabled=likeCount>0){Text("$likeCount إعجاب")}
+                TextButton(onClick={likesOpen=true}){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
                 OutlinedButton(onClick = onComments) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("تعليقات $commentCount") }
                 IconButton(onClick = { shareOpen = true }) { Icon(Icons.Rounded.Share, "مشاركة") }
             }
+            likeError?.let{Text(it,color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         }
     }
 }
 
-@Composable internal fun CommunityComments(api:SupabaseApi,session:StudentSession,postId:String,focusCommentId:String?,onClose:()->Unit){
+@Composable internal fun CommunityComments(api:SupabaseApi,session:StudentSession,postId:String,focusCommentId:String?,onOpenProfile:(String)->Unit={},onClose:()->Unit){
     val scope=rememberCoroutineScope();val state=rememberLazyListState();var comments by remember{mutableStateOf<List<CommentItem>>(emptyList())};var text by remember{mutableStateOf("")};var replyTo by remember{mutableStateOf<CommentItem?>(null)};var editing by remember{mutableStateOf<CommentItem?>(null)};var deleting by remember{mutableStateOf<CommentItem?>(null)};var busy by remember{mutableStateOf(false)}
     fun refresh(){scope.launch{withContext(Dispatchers.IO){api.comments(session,postId)}.onSuccess{comments=it}}}
     LaunchedEffect(postId){refresh()}
@@ -237,18 +253,69 @@ private fun CommunityPostCard(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()){
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onClose){Icon(Icons.Rounded.ArrowBack,"رجوع")};Text("التعليقات والردود",fontWeight=FontWeight.Black,style=MaterialTheme.typography.titleLarge)};HorizontalDivider()
         LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            items(comments.filter{it.parentId==null},key={it.id}){c->CommentLine(api,session,c,{replyTo=c;editing=null},{editing=c;replyTo=null;text=c.content},{deleting=c});comments.filter{it.parentId==c.id}.forEach{r->Box(Modifier.padding(start=28.dp)){CommentLine(api,session,r,{replyTo=c;editing=null},{editing=r;replyTo=null;text=r.content},{deleting=r})}}}
+            items(comments.filter{it.parentId==null},key={it.id}){c->
+                CommentLine(api,session,c,{replyTo=c;editing=null},{editing=c;replyTo=null;text=c.content},{deleting=c},onOpenProfile)
+                comments.filter{it.parentId==c.id}.forEach{r->Box(Modifier.padding(start=28.dp)){
+                    CommentLine(api,session,r,{replyTo=c;editing=null},{editing=r;replyTo=null;text=r.content},{deleting=r},onOpenProfile)
+                }}
+            }
         }
         (editing?:replyTo)?.let{a->Surface(color=StudentSoft,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(horizontal=12.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Text(if(editing!=null)"تعديل تعليقك" else "رد على ${a.authorName}",Modifier.weight(1f),color=StudentBlue);IconButton(onClick={editing=null;replyTo=null;text=""}){Icon(Icons.Rounded.Close,null)}}}}
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(text,{text=it.take(1500)},Modifier.weight(1f),placeholder={Text(if(editing!=null)"عدّل تعليقك..." else if(replyTo==null)"اكتب تعليقاً..." else "اكتب ردك...")},maxLines=4);Spacer(Modifier.width(6.dp));IconButton(enabled=!busy&&text.isNotBlank(),onClick={scope.launch{busy=true;val r=withContext(Dispatchers.IO){if(editing!=null)api.editComment(session,editing!!.id,text) else api.addComment(session,postId,text.trim(),replyTo?.id)};r.onSuccess{text="";replyTo=null;editing=null;refresh()};busy=false}}){Icon(if(editing!=null)Icons.Rounded.Check else Icons.Rounded.Send,"إرسال")}}
     }
 }
 
-@Composable private fun CommentLine(api:SupabaseApi,session:StudentSession,c:CommentItem,onReply:()->Unit,onEdit:()->Unit,onDelete:()->Unit){
-    val scope=rememberCoroutineScope();var reactions by remember(c.id){mutableIntStateOf(0)};var mine by remember(c.id){mutableStateOf<String?>(null)}
-    fun refresh(){scope.launch{reactions=withContext(Dispatchers.IO){api.commentReactionCount(session,c.id).getOrDefault(0)};mine=withContext(Dispatchers.IO){api.myCommentReaction(session,c.id).getOrNull()}}}
+@Composable private fun CommentLine(
+    api:SupabaseApi,session:StudentSession,c:CommentItem,onReply:()->Unit,onEdit:()->Unit,onDelete:()->Unit,
+    onOpenProfile:(String)->Unit
+){
+    val scope=rememberCoroutineScope()
+    var reactions by remember(c.id){mutableIntStateOf(0)}
+    var countKnown by remember(c.id){mutableStateOf(false)}
+    var mine by remember(c.id){mutableStateOf<String?>(null)}
+    var reacting by remember(c.id){mutableStateOf(false)}
+    var reactionError by remember(c.id){mutableStateOf(false)}
+    var reactorsOpen by remember(c.id){mutableStateOf(false)}
+    var optionsOpen by remember(c.id){mutableStateOf(false)}
+    suspend fun refresh(){
+        withContext(Dispatchers.IO){api.commentReactionCount(session,c.id)}.onSuccess{reactions=it;countKnown=true}
+        withContext(Dispatchers.IO){api.myCommentReaction(session,c.id)}.onSuccess{mine=it}
+    }
     LaunchedEffect(c.id){refresh()}
+    if(reactorsOpen)SocialEngagementPage(api,session,SocialEngagementTarget.POST_COMMENT_REACTORS,c.id,
+        reactions.takeIf{countKnown},{reactorsOpen=false},onOpenProfile)
     Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
-        Text(c.authorName,fontWeight=FontWeight.Bold);Text(c.content);Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)){Text(prettyTime(c.createdAt)+(if(c.editedAt!=null)" • معدّل" else ""),Modifier.weight(1f),color=StudentMuted,fontSize=10.sp);TextButton(onClick=onReply,contentPadding=PaddingValues(horizontal=5.dp)){Text("رد",fontSize=10.sp)};TextButton(onClick={scope.launch{val next=if(mine=="❤️")null else "❤️";withContext(Dispatchers.IO){api.setCommentReaction(session,c.id,next)}.onSuccess{mine=next;refresh()}}},contentPadding=PaddingValues(horizontal=5.dp)){Text("${if(mine!=null)mine else "♡"} $reactions",fontSize=10.sp)};if(c.userId==session.userId){TextButton(onClick=onEdit,contentPadding=PaddingValues(horizontal=5.dp)){Text("تعديل",fontSize=10.sp)};TextButton(onClick=onDelete,contentPadding=PaddingValues(horizontal=5.dp)){Text("حذف",fontSize=10.sp,color=MaterialTheme.colorScheme.error)}}}
+        Text(c.authorName,fontWeight=FontWeight.Bold);Text(c.content)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)){
+            Text(prettyTime(c.createdAt)+(if(c.editedAt!=null)" • معدّل" else ""),Modifier.weight(1f),color=StudentMuted,fontSize=10.sp)
+            TextButton(onClick=onReply,contentPadding=PaddingValues(horizontal=5.dp)){Text("رد",fontSize=10.sp)}
+            IconButton(enabled=!reacting,onClick={
+                if(!reacting){
+                    reacting=true;reactionError=false
+                    val next=if(mine=="❤️")null else "❤️"
+                    scope.launch{
+                        try{withContext(Dispatchers.IO){api.setCommentReaction(session,c.id,next)}
+                            .onSuccess{mine=next;refresh()}.onFailure{reactionError=true}}
+                        finally{reacting=false}
+                    }
+                }
+            },modifier=Modifier.size(34.dp)){
+                Icon(if(mine=="❤️")Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    if(mine=="❤️")"إلغاء التفاعل" else "تفاعل",modifier=Modifier.size(18.dp))
+            }
+            TextButton(onClick={reactorsOpen=true},contentPadding=PaddingValues(horizontal=5.dp)){
+                Text(if(countKnown)reactions.toString() else "التفاعلات",fontSize=10.sp)
+            }
+            if(c.userId==session.userId)Box{
+                IconButton(onClick={optionsOpen=true},modifier=Modifier.size(34.dp)){
+                    Icon(Icons.Rounded.MoreVert,"خيارات التعليق",modifier=Modifier.size(18.dp))
+                }
+                DropdownMenu(expanded=optionsOpen,onDismissRequest={optionsOpen=false}){
+                    DropdownMenuItem(text={Text("تعديل")},onClick={optionsOpen=false;onEdit()})
+                    DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},onClick={optionsOpen=false;onDelete()})
+                }
+            }
+        }
+        if(reactionError)Text("تعذر تحديث التفاعل.",color=MaterialTheme.colorScheme.error,fontSize=11.sp)
     }
 }

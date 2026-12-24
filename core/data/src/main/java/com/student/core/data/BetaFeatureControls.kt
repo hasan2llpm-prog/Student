@@ -21,6 +21,7 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
     FILE_READER("file_reader", "قارئ الملفات"),
     SPEECH("speech", "النطق"),
     EDUCATION("education", "التعليم", FeatureAvailability.COMING_SOON),
+    DICTIONARY("dictionary", "القاموس"),
     GAME_HUB("game_hub", "ساحة التحديات والألعاب"),
     GUESS_GAME("guess_game", "التخمين البصري الذكي"),
     WORD_DUEL("word_duel", "مناظرة الكلمات"),
@@ -40,6 +41,7 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
                 "files", "reader", "file", "file_viewer" -> "file_reader"
                 "voice", "tts" -> "speech"
                 "lesson", "subject" -> "education"
+                "dictionary", "vocabulary", "english_vocabulary" -> "dictionary"
                 "game", "games", "games_hub", "language_games" -> "game_hub"
                 "guessing", "oxford_game" -> "guess_game"
                 "duel" -> "word_duel"
@@ -64,7 +66,9 @@ data class StudentFeatureControl(
     val availability: FeatureAvailability = feature.defaultAvailability,
     val customMessage: String = "",
     val launchAt: Instant? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val displayName: String = "",
+    val description: String = ""
 ) {
     fun effectiveAt(now: Instant): FeatureAvailability =
         if (availability == FeatureAvailability.SCHEDULED && launchAt != null && !now.isBefore(launchAt))
@@ -77,12 +81,20 @@ data class StudentFeatureControl(
         FeatureAvailability.ACTIVE -> ""
     }
 
+    fun label(fallback: String = feature.label): String =
+        displayName.takeIf { feature != StudentFeature.ROOMS && it.isNotBlank() } ?: fallback
+
+    fun detail(fallback: String = ""): String =
+        description.takeIf { feature != StudentFeature.ROOMS && it.isNotBlank() } ?: fallback
+
     fun json(): JSONObject = JSONObject()
         .put("feature_key", feature.key)
         .put("availability", availability.name)
         .put("custom_message", customMessage)
         .put("launch_at", launchAt?.toString() ?: JSONObject.NULL)
         .put("updated_at", updatedAt ?: JSONObject.NULL)
+        .put("display_name", displayName)
+        .put("description", description)
 
     companion object {
         fun decode(row: JSONObject): StudentFeatureControl? {
@@ -93,7 +105,9 @@ data class StudentFeatureControl(
                 feature, availability,
                 row.optString("custom_message", "").take(500),
                 featureInstant(row.optString("launch_at", "")),
-                row.optString("updated_at", "").takeUnless { it.isBlank() || it == "null" }
+                row.optString("updated_at", "").takeUnless { it.isBlank() || it == "null" },
+                row.optString("display_name", "").trim().takeUnless { it == "null" }.orEmpty().take(80),
+                row.optString("description", "").trim().takeUnless { it == "null" }.orEmpty().take(300)
             )
         }
     }
@@ -107,7 +121,7 @@ data class BetaFeatureSnapshot(val serverNow: Instant, val controls: List<Studen
             val rows = obj.getJSONArray("controls")
             val controls = (0 until rows.length()).mapNotNull { StudentFeatureControl.decode(rows.getJSONObject(it)) }
             // Incomplete server payload must never silently replace an enforced cached policy.
-            require(StudentFeature.values().all { feature -> controls.any { it.feature == feature } }) {
+            require(StudentFeature.values().filterNot { it == StudentFeature.DICTIONARY }.all { feature -> controls.any { it.feature == feature } }) {
                 "Incomplete feature settings"
             }
             return BetaFeatureSnapshot(now, controls)

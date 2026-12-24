@@ -43,7 +43,8 @@ private data class FeatureClock(val serverTime: Instant, val observedElapsedMill
 class StudentFeatureManager internal constructor(
     context: Context,
     private val api: SupabaseApi,
-    private val session: StudentSession
+    private val session: StudentSession,
+    private val adminLive: StudentAdminLiveEvents? = null
 ) {
     private val cache = StudentFeatureCache(context.applicationContext, session.userId)
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
@@ -75,6 +76,9 @@ class StudentFeatureManager internal constructor(
     fun control(feature: StudentFeature): StudentFeatureControl =
         controls[feature] ?: StudentFeatureControl(feature)
 
+    fun label(feature: StudentFeature, fallback: String = feature.label): String = control(feature).label(fallback)
+    fun detail(feature: StudentFeature, fallback: String = ""): String = control(feature).detail(fallback)
+
     fun effectiveStatus(feature: StudentFeature): FeatureAvailability = control(feature).effectiveAt(now())
     fun isActive(feature: StudentFeature): Boolean = effectiveStatus(feature) == FeatureAvailability.ACTIVE
     fun isVisible(feature: StudentFeature): Boolean = effectiveStatus(feature) != FeatureAvailability.HIDDEN
@@ -101,8 +105,11 @@ class StudentFeatureManager internal constructor(
         val observed = SystemClock.elapsedRealtime()
         // Estimate the response midpoint, not client wall clock.
         clock = FeatureClock(snapshot.serverNow, requestStarted + (observed - requestStarted) / 2)
-        controls = snapshot.controls.associateBy { it.feature }
-        withContext(Dispatchers.IO) { runCatching { cache.save(snapshot.controls) } }
+        val confirmed = snapshot.controls.associateBy { it.feature }
+        // During migration an older snapshot lacks only the new dictionary key.
+        // Never discard its previously confirmed state or metadata if the RPC temporarily rolls back.
+        controls = (controls[StudentFeature.DICTIONARY]?.let { mapOf(it.feature to it) } ?: emptyMap()) + confirmed
+        withContext(Dispatchers.IO) { runCatching { cache.save(controls.values) } }
         connected = true
         advanceClock()
     }
@@ -113,7 +120,7 @@ class StudentFeatureManager internal constructor(
             val started = SystemClock.elapsedRealtime()
             val result = withContext(Dispatchers.IO) { api.betaFeatureSnapshot(session) }
             result.onSuccess { applySnapshot(it, started) }
-                .onFailure { connected = false }
+                .onFailure { connected = false; adminLive?.reportFailure(api, session, "FEATURE_SNAPSHOT_FAILED", "feature") }
         } finally {
             loading = false
         }
@@ -161,8 +168,9 @@ val LocalStudentFeatureManager = compositionLocalOf<StudentFeatureManager?> { nu
 @Composable
 fun rememberStudentFeatureManager(api: SupabaseApi, session: StudentSession): StudentFeatureManager {
     val context = LocalContext.current
-    val manager = remember(api, session.userId, session.accessToken) {
-        StudentFeatureManager(context, api, session)
+    val adminLive = LocalStudentAdminLiveEvents.current
+    val manager = remember(api, session.userId, session.accessToken, adminLive) {
+        StudentFeatureManager(context, api, session, adminLive)
     }
     LaunchedEffect(manager) {
         coroutineScope {

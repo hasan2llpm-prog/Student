@@ -531,19 +531,37 @@ class SupabaseApi {
         getArray(session, "post_likes?select=user_id&post_id=eq.$postId&limit=5000").length()
     }
 
-    fun postLikeUsers(session: StudentSession, postId: String): Result<List<ProfileSearchItem>> = runCatching {
-        java.util.UUID.fromString(postId)
-        val ids=mutableListOf<String>(); var offset=0
-        while(true){
-            val likes=getArray(session,"post_likes?select=user_id&post_id=eq.$postId&order=user_id.asc&limit=200&offset=$offset")
-            for(i in 0 until likes.length()) likes.getJSONObject(i).optString("user_id").takeIf{it.isNotBlank()}?.let(ids::add)
-            if(likes.length()<200)break
-            offset+=likes.length()
+    /**
+     * Reads actual RLS-visible participants in server timestamp order, using a stable
+     * timestamp/user cursor. No profile-ID ordering, random samples, or broad fallback.
+     * Until the corresponding reviewed SQL is deployed the caller receives an error.
+     */
+    fun socialEngagementPeople(
+        session:StudentSession,
+        target:SocialEngagementTarget,
+        contentId:String,
+        limit:Int=30,
+        before:String?=null,
+        beforeUserId:String?=null
+    ):Result<List<SocialEngagementPerson>> = runCatching {
+        require((before==null)==(beforeUserId==null)){"Invalid engagement cursor"}
+        val id:Any=if(target.numericId)contentId.toLong().also{require(it>0L)}
+            else java.util.UUID.fromString(contentId).toString()
+        val args=JSONObject().put(target.idArgument,id).put("p_limit",limit.coerceIn(1,50))
+            .put("p_before",before?:JSONObject.NULL)
+            .put("p_before_user",beforeUserId?.let{java.util.UUID.fromString(it).toString()}?:JSONObject.NULL)
+        val raw=requestJson(session,"rpc/${target.rpcName}","POST",args,null,timeoutSeconds=10L)
+        val rows=JSONArray(raw)
+        buildList {
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val userId=java.util.UUID.fromString(row.getString("user_id")).toString()
+                val date=row.getString(target.dateField)
+                require(date.isNotBlank()&&date!="null"){"Invalid engagement timestamp"}
+                add(SocialEngagementPerson(userId,nullable(row,"username"),nullable(row,"full_name"),
+                    nullable(row,"avatar_url"),nullable(row,"emoji"),date))
+            }
         }
-        val profiles=ids.distinct().chunked(50).flatMap{profileMap(session,it).entries}.associate{it.key to it.value}
-        ids.distinct().mapNotNull { id -> profiles[id]?.let { p ->
-            ProfileSearchItem(p.id,p.fullName,p.username,p.role,p.avatarUrl,p.isVerified,p.verificationColor,p.profileFrameUrl)
-        } }
     }
 
     fun isMutualFollow(session: StudentSession, otherUserId: String): Result<Boolean> = runCatching {
@@ -1763,7 +1781,7 @@ class SupabaseApi {
         observeMessageChanges(session,"student_word_duels_beta_v1","invitee_id",session.userId,onChange,onDisconnect,true)
 
     fun betaFeatureSnapshot(session: StudentSession): Result<BetaFeatureSnapshot> = runCatching {
-        BetaFeatureSnapshot.decode(rpcRaw(session, "student_beta_feature_snapshot_v1", JSONObject()))
+        BetaFeatureSnapshot.decode(requestJson(session, "rpc/student_beta_feature_snapshot_v1", "POST", JSONObject(), null, 8L))
     }
 
     fun adminSaveBetaFeatureControl(session: StudentSession, feature: StudentFeature, availability: FeatureAvailability,
@@ -1780,6 +1798,44 @@ class SupabaseApi {
 
     fun observeBetaFeatureControls(session: StudentSession, onChange: () -> Unit, onDisconnect: () -> Unit): Closeable =
         observeMessageChanges(session, "student_beta_feature_controls_v1", "scope", "beta", onChange, onDisconnect, true)
+
+    // Admin-only revision stream belongs to the replacement control panel.
+    fun observeAdminRevision(session: StudentSession, onChange: () -> Unit, onDisconnect: () -> Unit): Closeable =
+        observeMessageChanges(session, "student_admin_client_events_v1", "scope", "admin", onChange, onDisconnect, true)
+
+    // One RLS-filtered stream for the signed-in app: catalog, tasks and own
+    // account status. This does not subscribe to rooms or other private tables.
+    fun observeAdminClientChanges(session: StudentSession, onChange: (Set<AdminClientScope>) -> Unit, onDisconnect: () -> Unit): Closeable =
+        observeAdminClientEvents(client, session, onChange, onDisconnect)
+
+    fun adminClientAccountStatus(session: StudentSession): Result<AdminClientAccountStatus> = runCatching {
+        val raw = try {
+            requestJson(session, "rpc/student_admin_account_status_v1", "POST", JSONObject(), null, 8L)
+        } catch (failure: Throwable) {
+            // Rolling deployment compatibility: fall back only for an absent
+            // RPC, never interpret a network/authorization error as unbanned.
+            val detail = failure.message.orEmpty()
+            if (!detail.contains("Could not find the function", true) && !detail.contains("PGRST202", true)) throw failure
+            val legacy = requestJson(session, "rpc/student_account_allowed_beta", "POST", JSONObject(), null, 8L).trim()
+            check(legacy == "true" || legacy == "false")
+            return@runCatching AdminClientAccountStatus(banned = legacy == "false", identityLockKnown = false)
+        }
+        AdminClientAccountStatus.decode(raw)
+    }
+
+    /** Privacy-minimized diagnostics: exact allowlisted identifiers only. */
+    fun reportClientError(session: StudentSession, code: String, component: String, appVersion: String): Result<Unit> = runCatching {
+        requestJson(session, "rpc/student_report_client_error_v1", "POST", JSONObject()
+            .put("p_code", code).put("p_component", component).put("p_app_version", appVersion), null, 5L, false)
+        Unit
+    }
+
+    fun reportContentV1(session: StudentSession, kind: String, targetId: String, reason: String): Result<String> = runCatching {
+        require(kind in setOf("post", "reel", "direct_message", "group_message"))
+        val raw = requestJson(session, "rpc/student_report_content_v1", "POST", JSONObject()
+            .put("p_kind", kind).put("p_target_id", targetId).put("p_reason", reason.trim().take(500)), null, 12L, false)
+        parseIdFromRpc(raw)
+    }
 
     fun v14FeatureControls(session: StudentSession): Result<Map<String,Boolean>> = runCatching {
         val arr = getArray(session, "student_feature_controls?select=feature_key,enabled&order=feature_key.asc")
@@ -3370,6 +3426,82 @@ class SupabaseApi {
             JSONObject().put("user_id", session.userId).put("package_id", pack.id).put("diamonds", pack.diamonds).put("amount_iqd", pack.userPriceIqd).put("payment_reference", paymentReference),
             "return=minimal"
         )
+        Unit
+    }
+
+    /** New idempotent request: the displayed price and quantity are checked
+     * atomically by the backend. No fallback to the old non-idempotent RPC. */
+    fun submitRechargeRequestV1(session: StudentSession, pack: DiamondPackage, senderName: String, cardLast4: String, requestKey: String): Result<String> = runCatching {
+        require(senderName.trim().length in 2..80 && Regex("^[0-9]{4}$").matches(cardLast4.trim()))
+        val raw = requestJson(session, "rpc/student_submit_recharge_request_v1", "POST", JSONObject()
+            .put("p_package_id", java.util.UUID.fromString(pack.id).toString())
+            .put("p_sender_name", senderName.trim()).put("p_card_last4", cardLast4.trim())
+            .put("p_request_key", java.util.UUID.fromString(requestKey).toString())
+            .put("p_expected_amount", pack.userPriceIqd).put("p_expected_diamonds", pack.diamonds), null, 12L, false)
+        java.util.UUID.fromString(parseIdFromRpc(raw)).toString()
+    }
+
+    fun myPendingRechargeProofs(session: StudentSession): Result<List<PendingRechargeProof>> = runCatching {
+        val uid = java.util.UUID.fromString(session.userId).toString()
+        val raw = requestJson(session,
+            "store_diamond_purchase_requests?select=id,diamonds,amount_iqd,status,proof_path,created_at&user_id=eq.$uid&status=eq.pending&order=created_at.desc&limit=100",
+            "GET", null, null, 8L)
+        val rows = JSONArray(raw)
+        buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                add(PendingRechargeProof(
+                    java.util.UUID.fromString(row.getString("id")).toString(),
+                    row.getInt("diamonds"), row.getInt("amount_iqd"),
+                    !row.isNull("proof_path") && row.optString("proof_path").isNotBlank()
+                ))
+            }
+        }
+    }
+
+    /** Upload only to the approved private bucket, then bind server-validated
+     * ownership and MIME metadata to the caller's existing pending request. */
+    fun uploadRechargeProofV1(session: StudentSession, requestId: String, file: File, mime: String): Result<Unit> = runCatching {
+        require(file.isFile && file.length() in 1L..(5L * 1024 * 1024))
+        val extension = when (mime) {
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> error("Unsupported receipt image")
+        }
+        val uid = java.util.UUID.fromString(session.userId).toString()
+        val id = java.util.UUID.fromString(requestId).toString()
+        val path = "$uid/$id/${java.util.UUID.randomUUID()}.$extension"
+        val bucket = "student-recharge-proof-v1"
+        val objectUrl = "${StudentConfig.SUPABASE_URL}/storage/v1/object/$bucket/$path"
+        val noRetry = client.newBuilder().retryOnConnectionFailure(false).build()
+        val uploaded = runCatching {
+            val request = Request.Builder().url(objectUrl)
+                .header("apikey", StudentConfig.SUPABASE_KEY).header("Authorization", "Bearer ${session.accessToken}")
+                .header("x-upsert", "false").post(file.asRequestBody(mime.toMediaType())).build()
+            val call = noRetry.newCall(request)
+            call.timeout().timeout(25L, TimeUnit.SECONDS)
+            call.execute().use { response -> check(response.isSuccessful) { "تعذر رفع الإيصال." } }
+        }
+        // The upload could have committed despite a lost response. Attach is
+        // idempotent for this exact randomized path and is the real authority.
+        val attached = runCatching {
+            requestJson(session, "rpc/student_attach_recharge_proof_v1", "POST",
+                JSONObject().put("p_request_id", id).put("p_object_path", path), null, 12L, false)
+        }
+        if (attached.isFailure) {
+            // Restrictive server policy denies deletion once the proof is
+            // attached. Never delete a different or existing request object.
+            runCatching {
+                val cleanup = Request.Builder().url(objectUrl)
+                    .header("apikey", StudentConfig.SUPABASE_KEY).header("Authorization", "Bearer ${session.accessToken}")
+                    .delete().build()
+                val call = noRetry.newCall(cleanup)
+                call.timeout().timeout(5L, TimeUnit.SECONDS)
+                call.execute().use { }
+            }
+            throw IllegalStateException("تعذر تأكيد إرفاق الإيصال. راجع الطلبات المعلقة وأعد المحاولة.", attached.exceptionOrNull() ?: uploaded.exceptionOrNull())
+        }
         Unit
     }
 

@@ -1306,6 +1306,8 @@ private class ChatReactionController(
     val reaction=summary?.mine
     val reactionCount=summary?.count ?: 0
     var actionsOpen by remember(m.id){mutableStateOf(false)}
+    var reportOpen by remember(m.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"group_message",m.id){reportOpen=false}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
         Box {
             Column(Modifier.widthIn(max=bubbleMaxWidth)){
@@ -1349,6 +1351,7 @@ private class ChatReactionController(
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(canModerate) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
                 if(mine&&m.messageType=="text") DropdownMenuItem(text={Text("تعديل")},leadingIcon={Icon(Icons.Rounded.Edit,null)},onClick={actionsOpen=false;onEdit(m)})
+                if(!mine) DropdownMenuItem(text={Text("إبلاغ")},leadingIcon={Icon(Icons.Rounded.Flag,null)},onClick={actionsOpen=false;reportOpen=true})
                 if(mine||canModerate) DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=MaterialTheme.colorScheme.error)},onClick={actionsOpen=false;onDelete(m)})
             }
         }
@@ -1382,6 +1385,8 @@ private class ChatReactionController(
     val reaction=summary?.mine
     val reactionCount=summary?.count ?: 0
     var actionsOpen by remember(m.id){mutableStateOf(false)}
+    var reportOpen by remember(m.id){mutableStateOf(false)}
+    if(reportOpen) StudentContentReportDialog(api,session,"direct_message",m.id){reportOpen=false}
     if(reelGateOpen&&featureManager!=null)StudentFeatureGateDialog(featureManager,StudentFeature.REELS,onDismiss={reelGateOpen=false},onAvailable={reelGateOpen=false;if(linkedReelId.isNotBlank())onOpenReel(linkedReelId)})
 
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
@@ -1453,6 +1458,7 @@ private class ChatReactionController(
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(onPin!=null) DropdownMenuItem(text={Text("تثبيت الرسالة")},leadingIcon={Icon(Icons.Rounded.PushPin,null)},onClick={actionsOpen=false;onPin(m)})
                 if(mine&&m.messageType=="text") DropdownMenuItem(text={Text("تعديل")},leadingIcon={Icon(Icons.Rounded.Edit,null)},onClick={actionsOpen=false;onEdit(m)})
+                if(!mine && m.deletedAt==null && !m.id.startsWith("local-")) DropdownMenuItem(text={Text("إبلاغ")},leadingIcon={Icon(Icons.Rounded.Flag,null)},onClick={actionsOpen=false;reportOpen=true})
                 if(mine) DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=MaterialTheme.colorScheme.error)},onClick={actionsOpen=false;onDelete(m)})
             }
         }

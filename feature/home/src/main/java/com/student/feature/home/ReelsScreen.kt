@@ -93,7 +93,11 @@ fun ReelsScreen(
     var requestGeneration by remember(session.userId, profileUserId) { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var commentsFor by remember { mutableStateOf<ReelItem?>(null) }
+    var likesFor by remember { mutableStateOf<ReelItem?>(null) }
+    var pendingLikes by remember(session.userId){mutableStateOf<Set<String>>(emptySet())}
     var shareFor by remember { mutableStateOf<ReelItem?>(null) }
+    var reportFor by remember { mutableStateOf<ReelItem?>(null) }
+    reportFor?.let { selected -> StudentContentReportDialog(api, session, "reel", selected.id) { reportFor = null } }
     var shareBlocked by remember { mutableStateOf(false) }
     LaunchedEffect(chatsVisible, chatsActive) {
         if (!chatsActive && shareFor != null) {
@@ -293,9 +297,18 @@ fun ReelsScreen(
         )
     }
 
+    LaunchedEffect(reels,likesFor?.id,loading){
+        val chosen=likesFor ?: return@LaunchedEffect
+        if(!loading&&reels.none{it.id==chosen.id})likesFor=null
+    }
+    likesFor?.let { selected ->
+        val latest=reels.firstOrNull{it.id==selected.id} ?: selected
+        SocialEngagementPage(api,session,SocialEngagementTarget.REEL_LIKERS,selected.id,
+            latest.likeCount.takeIf{it>0},onDismiss={likesFor=null},onOpenProfile=onOpenProfile)
+    }
     commentsFor?.let { reel ->
-        ReelCommentsSheet(api, session, reel, onDismiss = { commentsFor = null }) {
-            message = it
+        ReelCommentsSheet(api,session,reel,onDismiss={commentsFor=null},onOpenProfile=onOpenProfile){
+            message=it
             refresh()
         }
     }
@@ -335,7 +348,7 @@ fun ReelsScreen(
                     val reel = reels[page]
                     ReelPage(
                         reel = reel,
-                        active = pager.currentPage == page,
+                        active = pager.currentPage == page && likesFor==null,
                         onProfile = { onOpenProfile(reel.userId) },
                         onFollow = {
                             val target = !reel.following
@@ -345,21 +358,26 @@ fun ReelsScreen(
                                     .onFailure { message = it.message }
                             }
                         },
-                        onLike = {
-                            val target = !reel.liked
-                            scope.launch {
-                                withContext(Dispatchers.IO) { api.setReelLiked(session, reel.id, target) }
-                                    .onSuccess {
-                                        reels = reels.map {
-                                            if (it.id == reel.id) it.copy(
-                                                liked = target,
-                                                likeCount = (it.likeCount + if (target) 1 else -1).coerceAtLeast(0)
-                                            ) else it
-                                        }
-                                    }.onFailure { message = it.message }
+                        onLike={
+                            if(reel.id !in pendingLikes){
+                                pendingLikes=pendingLikes+reel.id
+                                val target=!reel.liked
+                                scope.launch{
+                                    try{
+                                        withContext(Dispatchers.IO){api.setReelLiked(session,reel.id,target)}
+                                            .onSuccess{
+                                                reels=reels.map{
+                                                    if(it.id==reel.id)it.copy(liked=target,likeCount=(it.likeCount+if(target)1 else -1).coerceAtLeast(0))else it
+                                                }
+                                            }.onFailure{message=it.message ?: "تعذر تحديث الإعجاب."}
+                                    }finally{pendingLikes=pendingLikes-reel.id}
+                                }
                             }
                         },
+                        onShowLikes={likesFor=reel},
+                        likeEnabled=reel.id !in pendingLikes,
                         onComments = { commentsFor = reel },
+                        onReport = if (reel.userId != session.userId) ({ reportFor = reel }) else null,
                         showShare = chatsVisible,
                         onShare = {
                             if (featureManager?.isVisible(StudentFeature.CHATS) != false) {
@@ -450,7 +468,10 @@ private fun ReelPage(
     onProfile: () -> Unit,
     onFollow: () -> Unit,
     onLike: () -> Unit,
+    onShowLikes: () -> Unit,
+    likeEnabled:Boolean,
     onComments: () -> Unit,
+    onReport: (() -> Unit)?,
     showShare: Boolean,
     onShare: () -> Unit,
     onSave: () -> Unit,
@@ -637,9 +658,11 @@ private fun ReelPage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            ReelSideButton(if (reel.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, reel.likeCount.toString(), onLike)
+            ReelSideButton(if(reel.liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                reel.likeCount.toString(),onLike,onLabelClick=onShowLikes,iconDescription=if(reel.liked)"إلغاء الإعجاب" else "إعجاب",enabled=likeEnabled)
             ReelSideButton(Icons.Rounded.ChatBubbleOutline, reel.commentCount.toString(), onComments)
             if (showShare) ReelSideButton(Icons.Rounded.Send, "مشاركة", onShare)
+            onReport?.let { ReelSideButton(Icons.Rounded.Flag, "إبلاغ", it) }
             ReelSideButton(if (reel.saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "حفظ", onSave)
             if (cfg.bool("reels.download_enabled", true)) ReelSideButton(Icons.Rounded.Download, "تحميل", onDownload)
         }
@@ -676,12 +699,18 @@ private fun ReelPage(
 }
 
 @Composable
-private fun ReelSideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledIconButton(onClick = onClick, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = .28f))) {
-            Icon(icon, label, tint = Color.White)
+private fun ReelSideButton(
+    icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,onClick:()->Unit,
+    onLabelClick:(()->Unit)?=null,iconDescription:String=label,enabled:Boolean=true
+){
+    Column(horizontalAlignment=Alignment.CenterHorizontally){
+        FilledIconButton(onClick=onClick,enabled=enabled,
+            colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.Black.copy(alpha=.28f))){
+            Icon(icon,iconDescription,tint=Color.White)
         }
-        Text(label, color = Color.White, fontSize = 9.sp)
+        // The count is a separate navigation action, not another like toggle.
+        if(onLabelClick!=null)Text(label,modifier=Modifier.clickable(onClick=onLabelClick).padding(horizontal=9.dp,vertical=6.dp),color=Color.White,fontSize=11.sp)
+        else Text(label,color=Color.White,fontSize=9.sp)
     }
 }
 
@@ -691,6 +720,7 @@ private fun ReelCommentsSheet(
     session: StudentSession,
     reel: ReelItem,
     onDismiss: () -> Unit,
+    onOpenProfile:(String)->Unit,
     onChanged: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -699,6 +729,8 @@ private fun ReelCommentsSheet(
     var replyTo by remember { mutableStateOf<ReelCommentItem?>(null) }
     var edit by remember { mutableStateOf<ReelCommentItem?>(null) }
     var deleteConfirm by remember { mutableStateOf<ReelCommentItem?>(null) }
+    var reactorsFor by remember(reel.id){mutableStateOf<ReelCommentItem?>(null)}
+    var pendingReactions by remember(reel.id){mutableStateOf<Set<String>>(emptySet())}
     var busy by remember { mutableStateOf(false) }
 
     fun refresh() {
@@ -711,6 +743,11 @@ private fun ReelCommentsSheet(
         }
     }
     LaunchedEffect(reel.id) { refresh() }
+    reactorsFor?.let{selected->
+        val latest=comments.firstOrNull{it.id==selected.id} ?: selected
+        SocialEngagementPage(api,session,SocialEngagementTarget.REEL_COMMENT_REACTORS,selected.id,
+            latest.reactionCount.takeIf{it>0},onDismiss={reactorsFor=null},onOpenProfile={id->reactorsFor=null;onDismiss();onOpenProfile(id)})
+    }
 
     deleteConfirm?.let { target ->
         AlertDialog(
@@ -763,21 +800,37 @@ private fun ReelCommentsSheet(
                             Text(c.content, fontSize = 13.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { replyTo = c; edit = null; input = "" }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("رد", fontSize = 10.sp) }
-                                TextButton(onClick = {
-                                    val next = if (c.myReaction == "❤️") null else "❤️"
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { api.setReelCommentReaction(session, c.id, next) }
-                                            .onSuccess { refresh() }.onFailure { onChanged(it.message ?: "تعذر حفظ التفاعل.") }
+                                IconButton(enabled=c.id !in pendingReactions,onClick={
+                                    if(c.id !in pendingReactions){
+                                        pendingReactions=pendingReactions+c.id
+                                        val next=if(c.myReaction=="❤️")null else "❤️"
+                                        scope.launch{
+                                            try{
+                                                withContext(Dispatchers.IO){api.setReelCommentReaction(session,c.id,next)}
+                                                    .onSuccess{
+                                                        comments=comments.map{row->if(row.id==c.id)row.copy(myReaction=next,
+                                                            reactionCount=(row.reactionCount+if(next==null)-1 else if(row.myReaction==null)1 else 0).coerceAtLeast(0))else row}
+                                                        refresh()
+                                                    }.onFailure{onChanged(it.message ?: "تعذر حفظ التفاعل.")}
+                                            }finally{pendingReactions=pendingReactions-c.id}
+                                        }
                                     }
-                                }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                    Text("${c.myReaction ?: "♡"}${if (c.reactionCount > 0) " ${c.reactionCount}" else ""}", fontSize = 10.sp)
+                                },modifier=Modifier.size(34.dp)){
+                                    Icon(if(c.myReaction=="❤️")Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        if(c.myReaction=="❤️")"إلغاء التفاعل" else "تفاعل",modifier=Modifier.size(18.dp))
                                 }
-                                if (c.userId == session.userId) {
-                                    TextButton(onClick = { edit = c; replyTo = null; input = c.content }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("تعديل", fontSize = 10.sp) }
-                                    TextButton(
-                                        onClick = { deleteConfirm = c },
-                                        contentPadding = PaddingValues(horizontal = 4.dp)
-                                    ) { Text("حذف", fontSize = 10.sp, color = Color(0xFFC62828)) }
+                                TextButton(onClick={reactorsFor=c},contentPadding=PaddingValues(horizontal=4.dp)){
+                                    Text(c.reactionCount.toString(),fontSize=10.sp)
+                                }
+                                if(c.userId==session.userId){
+                                    var optionsOpen by remember(c.id){mutableStateOf(false)}
+                                    Box{
+                                        IconButton(onClick={optionsOpen=true},modifier=Modifier.size(34.dp)){Icon(Icons.Rounded.MoreVert,"خيارات التعليق",modifier=Modifier.size(18.dp))}
+                                        DropdownMenu(expanded=optionsOpen,onDismissRequest={optionsOpen=false}){
+                                            DropdownMenuItem(text={Text("تعديل")},onClick={optionsOpen=false;edit=c;replyTo=null;input=c.content})
+                                            DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},onClick={optionsOpen=false;deleteConfirm=c})
+                                        }
+                                    }
                                 }
                             }
                         }

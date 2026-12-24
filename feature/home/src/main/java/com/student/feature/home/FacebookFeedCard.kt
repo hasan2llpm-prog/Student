@@ -1,11 +1,8 @@
 package com.student.feature.home
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -39,25 +36,35 @@ internal fun FacebookPostCard(
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
     var likeCount by remember(post.id) { mutableIntStateOf(0) }
+    var likeCountKnown by remember(post.id){mutableStateOf(false)}
+    var likeBusy by remember(post.id){mutableStateOf(false)}
+    var likeError by remember(post.id){mutableStateOf<String?>(null)}
     var commentCount by remember(post.id) { mutableIntStateOf(0) }
     var expanded by remember(post.id) { mutableStateOf(false) }
-    var reactionsOpen by remember(post.id) { mutableStateOf(false) }
     var optionsOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
     var likesOpen by remember(post.id){mutableStateOf(false)}
-    if(likesOpen)PostLikesSheet(api,session,post.id,{likesOpen=false},onOpenLiker)
+    if(likesOpen)PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},{likesOpen=false},onOpenLiker)
 
     LaunchedEffect(post.id) {
         liked = withContext(Dispatchers.IO) { api.isPostLiked(session, post.id).getOrDefault(false) }
-        likeCount = withContext(Dispatchers.IO) { api.postLikeCount(session, post.id).getOrDefault(0) }
+        withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
         commentCount = withContext(Dispatchers.IO) { api.comments(session, post.id).getOrDefault(emptyList()).size }
     }
 
-    fun toggleLike() {
-        scope.launch {
-            val next = !liked
-            withContext(Dispatchers.IO) { api.setPostLiked(session, post.id, next) }
-                .onSuccess { liked = next; likeCount = (likeCount + if (next) 1 else -1).coerceAtLeast(0) }
+    fun toggleLike(){
+        if(likeBusy)return
+        likeBusy=true;likeError=null
+        val next=!liked
+        scope.launch{
+            try{
+                withContext(Dispatchers.IO){api.setPostLiked(session,post.id,next)}
+                    .onSuccess{
+                        liked=next
+                        if(likeCountKnown)likeCount=(likeCount+if(next)1 else -1).coerceAtLeast(0)
+                        else withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
+                    }.onFailure{likeError="تعذر تحديث الإعجاب."}
+            }finally{likeBusy=false}
         }
     }
 
@@ -97,35 +104,22 @@ internal fun FacebookPostCard(
             PostMediaGrid(post)
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (likeCount > 0) Text("👍 ❤️  $likeCount", color = StudentMuted, fontSize = 12.sp, modifier = Modifier.weight(1f).clickable{likesOpen=true}) else Spacer(Modifier.weight(1f))
+                TextButton(onClick={likesOpen=true},contentPadding=PaddingValues(horizontal=2.dp)){
+                    Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات",fontSize=12.sp)
+                }
+                Spacer(Modifier.weight(1f))
                 Text("$commentCount تعليق", color = StudentMuted, fontSize = 12.sp)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Box(
-                        Modifier.combinedClickable(onClick = { toggleLike() }, onLongClick = { reactionsOpen = true }).padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (liked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt, null, tint = if (liked) StudentBlue else StudentMuted)
-                            Spacer(Modifier.width(4.dp))
-                            Text("أعجبني", color = if (liked) StudentBlue else StudentMuted)
-                        }
-                    }
-                    TextButton(onClick = onOpenComments, contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Rounded.ChatBubbleOutline, null, tint = StudentMuted); Spacer(Modifier.width(4.dp)); Text("تعليق", color = StudentMuted) }
-                    TextButton(onClick = { shareOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Rounded.Share, null, tint = StudentMuted); Spacer(Modifier.width(4.dp)); Text("مشاركة", color = StudentMuted) }
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=2.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+                TextButton(enabled=!likeBusy,onClick=::toggleLike,contentPadding=PaddingValues(horizontal=12.dp)){
+                    Icon(if(liked)Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,if(liked)"إلغاء الإعجاب" else "إعجاب",tint=if(liked)StudentBlue else StudentMuted)
+                    Spacer(Modifier.width(4.dp));Text("أعجبني",color=if(liked)StudentBlue else StudentMuted)
                 }
-                if (reactionsOpen) {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 3.dp, modifier = Modifier.padding(start = 12.dp, bottom = 42.dp)) {
-                        LazyRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(listOf("👍", "❤️", "😂", "😮", "😢", "😡")) { emoji ->
-                                TextButton(onClick = { reactionsOpen = false; if (!liked) toggleLike() }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text(emoji, fontSize = 22.sp) }
-                            }
-                        }
-                    }
-                }
+                TextButton(onClick=onOpenComments,contentPadding=PaddingValues(horizontal=12.dp)){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=StudentMuted);Spacer(Modifier.width(4.dp));Text("تعليق",color=StudentMuted)}
+                TextButton(onClick={shareOpen=true},contentPadding=PaddingValues(horizontal=12.dp)){Icon(Icons.Rounded.Share,null,tint=StudentMuted);Spacer(Modifier.width(4.dp));Text("مشاركة",color=StudentMuted)}
             }
+            likeError?.let{Text(it,Modifier.padding(horizontal=14.dp,vertical=4.dp),color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         }
     }
     if (shareOpen) PostShareSheet(api, session, post) { shareOpen = false }

@@ -2,6 +2,8 @@ package com.student.feature.home
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,15 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
     var senderName by remember { mutableStateOf("") }
     var cardLast4 by remember { mutableStateOf("") }
     var paidConfirmed by remember { mutableStateOf(false) }
+    val requestKeys = remember(session.userId) { RechargeRequestKeys(context.applicationContext, session.userId) }
+    var proofUri by remember(session.userId) { mutableStateOf<Uri?>(null) }
+    var proofUploadTarget by remember(session.userId) { mutableStateOf<PendingRechargeProof?>(null) }
+    var pendingProofs by remember(session.userId) { mutableStateOf<List<PendingRechargeProof>>(emptyList()) }
+    var pendingProofsError by remember(session.userId) { mutableStateOf(false) }
+    var proofRefreshTick by remember(session.userId) { mutableIntStateOf(0) }
+    val proofPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) proofUri = uri
+    }
 
     fun refresh() {
         scope.launch {
@@ -72,11 +83,50 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
         }
     }
     LaunchedEffect(session.userId) { refresh() }
+    val adminLive = LocalStudentAdminLiveEvents.current
+    val storeRevision = adminLive?.storeRevision ?: 0
+    val tasksRevision = adminLive?.tasksRevision ?: 0
+    val accountRevision = adminLive?.accountRevision ?: 0
+    var seenStoreRevision by remember(session.userId) { mutableIntStateOf(storeRevision) }
+    var seenTasksRevision by remember(session.userId) { mutableIntStateOf(tasksRevision) }
+    var seenAccountRevision by remember(session.userId) { mutableIntStateOf(accountRevision) }
+    LaunchedEffect(session.userId, storeRevision, busy) {
+        if (busy || seenStoreRevision == storeRevision) return@LaunchedEffect
+        seenStoreRevision = storeRevision
+        withContext(Dispatchers.IO) { api.diamondPackages(session) }.onSuccess { fresh ->
+            purchase?.let { previous ->
+                if (fresh.firstOrNull { it.id == previous.id } != previous) {
+                    purchase = null
+                    proofUri = null
+                    paidConfirmed = false
+                    message = "تم تحديث الباقة. اخترها مرة أخرى."
+                }
+            }
+            packages = fresh
+        }.onFailure { adminLive?.reportFailure(api, session, "STORE_REFRESH_FAILED", "store") }
+    }
+    LaunchedEffect(session.userId, tasksRevision, busy) {
+        if (busy || seenTasksRevision == tasksRevision) return@LaunchedEffect
+        seenTasksRevision = tasksRevision
+        withContext(Dispatchers.IO) { api.storeTasks(session) }.onSuccess { tasks = it }
+            .onFailure { adminLive?.reportFailure(api, session, "TASKS_REFRESH_FAILED", "tasks") }
+    }
+    LaunchedEffect(session.userId, accountRevision, busy) {
+        if (busy || seenAccountRevision == accountRevision) return@LaunchedEffect
+        seenAccountRevision = accountRevision
+        withContext(Dispatchers.IO) { api.walletSummary(session) }.onSuccess { wallet = it }
+        withContext(Dispatchers.IO) { api.walletTransactions(session) }.onSuccess { transactions = it }
+    }
+
+    LaunchedEffect(session.userId, accountRevision, proofRefreshTick) {
+        withContext(Dispatchers.IO) { api.myPendingRechargeProofs(session) }.onSuccess { pendingProofs = it; pendingProofsError = false }
+            .onFailure { pendingProofsError = true }
+    }
 
     purchase?.let { pack ->
         AlertDialog(
             modifier = Modifier.imePadding(),
-            onDismissRequest = { if (!busy) purchase = null },
+            onDismissRequest = { if (!busy) { purchase = null; proofUri = null } },
             title = { Text("دفع باقة ${pack.diamonds} ألماسة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -89,18 +139,23 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                         }
                     }
                     Text("حوّل المبلغ بالضبط، ثم اكتب اسم صاحب البطاقة وآخر 4 أرقام من البطاقة التي حوّلت منها. لا نطلب PIN أو OTP أو الرقم الكامل.", color = StudentMuted)
-                    OutlinedTextField(senderName, { senderName = it.take(80) }, label = { Text("اسم صاحب البطاقة") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(cardLast4, { cardLast4 = it.filter(Char::isDigit).take(4) }, label = { Text("آخر 4 أرقام") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(senderName, { senderName = it.take(80) }, enabled = !busy, label = { Text("اسم صاحب البطاقة") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(cardLast4, { cardLast4 = it.filter(Char::isDigit).take(4) }, enabled = !busy, label = { Text("آخر 4 أرقام") }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(checked = paidConfirmed, onCheckedChange = { paidConfirmed = it })
+                        Checkbox(checked = paidConfirmed, onCheckedChange = { paidConfirmed = it }, enabled = !busy)
                         Text("أؤكد أنني أكملت التحويل")
                     }
+                    OutlinedButton(onClick = { proofPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (proofUri != null) "تغيير صورة الإيصال" else "إرفاق صورة الإيصال")
+                    }
+                    if (proofUri != null) Text("تم اختيار صورة الإيصال.", color = MaterialTheme.colorScheme.primary)
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     if (featureManager?.isActive(StudentFeature.STORE) == false ||
                         featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@Button
+                    if (busy) return@Button
                     if (!paidConfirmed || senderName.trim().length < 2 || cardLast4.length != 4) {
                         message = "أكمل بيانات الدفع أولًا."
                         return@Button
@@ -109,32 +164,127 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                         if (featureManager?.isActive(StudentFeature.STORE) == false ||
                             featureManager?.isActive(StudentFeature.DIAMONDS) == false) return@launch
                         busy = true
-                        val r = withContext(Dispatchers.IO) { api.submitDiamondPayment(session, pack, senderName, cardLast4) }
-                        busy = false
-                        r.onSuccess { requestId ->
-                            val text = listOf(
-                                "طلب شراء ألماس - Student",
-                                "رقم الطلب: $requestId",
-                                "الباقة: ${pack.title}",
-                                "الكمية: ${pack.diamonds} ألماسة",
-                                "المبلغ: ${pack.userPriceIqd} د.ع",
-                                "اسم صاحب البطاقة: ${senderName.trim()}",
-                                "آخر 4 أرقام: ${cardLast4.trim()}"
-                            ).joinToString("\n")
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappNumber?text=${Uri.encode(text)}")))
+                        val picked = proofUri
+                        var prepared: RechargeProofFile? = null
+                        try {
+                            if (picked != null) {
+                                val read = withContext(Dispatchers.IO) { runCatching { prepared = readRechargeProof(context, picked) } }
+                                if (prepared == null) {
+                                    message = read.exceptionOrNull()?.message ?: "تعذر قراءة صورة الإيصال."
+                                    return@launch
+                                }
                             }
-                            message = "تم إرسال الطلب للإدارة وفتح واتساب لإرسال الإثبات."
+                            val name = senderName.trim()
+                            val last4 = cardLast4.trim()
+                            val r = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val key = requestKeys.getOrCreate(pack.id)
+                                    val requestId = api.submitRechargeRequestV1(session, pack, name, last4, key).getOrThrow()
+                                    requestKeys.confirmed(pack.id, key)
+                                    requestId
+                                }
+                            }
+                            val requestId = r.getOrNull()
+                            if (requestId == null) {
+                                // Keep the same opaque key after ambiguous response.
+                                // Refresh the pending list, never auto-submit again.
+                                proofRefreshTick++
+                                message = "تعذر تأكيد الطلب. راجع الطلبات المعلقة ثم أعد المحاولة."
+                                return@launch
+                            }
                             purchase = null
                             senderName = ""
                             cardLast4 = ""
                             paidConfirmed = false
-                            refresh()
-                        }.onFailure { message = it.message ?: "تعذر إرسال طلب الدفع." }
+                            val proof = prepared
+                            if (proof != null) {
+                                val sent = withContext(Dispatchers.IO) { api.uploadRechargeProofV1(session, requestId, proof.file, proof.mime) }
+                                if (sent.isSuccess) {
+                                    proofUri = null
+                                    message = "تم إرسال الطلب والإيصال للإدارة."
+                                } else {
+                                    // Retain the existing request identifier: retry the
+                                    // attachment only, never create a second request.
+                                    proofUploadTarget = PendingRechargeProof(requestId, pack.diamonds, pack.userPriceIqd, false)
+                                    message = "تم إنشاء الطلب. أعد إرفاق الإيصال."
+                                    adminLive?.reportFailure(api, session, "RECEIPT_UPLOAD_FAILED", "receipt")
+                                }
+                            } else {
+                                // Existing explicit WhatsApp path; never opened
+                                // when the user selected the in-app private proof.
+                                val text = listOf(
+                                    "طلب شراء ألماس - Student",
+                                    "رقم الطلب: $requestId",
+                                    "الباقة: ${pack.title}",
+                                    "الكمية: ${pack.diamonds} ألماسة",
+                                    "المبلغ: ${pack.userPriceIqd} د.ع",
+                                    "اسم صاحب البطاقة: $name",
+                                    "آخر 4 أرقام: $last4"
+                                ).joinToString("\n")
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappNumber?text=${Uri.encode(text)}")))
+                                }
+                                message = "تم إنشاء الطلب. أرسل الإثبات في واتساب أو أرفقه هنا."
+                            }
+                            proofRefreshTick++
+                        } finally {
+                            prepared?.file?.delete()
+                            busy = false
+                        }
                     }
-                }, enabled = !busy) { Text("إرسال الطلب وفتح واتساب") }
+                }, enabled = !busy) { Text(if (proofUri != null) "إرسال الطلب والإيصال" else "إرسال الطلب وفتح واتساب") }
             },
-            dismissButton = { TextButton(onClick = { purchase = null }, enabled = !busy) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { purchase = null; proofUri = null }, enabled = !busy) { Text("إلغاء") } }
+        )
+    }
+
+    proofUploadTarget?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) { proofUploadTarget = null; proofUri = null } },
+            title = { Text("إرفاق إيصال الطلب") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${pending.diamonds} ألماسة • ${pending.amountIqd} د.ع")
+                    OutlinedButton(onClick = { proofPicker.launch("image/*") }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (proofUri != null) "تغيير صورة الإيصال" else "اختيار صورة الإيصال")
+                    }
+                    if (proofUri != null) Text("تم اختيار الصورة.")
+                }
+            },
+            confirmButton = {
+                Button(enabled = proofUri != null && !busy, onClick = {
+                    val uri = proofUri ?: return@Button
+                    busy = true
+                    scope.launch {
+                        var prepared: RechargeProofFile? = null
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    prepared = readRechargeProof(context, uri)
+                                    val proof = checkNotNull(prepared)
+                                    api.uploadRechargeProofV1(session, pending.id, proof.file, proof.mime).getOrThrow()
+                                }
+                            }
+                            if (result.isSuccess) {
+                                proofUploadTarget = null
+                                proofUri = null
+                                message = "تم إرفاق الإيصال."
+                            } else {
+                                proofUploadTarget = null
+                                proofUri = null
+                                message = "تعذر تأكيد الإيصال. راجع الطلبات المعلقة."
+                                adminLive?.reportFailure(api, session, "RECEIPT_UPLOAD_FAILED", "receipt")
+                            }
+                            proofRefreshTick++
+                        } finally {
+                            prepared?.file?.delete()
+                            busy = false
+                        }
+                    }
+                }) { Text(if (busy) "جارٍ الرفع" else "إرفاق الإيصال") }
+            },
+            dismissButton = { TextButton(onClick = { proofUploadTarget = null; proofUri = null }, enabled = !busy) { Text("لاحقًا") } }
         )
     }
 
@@ -208,6 +358,22 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                 if (tasks.isEmpty() && !busy) item { Text("لا توجد مهام متاحة.", color = StudentMuted) }
             }
             1 -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pendingProofsError) item {
+                    TextButton(onClick = { proofRefreshTick++ }) { Text("تعذر تحميل طلبات الشحن. إعادة المحاولة") }
+                }
+                items(pendingProofs, key = { "recharge-${it.id}" }) { pending ->
+                    StudentOutlinedCard(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${pending.diamonds} ألماسة • ${pending.amountIqd} د.ع", fontWeight = FontWeight.Bold)
+                                Text(if (pending.proofAttached) "الإيصال مرفق — قيد المراجعة" else "طلب معلق", color = StudentMuted)
+                            }
+                            if (!pending.proofAttached) TextButton(enabled = !busy, onClick = { proofUri = null; proofUploadTarget = pending }) {
+                                Text("إرفاق الإيصال")
+                            }
+                        }
+                    }
+                }
                 items(packages, key = { it.id }) { pack ->
                     Surface(
                         Modifier.fillMaxWidth(),
@@ -229,7 +395,7 @@ fun StoreAdvancedSection(api: SupabaseApi, session: StudentSession, initialSubTa
                             }
                             Button(onClick = {
                                 if (featureManager?.isActive(StudentFeature.STORE) != false &&
-                                    featureManager?.isActive(StudentFeature.DIAMONDS) != false) purchase = pack
+                                    featureManager?.isActive(StudentFeature.DIAMONDS) != false) { proofUri = null; purchase = pack }
                             }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF4C1D95))) { Text("شراء") }
                         }
                     }

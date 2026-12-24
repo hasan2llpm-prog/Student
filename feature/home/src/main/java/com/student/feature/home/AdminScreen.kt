@@ -3,7 +3,6 @@ package com.student.feature.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -18,630 +17,572 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
 import com.student.core.data.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.time.Duration
+import java.time.Instant
 
+private enum class NativeAdminSection(val title: String, val icon: ImageVector, val dataKey: String = "") {
+    HOME("لوحة التحكم", Icons.Rounded.AdminPanelSettings),
+    FEATURES("الميزات والأقسام", Icons.Rounded.Tune),
+    USERS("المستخدمون", Icons.Rounded.People, "users"),
+    PRODUCTS("المنتجات", Icons.Rounded.Storefront, "products"),
+    PACKAGES("باقات الألماس", Icons.Rounded.Diamond, "packages"),
+    RECHARGE("الحوالات والشحن", Icons.Rounded.ReceiptLong, "recharge"),
+    TASKS("المهام اليومية", Icons.Rounded.Checklist, "tasks"),
+    REPORTS("البلاغات والمحتوى", Icons.Rounded.GppGood, "reports"),
+    NOTICE("الإشعارات الإدارية", Icons.Rounded.NotificationsActive),
+    ERRORS("الأخطاء التقنية", Icons.Rounded.BugReport, "errors"),
+    AUDIT("سجل إجراءات الإدارة", Icons.Rounded.History, "audit"),
+    CLEANUP("تنظيف الإشعارات", Icons.Rounded.DeleteSweep),
+    TEACHERS("طلبات المدرسين", Icons.Rounded.School),
+    SUPPORT("التوثيق والدعم", Icons.Rounded.VerifiedUser),
+    ADS("الإعلانات", Icons.Rounded.Campaign),
+    LEARN("Learn English", Icons.Rounded.Language),
+    EDUCATION("المحتوى التعليمي", Icons.Rounded.MenuBook),
+    GAME_REWARDS("قواعد مكافآت الألعاب", Icons.Rounded.SportsEsports),
+    AI("مراقبة Ask AI", Icons.Rounded.Psychology),
+    ROOMS("إدارة الغرف", Icons.Rounded.Groups),
+    UPDATE("التحديثات", Icons.Rounded.SystemUpdate)
+}
+
+/** The user-facing route stays unchanged; only the administration shell is replaced. */
 @Composable
 fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfile?, onBack: () -> Unit = {}) {
+    val gateway = remember(session.accessToken, session.userId) { NativeAdminGateway(session) }
+    val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val cfg = LocalNativeRemoteConfig.current
-    val featureManager = LocalStudentFeatureManager.current
-    var allowed by remember { mutableStateOf(false) }
-    var checked by remember { mutableStateOf(false) }
-    var users by remember { mutableStateOf<List<AdminRecentUser>>(emptyList()) }
-    var userQuery by remember { mutableStateOf("") }
-    var activeUserQuery by remember { mutableStateOf("") }
-    var hasMoreUsers by remember { mutableStateOf(true) }
-    var aiAlerts by remember { mutableStateOf<List<StudentNotification>>(emptyList()) }
-    var tabKey by remember { mutableStateOf("dashboard") }
-    var operationsSection by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
+    var started by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ -> started = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    var section by remember(session.userId) { mutableStateOf(NativeAdminSection.HOME) }
+    var authorized by remember(gateway) { mutableStateOf<Boolean?>(null) }
+    var authError by remember(gateway) { mutableStateOf<String?>(null) }
+    var authRetry by remember { mutableIntStateOf(0) }
+    var revision by remember { mutableIntStateOf(0) }
+    var reconnect by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<AdminRecentUser?>(null) }
-    var bulkGiftOpen by remember {mutableStateOf(false)}
-    var bulkAmount by remember {mutableStateOf("")}
-    var bulkId by remember {mutableStateOf(java.util.UUID.randomUUID().toString())}
-    var bulkConfirm by remember {mutableStateOf(false)}
-    var broadcastTitle by remember { mutableStateOf("") }
-    var broadcastBody by remember { mutableStateOf("") }
-
-    BackHandler {
-        if (tabKey != "dashboard") tabKey = "dashboard" else onBack()
+    val changeSignals = remember(gateway) { Channel<Unit>(Channel.CONFLATED) }
+    DisposableEffect(changeSignals) { onDispose { changeSignals.close() } }
+    LaunchedEffect(gateway, started, authRetry) {
+        if (!started) return@LaunchedEffect
+        authorized = null; authError = null
+        try { authorized = gateway.authorized() }
+        catch (ce: CancellationException) { throw ce }
+        catch (problem: Throwable) { authError = nativeAdminError(problem) }
     }
-
-    fun refresh() {
-        scope.launch {
-            loading = true
-            val adminResult = withContext(Dispatchers.IO) { api.isAdmin(session) }
-            allowed = adminResult.getOrDefault(false)
-            checked = true
-            if (allowed) {
-                val query = userQuery.trim()
-                val usersResult = withContext(Dispatchers.IO) { api.adminRecentUsers(session,0,query) }
-                val notificationsResult = withContext(Dispatchers.IO) { api.notifications(session, 100) }
-                usersResult.onSuccess { users = it; activeUserQuery=query; hasMoreUsers = it.size == 100 }.onFailure { message = it.message }
-                notificationsResult.onSuccess { rows -> aiAlerts = rows.filter { it.kind == "admin_student_ai_error" } }
-                    .onFailure { if (message == null) message = it.message }
-            }
-            loading = false
+    LaunchedEffect(changeSignals) {
+        for (ignored in changeSignals) {
+            delay(350)
+            revision++
         }
     }
-
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(cfg.long("admin.status_duration_ms", 3000L, 500L, 10000L)); message = null } }
-
-    if(allowed && bulkGiftOpen) {
-        AlertDialog(onDismissRequest={if(!loading)bulkGiftOpen=false},
-            title={Text(if(bulkConfirm)"تأكيد الهدية العامة" else "إهداء ألماس للجميع")},
-            text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                if(bulkConfirm) Text("سيتم إضافة $bulkAmount ألماسة لكل حساب غير محظور. هذا إجراء مالي جماعي لا يمكن التراجع عنه تلقائيًا.")
-                else OutlinedTextField(bulkAmount,{bulkAmount=it.filter(Char::isDigit).take(5)},label={Text("ألماس لكل حساب (1–10000)")},singleLine=true)
-            }},
-            confirmButton={Button(enabled=!loading && (bulkAmount.toIntOrNull()?:0) in 1..10000,onClick={
-                if(!bulkConfirm) bulkConfirm=true else scope.launch{
-                    loading=true
-                    withContext(Dispatchers.IO){api.adminGiftDiamondsToAll(session,bulkId,bulkAmount.toInt())}
-                    .onSuccess{message="تم إهداء $it حساب.";bulkGiftOpen=false;bulkConfirm=false;bulkAmount="";bulkId=java.util.UUID.randomUUID().toString()}
-                    .onFailure{message=it.message?:"تعذر إهداء الألماس؛ أعد المحاولة بنفس العملية."}
-                    loading=false
-                }
-            }){Text(if(bulkConfirm)"منح الجميع" else "متابعة")}},
-            dismissButton={TextButton(enabled=!loading,onClick={bulkGiftOpen=false;bulkConfirm=false}){Text("إلغاء")}})
-    }
-    if(allowed) selected?.let { user ->
-        AdminGiftDialog(
-            user = user,
-            loading = loading,
-            onDismiss = { if (!loading) selected = null },
-            onGiftVerification = { color ->
+    DisposableEffect(api, session.accessToken, started, authorized, reconnect) {
+        var job: Job? = null
+        var disposed = false
+        val socket = if (started && authorized == true) {
+            runCatching { api.observeAdminRevision(session, { changeSignals.trySend(Unit) }, {
                 scope.launch {
-                    loading = true
-                    val r = withContext(Dispatchers.IO) { api.grantVerification(session, user.id, color) }
-                    loading = false
-                    r.onSuccess {
-                        message = "تم إرسال التوثيق كهدية للمستخدم."
-                        selected = null
-                        refresh()
-                    }.onFailure { message = it.message }
+                    if (!disposed && job?.isActive != true) job = scope.launch { delay(5_000); if (!disposed) reconnect++ }
                 }
-            },
-            onGiftFrame = { frameKey, days ->
-                scope.launch {
-                    loading = true
-                    val r = withContext(Dispatchers.IO) { api.grantProfileFrame(session, user.id, frameKey, days) }
-                    loading = false
-                    r.onSuccess {
-                        message = "تم إرسال الإطار كهدية للمستخدم."
-                        selected = null
-                        refresh()
-                    }.onFailure { message = it.message }
-                }
-            },
-            onAdjustDiamonds = { amount ->
-                scope.launch {
-                    loading=true
-                    withContext(Dispatchers.IO){api.adminAdjustDiamonds(session,user.username,amount,"Admin gift")}
-                        .onSuccess { message="تم تحديث رصيد الألماس."; selected=null;refresh() }.onFailure{message=it.message}
-                    loading=false
-                }
-            },
-            onAccountBan = { ban ->
-                scope.launch {
-                    loading=true
-                    withContext(Dispatchers.IO){api.adminSetAccountBan(session,user.id,ban)}
-                        .onSuccess{message=if(ban)"تم حظر تسجيل دخول الحساب." else "تم رفع الحظر.";selected=null;refresh()}.onFailure{message=it.message}
-                    loading=false
-                }
-            },
-            onGiftCustomBadge = { label, color ->
-                scope.launch {
-                    loading = true
-                    val r = withContext(Dispatchers.IO) { api.grantCustomBadge(session, user.id, label, color) }
-                    loading = false
-                    r.onSuccess {
-                        message = "تم إرسال العلامة كهدية للمستخدم."
-                        selected = null
-                        refresh()
-                    }.onFailure { message = it.message }
-                }
-            }
-        )
+            }) }.getOrNull()
+        } else null
+        onDispose { disposed = true; job?.cancel(); socket?.close() }
     }
-
-    val defaultTabs = listOf("dashboard", "users", "features", "game_rewards", "broadcast", "ai", "v14", "operations", "rooms", "update")
-    val allowedTabs = (listOf("dashboard") + cfg.strings("admin.tab_order", defaultTabs) + listOf("v14", "ai", "game_rewards")).map { it.lowercase() }.distinct().filter { key ->
-        when (key) {
-            "dashboard" -> true
-            "users" -> cfg.bool("admin.show_users_tab", true)
-            "features", "game_rewards" -> cfg.bool("admin.show_features_tab", true)
-            "broadcast" -> cfg.bool("admin.show_broadcast_tab", true)
-            "ai" -> true
-            "v14" -> true
-            "operations" -> cfg.bool("admin.show_operations_tab", true)
-            "rooms" -> true
-            "update" -> true
-            else -> false
-        }
-    }.ifEmpty { listOf("dashboard") }
-    LaunchedEffect(allowedTabs) { if (tabKey !in allowedTabs) tabKey = allowedTabs.first() }
-
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = cfg.int("admin.horizontal_padding_dp", 10, 4, 24).dp)) {
-
-        if (checked && !allowed) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                    Text(
-                        "هذه الصفحة متاحة لحساب الأدمن فقط.",
-                        Modifier.padding(20.dp),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            return@Column
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 2.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(Modifier.size(46.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("STUDENT ADMIN", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        Text(cfg.string("admin.header_title", "لوحة الإدارة"), fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text("إدارة واضحة ومقسمة لكل أجزاء التطبيق", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (cfg.bool("admin.show_refresh", true)) {
-                        FilledTonalButton(onClick = { refresh() }, enabled = !loading,
-                            shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
-                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp)); Text("تحديث")
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdminMetricChip("المستخدمون", users.size.toString(), Modifier.weight(1f))
-                    AdminMetricChip("الميزات", StudentFeature.values().size.toString(), Modifier.weight(1f))
-                    AdminMetricChip("الحالة", if (loading) "تحديث" else "Live", Modifier.weight(1f))
-                }
-            }
-        }
-
-        message?.let {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                    Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-
-        if (tabKey != "dashboard") {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { tabKey = "dashboard" }) { Icon(Icons.Rounded.ArrowBack, "العودة للوحة") }
-                Text(
-                    when (tabKey) {
-                        "users" -> "المستخدمون"
-                        "features" -> "الميزات والتحكم"
-                        "game_rewards" -> "مكافآت الألعاب"
-                        "broadcast" -> "الإشعارات العامة"
-                        "ai" -> "مراقبة Ask AI"
-                        "v14" -> "التوثيق والدعم"
-                        "operations" -> listOf("طلبات المدرسين","الإعلانات","Learn English","التعليم","المتجر").getOrElse(operationsSection){"الإدارة"}
-                        "rooms" -> "إدارة الغرف"
-                        "update" -> "التحديث الإجباري"
-                        else -> "الإدارة"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            }
-            HorizontalDivider()
-        }
-
-        when (tabKey) {
-            "dashboard" -> AdminDashboard(
-                onOpenUsers = { tabKey = "users" },
-                onOpenFeatures = { tabKey = "features" },
-                onOpenTeachers = { operationsSection = 0; tabKey = "operations" },
-                onOpenAds = { operationsSection = 1; tabKey = "operations" },
-                onOpenLearnEnglish = { operationsSection = 2; tabKey = "operations" },
-                onOpenEducation = { operationsSection = 3; tabKey = "operations" },
-                onOpenStore = { operationsSection = 4; tabKey = "operations" },
-                onOpenBroadcast = { tabKey = "broadcast" },
-                onOpenAi = { tabKey = "ai" },
-                onOpenSupport = { tabKey = "v14" },
-                onOpenRooms = { tabKey = "rooms" },
-                onOpenUpdate = { tabKey = "update" }
-            )
-
-            "users" -> LazyColumn(
-                contentPadding = PaddingValues(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    OutlinedTextField(userQuery,{userQuery=it.take(100)},label={Text("البحث بالاسم أو اليوزر أو البريد")},singleLine=true,modifier=Modifier.fillMaxWidth(),
-                        trailingIcon={IconButton(onClick={refresh()},enabled=!loading){Icon(Icons.Rounded.Search,"بحث")}})
-                    Text("المستخدمون المعروضون: ${users.size}",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp,modifier=Modifier.padding(6.dp))
-                    OutlinedButton(onClick={bulkGiftOpen=true},enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("هدية ألماس عامة")}
-                }
-                items(users, key = { it.id }) { user ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { selected = user },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(13.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            StudentAvatar(user.fullName, null, null, 45.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(user.fullName, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    VerificationBadge(user.isVerified, roleVerificationColor(user.role), size = 16.dp)
-                                }
-                                Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                if(user.banned) Text("محظور",color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=11.sp)
-                                Text(user.email, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                                Text(prettyTime(user.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
-                            }
-                            Text("إدارة", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                if(hasMoreUsers) item {
-                    OutlinedButton(onClick={
-                        scope.launch {
-                            loading=true
-                            val query=activeUserQuery
-                            withContext(Dispatchers.IO){api.adminRecentUsers(session,users.size,query)}
-                                .onSuccess{rows->users=(users+rows).distinctBy{it.id};hasMoreUsers=rows.size==100}
-                                .onFailure{message=it.message}
-                            loading=false
-                        }
-                    },enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("عرض المزيد")}
-                }
-                if (users.isEmpty() && checked && !loading) {
-                    item { Text("لا يوجد مستخدمون لعرضهم.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(14.dp)) }
-                }
-            }
-
-            "features" -> if (checked && allowed && featureManager != null) {
-                Column(Modifier.weight(1f)) {
-                    OutlinedButton(
-                        onClick = { tabKey = "game_rewards" },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Rounded.SportsEsports, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("إدارة مكافآت الألعاب")
-                    }
-                    Box(Modifier.weight(1f)) { AdminFeatureControlPane(featureManager) { message = it } }
-                }
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("إعدادات Beta غير متاحة حالياً.")
-                }
-            }
-
-            "game_rewards" -> if (checked && allowed) GameRewardAdminPane(api, session) else Text("مكافآت الألعاب غير متاحة حالياً.")
-            "v14" -> AdminV14Pane(api, session) { message = it }
-            "ai" -> AdminAiAlertsPane(api, session, aiAlerts, { refresh() }) { message = it }
-
-            "broadcast" -> Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 14.dp, horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("نشر إشعار للجميع", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = MaterialTheme.colorScheme.onSurface)
-                OutlinedTextField(
-                    value = broadcastTitle,
-                    onValueChange = { broadcastTitle = it },
-                    label = { Text("العنوان") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = broadcastBody,
-                    onValueChange = { broadcastBody = it },
-                    label = { Text("النص") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                    maxLines = 8
-                )
-                Button(
-                    onClick = {
-                        scope.launch {
-                            loading = true
-                            val r = withContext(Dispatchers.IO) {
-                                api.adminBroadcast(session, broadcastTitle.trim(), broadcastBody.trim())
-                            }
-                            loading = false
-                            r.onSuccess {
-                                message = "تم نشر الإشعار للجميع."
-                                broadcastTitle = ""
-                                broadcastBody = ""
-                            }.onFailure { message = it.message }
-                        }
-                    },
-                    enabled = !loading && broadcastTitle.isNotBlank() && broadcastBody.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("نشر الآن") }
-            }
-            "operations" -> AdminOperationsPane(api, session, { message = it }, initialSection = operationsSection, showTabs = false)
-            "rooms" -> AdminRoomsControl(api, session) { message = it }
-            "update" -> AdminUpdateControl(api, session) { message = it }
-            else -> AdminDashboard(
-                onOpenUsers = { tabKey = "users" },
-                onOpenFeatures = { tabKey = "features" },
-                onOpenTeachers = { operationsSection = 0; tabKey = "operations" },
-                onOpenAds = { operationsSection = 1; tabKey = "operations" },
-                onOpenLearnEnglish = { operationsSection = 2; tabKey = "operations" },
-                onOpenEducation = { operationsSection = 3; tabKey = "operations" },
-                onOpenStore = { operationsSection = 4; tabKey = "operations" },
-                onOpenBroadcast = { tabKey = "broadcast" },
-                onOpenSupport = { tabKey = "v14" },
-                onOpenRooms = { tabKey = "rooms" },
-                onOpenUpdate = { tabKey = "update" }
-            )
+    // Poll fallback remains bounded and stops when the screen is backgrounded.
+    LaunchedEffect(started, authorized) {
+        if (started && authorized == true) {
+            while (true) { delay(25_000); changeSignals.trySend(Unit) }
         }
     }
-}
+    BackHandler { if (section == NativeAdminSection.HOME) onBack() else section = NativeAdminSection.HOME }
 
-@Composable
-private fun AdminMetricChip(label: String, value: String, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme
-    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = color.surfaceVariant,
-        border = BorderStroke(1.dp, color.outlineVariant)) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(value, color = color.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(label, color = color.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    if (authorized != true) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("رجوع") }
+                Text("لوحة التحكم", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                when {
+                    authError != null -> {
+                        Text(authError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        Button(onClick = { authRetry++ }) { Text("إعادة التحقق") }
+                    }
+                    authorized == false -> Text("هذه الصفحة متاحة فقط لحساب إدارة موثّق بصلاحية فعالة.")
+                    else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun AdminGiftDialog(
-    user: AdminRecentUser,
-    loading: Boolean,
-    onDismiss: () -> Unit,
-    onGiftVerification: (String) -> Unit,
-    onGiftFrame: (String, Int?) -> Unit,
-    onGiftCustomBadge: (String, String) -> Unit,
-    onAdjustDiamonds: (Int) -> Unit,
-    onAccountBan: (Boolean) -> Unit
-) {
-    var giftTab by remember(user.id) { mutableIntStateOf(0) }
-    var verificationColor by remember(user.id) { mutableStateOf(roleVerificationColor(user.role)) }
-    var frameKey by remember(user.id) { mutableStateOf("fire") }
-    var frameDays by remember(user.id) { mutableStateOf("30") }
-    var badgeLabel by remember(user.id) { mutableStateOf("علامة مميزة") }
-    var badgeColor by remember(user.id) { mutableStateOf("#7c3aed") }
-    var amount by remember(user.id){mutableStateOf("")}
-    var confirm by remember(user.id){mutableStateOf<(() -> Unit)?>(null)}
-    if(confirm != null) {
-        AlertDialog(onDismissRequest={confirm=null},title={Text("تأكيد الإجراء")},
-            text={Text("هل أنت متأكد من تنفيذ هذا الإجراء على @${user.username}؟")},
-            confirmButton={Button(onClick={val action=confirm;confirm=null;action?.invoke()},enabled=!loading){Text("تأكيد")}},
-            dismissButton={TextButton(onClick={confirm=null}){Text("إلغاء")}})
         return
     }
+    val onMessage: (String) -> Unit = { message = it }
+    val deny: () -> Unit = { authorized = false; authError = null }
+    val refresh: () -> Unit = { revision++ }
 
-    AlertDialog(
-        modifier = Modifier.imePadding().navigationBarsPadding(),
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(user.fullName, fontWeight = FontWeight.Bold)
-                Text("@${user.username}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    // Preserve the preexisting voice-room control pane and its route. Do not add new room controls.
+    if (section == NativeAdminSection.ROOMS) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { section = NativeAdminSection.HOME }) { Icon(Icons.Rounded.ArrowBack, "العودة للوحة") }
+                Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("إدارة الحساب والهدايا", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                TabRow(selectedTabIndex = giftTab, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary) {
-                    Tab(selected = giftTab == 0, onClick = { giftTab = 0 }, text = { Text("توثيق", fontSize = 11.sp) })
-                    Tab(selected = giftTab == 1, onClick = { giftTab = 1 }, text = { Text("إطار", fontSize = 11.sp) })
-                    Tab(selected = giftTab == 2, onClick = { giftTab = 2 }, text = { Text("علامة", fontSize = 11.sp) })
-                    Tab(selected = giftTab == 3, onClick = { giftTab = 3 }, text = { Text("ألماس", fontSize = 11.sp) })
+            message?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(6.dp)) }
+            Box(Modifier.weight(1f)) { AdminRoomsControl(api, session, onMessage) }
+        }
+        return
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Surface(tonalElevation = 2.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { if (section == NativeAdminSection.HOME) onBack() else section = NativeAdminSection.HOME }) {
+                        Icon(Icons.Rounded.ArrowBack, "رجوع")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (section == NativeAdminSection.HOME) Text("صلاحية الإدارة مؤكدة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = refresh) { Icon(Icons.Rounded.Refresh, "تحديث الصفحة") }
                 }
-
-                when (giftTab) {
-                    0 -> {
-                        Text("لون التوثيق", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("blue", "red", "orange").forEach { color ->
-                                FilterChip(
-                                    selected = verificationColor == color,
-                                    onClick = { verificationColor = color },
-                                    label = { Text(verificationColorLabel(color), fontSize = 10.sp) }
-                                )
-                            }
+            }
+            message?.let {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        IconButton(onClick = { message = null }) { Icon(Icons.Rounded.Close, "إخفاء التنبيه") }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                key(section) {
+                    when (section) {
+                        NativeAdminSection.HOME -> NativeAdminHome { section = it; message = null }
+                        NativeAdminSection.FEATURES -> NativeAdminFeatureList(gateway, revision, started, deny, { refresh(); onMessage("تم حفظ إعدادات الميزة.") })
+                        NativeAdminSection.NOTICE -> NativeAdminNoticeSection(gateway) { onMessage("تم إرسال الإشعار."); refresh() }
+                        NativeAdminSection.CLEANUP -> NativeAdminCleanupSection(gateway) { count -> onMessage("تم حذف " + count + " إشعار مطابق."); refresh() }
+                        NativeAdminSection.TEACHERS -> AdminOperationsPane(api, session, onMessage, initialSection = 0, showTabs = false)
+                        NativeAdminSection.ADS -> AdminOperationsPane(api, session, onMessage, initialSection = 1, showTabs = false)
+                        NativeAdminSection.LEARN -> AdminOperationsPane(api, session, onMessage, initialSection = 2, showTabs = false)
+                        NativeAdminSection.EDUCATION -> AdminOperationsPane(api, session, onMessage, initialSection = 3, showTabs = false)
+                        NativeAdminSection.SUPPORT -> AdminV14Pane(api, session, onMessage)
+                        NativeAdminSection.GAME_REWARDS -> GameRewardAdminPane(api, session)
+                        NativeAdminSection.AI -> NativeAdminAiLegacy(api, session, revision, onMessage, refresh)
+                        NativeAdminSection.UPDATE -> AdminUpdateControl(api, session, onMessage)
+                        else -> NativeAdminRows(section, gateway, api, session, revision, started, deny) {
+                            onMessage("تم تنفيذ الإجراء."); refresh()
                         }
                     }
-                    1 -> {
-                        Text("نوع الإطار", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(
-                                listOf("fire", "blue-fire", "neon"),
-                                listOf("lightning", "royal", "ember")
-                            ).forEach { rowKeys ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    rowKeys.forEach { key ->
-                                        FilterChip(
-                                            selected = frameKey == key,
-                                            onClick = { frameKey = key },
-                                            label = { Text(frameShortLabel(key), fontSize = 9.sp) }
-                                        )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NativeAdminHome(open: (NativeAdminSection) -> Unit) {
+    val groups = listOf(
+        "الأقسام والحسابات" to listOf(NativeAdminSection.FEATURES, NativeAdminSection.USERS),
+        "المتجر والمكافآت" to listOf(NativeAdminSection.PRODUCTS, NativeAdminSection.PACKAGES, NativeAdminSection.RECHARGE, NativeAdminSection.TASKS),
+        "الرقابة والتواصل" to listOf(NativeAdminSection.REPORTS, NativeAdminSection.NOTICE, NativeAdminSection.ERRORS, NativeAdminSection.AUDIT, NativeAdminSection.CLEANUP),
+        "عمليات إضافية" to listOf(NativeAdminSection.TEACHERS, NativeAdminSection.SUPPORT, NativeAdminSection.ADS, NativeAdminSection.LEARN,
+            NativeAdminSection.EDUCATION, NativeAdminSection.GAME_REWARDS, NativeAdminSection.AI, NativeAdminSection.ROOMS, NativeAdminSection.UPDATE)
+    )
+    BoxWithConstraints {
+        val columns = if (maxWidth >= 700.dp) 3 else 2
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            groups.forEach { (heading, entries) ->
+                item(key = heading) { Text(heading, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium) }
+                entries.chunked(columns).forEachIndexed { i, row ->
+                    item(key = heading + i) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { item ->
+                                OutlinedCard(onClick = { open(item) }, modifier = Modifier.weight(1f).heightIn(min = 112.dp),
+                                    shape = RoundedCornerShape(16.dp)) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp)) {
+                                            Icon(item.icon, null, Modifier.padding(9.dp).size(25.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        }
+                                        Text(item.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
                             }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            StudentAvatar("S", null, "student-frame:$frameKey", 62.dp)
-                        }
-                        OutlinedTextField(
-                            value = frameDays,
-                            onValueChange = { frameDays = it.filter { ch -> ch.isDigit() }.take(4) },
-                            label = { Text("المدة بالأيام — اتركها فارغة للدائم") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                    }
-                    3 -> {
-                        OutlinedTextField(amount,{amount=it.take(9).filter{c->c.isDigit()||c=='-'}},label={Text("العدد (+ لمنح، - للخصم)")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                    }
-                    else -> {
-                        OutlinedTextField(
-                            value = badgeLabel,
-                            onValueChange = { badgeLabel = it.take(40) },
-                            label = { Text("اسم العلامة") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = badgeColor,
-                            onValueChange = { badgeColor = it.take(20) },
-                            label = { Text("اللون مثل #7c3aed") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                    }
-                }
-                if(!user.role.equals("admin",true)) {
-                    HorizontalDivider()
-                    OutlinedButton(onClick={confirm={onAccountBan(!user.banned)}},enabled=!loading,modifier=Modifier.fillMaxWidth()){
-                        Text(if(user.banned)"رفع الحظر" else "حظر تسجيل الدخول",color=MaterialTheme.colorScheme.error)
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    confirm = {
-                        when (giftTab) {
-                            0 -> onGiftVerification(verificationColor)
-                            1 -> onGiftFrame(frameKey, frameDays.toIntOrNull()?.takeIf { it > 0 })
-                            3 -> amount.toIntOrNull()?.let { onAdjustDiamonds(it) }
-                            else -> onGiftCustomBadge(badgeLabel.trim(), badgeColor.trim())
-                        }
-                    }
-                },
-                enabled = !loading && (giftTab != 2 || badgeLabel.isNotBlank()) && (giftTab != 3 || (amount.toIntOrNull() ?: 0) != 0),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) { Text(if (loading) "جارٍ الإرسال..." else "إرسال الهدية") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !loading) { Text("إغلاق") }
         }
-    )
+    }
 }
 
+@Composable
+private fun NativeAdminFeatureList(gateway: NativeAdminGateway, revision: Int, started: Boolean, deny: () -> Unit, success: () -> Unit) {
+    var snapshot by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<JSONObject?>(null) }
+    var serverAnchor by remember { mutableStateOf<Instant?>(null) }
+    var monotonicAnchor by remember { mutableLongStateOf(0L) }
+    var displayNow by remember { mutableStateOf<Instant?>(null) }
+    LaunchedEffect(gateway, revision, retry, started) {
+        if (!started) return@LaunchedEffect
+        loading = true; error = null
+        try {
+            val result = gateway.features()
+            val anchor = featureInstant(result.nativeAdminStr("server_now")) ?: kotlin.error("وقت الخادم غير صالح.")
+            result.getJSONArray("controls")
+            serverAnchor = anchor; monotonicAnchor = android.os.SystemClock.elapsedRealtime(); displayNow = anchor
+            snapshot = result
+        } catch (ce: CancellationException) { throw ce }
+        catch (problem: Throwable) {
+            if (problem is NativeAdminHttpError && problem.status in setOf(401,403)) deny()
+            else error = nativeAdminError(problem)
+        } finally { loading = false }
+    }
+    LaunchedEffect(serverAnchor, started) {
+        val anchor = serverAnchor ?: return@LaunchedEffect
+        if (!started) return@LaunchedEffect
+        while (true) {
+            displayNow = anchor.plusMillis((android.os.SystemClock.elapsedRealtime() - monotonicAnchor).coerceAtLeast(0))
+            delay(1_000)
+        }
+    }
+    val now = displayNow
+    selected?.let { record ->
+        if (now != null) key(record.nativeAdminStr("feature_key")) {
+            NativeAdminFeatureEditor(record, now, gateway, { selected = null; retry++ }) { selected = null; success() }
+        }
+    }
+    val rows = snapshot?.optJSONArray("controls")?.nativeAdminObjects().orEmpty().filter { it.nativeAdminStr("feature_key") != "rooms" }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        error?.let { reason -> item { NativeAdminReadError(reason) { retry++ } } }
+        items(rows, key = { it.nativeAdminStr("feature_key") }) { row ->
+            val key = row.nativeAdminStr("feature_key")
+            val status = row.nativeAdminStr("availability")
+            val launch = featureInstant(row.nativeAdminStr("launch_at"))
+            val elapsed = status == "SCHEDULED" && launch != null && now != null && !now.isBefore(launch)
+            val name = row.nativeAdminStr("display_name").ifBlank { StudentFeature.fromKey(key)?.label ?: key }
+            NativeAdminCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(FeatureAvailability.values().find { it.name == if (elapsed) "ACTIVE" else status }?.label ?: status,
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(onClick = { selected = row }, enabled = !loading && now != null && error == null) { Text("تعديل") }
+                }
+                row.nativeAdminStr("description").takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!elapsed && status != "ACTIVE") row.nativeAdminStr("custom_message").takeIf(String::isNotBlank)?.let { Text(it) }
+                if (status == "SCHEDULED" && launch != null && now != null && !elapsed) {
+                    val remaining = Duration.between(now, launch).seconds.coerceAtLeast(0)
+                    Text((remaining / 86400).toString() + " يوم · " + ((remaining / 3600) % 24) + " ساعة · " +
+                        ((remaining / 60) % 60) + " دقيقة · " + remaining % 60 + " ثانية", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        if (!loading && snapshot != null && rows.isEmpty() && error == null) item { Text("لا توجد إعدادات متاحة.") }
+    }
+}
 
 @Composable
-private fun AdminDashboard(
-    onOpenUsers:()->Unit,
-    onOpenFeatures:()->Unit,
-    onOpenTeachers:()->Unit,
-    onOpenAds:()->Unit,
-    onOpenLearnEnglish:()->Unit,
-    onOpenEducation:()->Unit,
-    onOpenStore:()->Unit,
-    onOpenBroadcast:()->Unit,
-    onOpenAi:()->Unit = {},
-    onOpenSupport:()->Unit,
-    onOpenRooms:()->Unit,
-    onOpenUpdate:()->Unit
+private fun NativeAdminCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp), content = content)
+    }
+}
+
+@Composable
+private fun NativeAdminReadError(message: String, retry: () -> Unit) {
+    NativeAdminCard {
+        Text(message, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = retry) { Text("إعادة المحاولة") }
+    }
+}
+
+@Composable
+private fun NativeAdminNoticeSection(gateway: NativeAdminGateway, success: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    if (open) NativeAdminNoticeDialog(gateway, null, { open = false }) { open = false; success() }
+    Column(Modifier.padding(vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NativeAdminCard {
+            Text("إرسال إعلان رسمي داخل التطبيق", fontWeight = FontWeight.Bold)
+            Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("إشعار للجميع") }
+        }
+    }
+}
+
+@Composable
+private fun NativeAdminCleanupSection(gateway: NativeAdminGateway, success: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    if (open) NativeAdminCleanupDialog(gateway, { open = false }) { open = false; success(it) }
+    Column(Modifier.padding(vertical = 15.dp)) {
+        NativeAdminCard {
+            Text("تنظيف الإشعارات الثابتة المتوقفة فقط", fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = { open = true }) { Text("معاينة وحذف") }
+        }
+    }
+}
+
+private data class AdminSelectedRow(val action: String, val record: JSONObject?)
+
+@Composable
+private fun NativeAdminRows(
+    section: NativeAdminSection, gateway: NativeAdminGateway, api: SupabaseApi, session: StudentSession,
+    revision: Int, started: Boolean, deny: () -> Unit, onSuccess: () -> Unit
 ) {
-    val groups = listOf(
-        "المستخدمون والحسابات" to listOf(
-            Triple("المستخدمون", Icons.Rounded.People, onOpenUsers),
-            Triple("طلبات المدرسين", Icons.Rounded.School, onOpenTeachers),
-            Triple("التوثيق والدعم", Icons.Rounded.VerifiedUser, onOpenSupport)
-        ),
-        "المحتوى والتعليم" to listOf(
-            Triple("التعليم", Icons.Rounded.MenuBook, onOpenEducation),
-            Triple("Learn English", Icons.Rounded.Language, onOpenLearnEnglish)
-        ),
-        "المتجر والمالية" to listOf(
-            Triple("المتجر والمدفوعات", Icons.Rounded.Storefront, onOpenStore),
-            Triple("إدارة الغرف", Icons.Rounded.Groups, onOpenRooms)
-        ),
-        "التسويق والتواصل" to listOf(
-            Triple("الإعلانات", Icons.Rounded.Campaign, onOpenAds),
-            Triple("الإشعارات العامة", Icons.Rounded.NotificationsActive, onOpenBroadcast),
-            Triple("مراقبة Ask AI", Icons.Rounded.BugReport, onOpenAi)
-        ),
-        "التحكم بالنظام" to listOf(
-            Triple("الميزات والتحكم", Icons.Rounded.Tune, onOpenFeatures),
-            Triple("التحديثات", Icons.Rounded.SystemUpdate, onOpenUpdate)
-        )
-    )
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        groups.forEach { (groupTitle, groupItems) ->
-            item(key = "header-$groupTitle") {
-                Text(groupTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+    val pageSize = 50
+    var query by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("") }
+    var governorate by remember { mutableStateOf("") }
+    var offset by remember { mutableIntStateOf(0) }
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableStateOf<AdminSelectedRow?>(null) }
+    val catalog = when (section) {
+        NativeAdminSection.PRODUCTS -> "product"
+        NativeAdminSection.PACKAGES -> "package"
+        NativeAdminSection.TASKS -> "task"
+        else -> ""
+    }
+    LaunchedEffect(gateway, section, query, role, governorate, offset, revision, retry, started) {
+        if (!started) return@LaunchedEffect
+        loading = true; error = null
+        delay(250)
+        try {
+            val fresh = gateway.rows(section.dataKey, query.trim(), offset,
+                role.takeIf { it.isNotBlank() }, governorate.takeIf { it.isNotBlank() }, pageSize)
+            rows = fresh.distinctBy { it.nativeAdminStr("id") }; hasMore = fresh.size == pageSize; loaded = true
+        } catch (ce: CancellationException) { throw ce }
+        catch (problem: Throwable) {
+            if (problem is NativeAdminHttpError && problem.status in setOf(401,403)) deny()
+            else error = nativeAdminError(problem)
+        } finally { loading = false }
+    }
+    fun open(action: String, row: JSONObject?) { selected = AdminSelectedRow(action, row) }
+    val close: () -> Unit = { selected = null; retry++ }
+    val done: () -> Unit = { selected = null; onSuccess() }
+    selected?.let { choice -> key(choice.action, choice.record?.nativeAdminStr("id")) {
+        val row = choice.record
+        when (choice.action) {
+            "manage" -> if (row != null) NativeAdminUserEditor(row, gateway, close, done)
+            "notice" -> NativeAdminNoticeDialog(gateway, row, close, done)
+            "gift" -> if (row != null) NativeAdminGiftExtras(api, session, row, close, done)
+            "edit", "add" -> NativeAdminCatalogEditor(catalog, row, gateway, close, done)
+            "archive" -> if (row != null) NativeAdminCatalogArchive(catalog, row, gateway, close, done)
+            "approve", "reject" -> if (row != null) NativeAdminReviewDialog(row, choice.action == "approve", gateway, close, done)
+            "receipt" -> if (row != null) NativeAdminReceiptDialog(row, gateway, close)
+            "close", "remove" -> if (row != null) NativeAdminModerationDialog(row, choice.action == "remove", gateway, close, done)
+        }
+    } }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            NativeAdminTextField(query, { query = it; offset = 0; rows = emptyList(); loaded = false }, "البحث", maxLength = 100)
+            if (section == NativeAdminSection.USERS) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) { NativeAdminChoiceField("الدور", role,
+                        listOf("" to "الجميع", "student" to "طالب", "teacher" to "مدرس", "admin" to "إدارة")) {
+                        role = it; offset = 0; rows = emptyList(); loaded = false
+                    } }
+                    Box(Modifier.weight(1f)) { NativeAdminChoiceField("المحافظة", governorate,
+                        listOf("" to "الجميع") + StudentProfileIdentity.governorates.map { it to it }) {
+                        governorate = it; offset = 0; rows = emptyList(); loaded = false
+                    } }
+                }
             }
-            items(groupItems.size, key = { index -> "$groupTitle-${groupItems[index].first}" }) { index ->
-                val item = groupItems[index]
-                AdminDashboardItem(item.first, item.second, item.third)
+            if (catalog.isNotBlank()) Button(onClick = { open("add", null) }, modifier = Modifier.fillMaxWidth(), enabled = loaded && error == null) {
+                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("إضافة")
             }
         }
-        item { Spacer(Modifier.height(28.dp)) }
+        if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        error?.let { reason -> item { NativeAdminReadError(reason) { retry++ } } }
+        if (!loaded && !loading && error == null) item { Text("جارٍ التحقق من بيانات الخادم…") }
+        if (loaded && rows.isEmpty() && !loading && error == null) item { Text("لا توجد نتائج.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(rows, key = { it.nativeAdminStr("id") }) { row ->
+            NativeAdminRecord(section, row, !loading && error == null) { action -> open(action, row) }
+        }
+        if (loaded && (offset > 0 || hasMore)) item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { offset = (offset - pageSize).coerceAtLeast(0); rows = emptyList(); loaded = false },
+                    enabled = offset > 0 && !loading, modifier = Modifier.weight(1f)) { Text("السابق") }
+                Text((offset / pageSize + 1).toString())
+                OutlinedButton(onClick = { offset += pageSize; rows = emptyList(); loaded = false },
+                    enabled = hasMore && !loading, modifier = Modifier.weight(1f)) { Text("التالي") }
+            }
+        }
+    }
+}
+
+private fun adminRole(raw: String): String = when (raw) {
+    "student" -> "طالب"; "teacher" -> "مدرس"; "admin" -> "إدارة"; else -> raw.ifBlank { "—" }
+}
+private fun adminStatus(raw: String): String = when (raw) {
+    "pending" -> "معلق"; "approved" -> "موافق عليه"; "rejected" -> "مرفوض"; "open" -> "مفتوح"
+    "reviewed" -> "قيد المراجعة"; "closed" -> "مغلق"; "removed" -> "تمت الإزالة"; else -> raw.ifBlank { "—" }
+}
+
+@Composable
+private fun NativeAdminRecord(section: NativeAdminSection, row: JSONObject, enabled: Boolean, action: (String) -> Unit) {
+    NativeAdminCard {
+        when (section) {
+            NativeAdminSection.USERS -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudentAvatar(row.nativeAdminStr("full_name"), row.nativeAdminStr("avatar_url").ifBlank { null }, null, 44.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(row.nativeAdminStr("full_name").ifBlank { row.nativeAdminStr("username") }, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("@" + row.nativeAdminStr("username") + " • " + adminRole(row.nativeAdminStr("role")), style = MaterialTheme.typography.bodySmall)
+                        row.nativeAdminStr("governorate").takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (row.optBoolean("is_verified")) Icon(Icons.Rounded.VerifiedUser, "موثّق", tint = MaterialTheme.colorScheme.primary)
+                }
+                if (row.optBoolean("banned")) Text("محظور", color = MaterialTheme.colorScheme.error)
+                Text("الرصيد: " + row.nativeAdminStr("balance").ifBlank { "—" } + " ♦", color = MaterialTheme.colorScheme.primary)
+                if (row.optBoolean("wallet_mismatch")) Text("تعارض محفظة: الرصيد السابق " + row.nativeAdminStr("legacy_balance").ifBlank { "—" }, color = MaterialTheme.colorScheme.error)
+                row.nativeAdminStr("identity_locked_until").takeIf(String::isNotBlank)?.let { Text("قفل البيانات: " + nativeAdminDateLabel(it), style = MaterialTheme.typography.labelSmall) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { action("manage") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("إدارة") }
+                    OutlinedButton(onClick = { action("notice") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("إشعار") }
+                    IconButton(onClick = { action("gift") }, enabled = enabled) { Icon(Icons.Rounded.CardGiftcard, "هدايا غير مالية") }
+                }
+            }
+            NativeAdminSection.PRODUCTS, NativeAdminSection.PACKAGES, NativeAdminSection.TASKS -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    row.nativeAdminStr("image_url").takeIf { isAdminCatalogImage(it) && section != NativeAdminSection.TASKS }?.let {
+                        AsyncImage(model = it, contentDescription = null, modifier = Modifier.size(58.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(row.nativeAdminStr("title").ifBlank { row.nativeAdminStr("name") }, fontWeight = FontWeight.Bold)
+                        Text(if (row.optBoolean("is_active")) "مفعّل" else "مؤرشف", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        when (section) {
+                            NativeAdminSection.PRODUCTS -> Text(row.nativeAdminStr("price_money") + " د.ع · " + row.nativeAdminStr("price_diamonds") + " ♦")
+                            NativeAdminSection.PACKAGES -> Text(row.nativeAdminStr("diamonds") + " ♦ · " + row.nativeAdminStr("user_price_iqd") + " د.ع")
+                            else -> Text("الجائزة: " + row.nativeAdminStr("reward_diamonds") + " ♦")
+                        }
+                    }
+                }
+                row.nativeAdminStr("description").takeIf(String::isNotBlank)?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { action("edit") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("تعديل") }
+                    OutlinedButton(onClick = { action("archive") }, enabled = enabled && row.optBoolean("is_active"), modifier = Modifier.weight(1f)) { Text("أرشفة") }
+                }
+            }
+            NativeAdminSection.RECHARGE -> {
+                Text("@" + row.nativeAdminStr("username"), fontWeight = FontWeight.Bold)
+                Text(row.nativeAdminStr("diamonds") + " ♦ · " + row.nativeAdminStr("amount_iqd") + " د.ع")
+                Text(adminStatus(row.nativeAdminStr("status")), color = MaterialTheme.colorScheme.primary)
+                if (row.nativeAdminStr("payment_reference").isNotBlank()) Text("مرجع: " + row.nativeAdminStr("payment_reference"), style = MaterialTheme.typography.bodySmall)
+                if (row.nativeAdminStr("proof_path").isNotBlank()) OutlinedButton(onClick = { action("receipt") }, enabled = enabled) { Text("فتح الإيصال الخاص") }
+                else Text("لا يوجد إيصال مصور", style = MaterialTheme.typography.labelSmall)
+                if (row.nativeAdminStr("status") == "pending") Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { action("approve") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("موافقة") }
+                    OutlinedButton(onClick = { action("reject") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("رفض") }
+                }
+            }
+            NativeAdminSection.REPORTS -> {
+                Text(when (row.nativeAdminStr("kind")) { "user" -> "حساب"; "post" -> "منشور"; "reel" -> "ريلز"; "direct_message", "group_message" -> "رسالة"; else -> "بلاغ" }, fontWeight = FontWeight.Bold)
+                Text(row.nativeAdminStr("reason"), style = MaterialTheme.typography.bodyMedium)
+                row.nativeAdminStr("content_excerpt").takeIf(String::isNotBlank)?.let { Text(it, maxLines = 6, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(adminStatus(row.nativeAdminStr("status")), color = MaterialTheme.colorScheme.primary)
+                if (row.nativeAdminStr("status") in setOf("open", "reviewed")) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { action("close") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("إغلاق البلاغ") }
+                    if (row.nativeAdminStr("kind") != "user") Button(onClick = { action("remove") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text("إزالة المحتوى") }
+                }
+            }
+            NativeAdminSection.ERRORS -> {
+                val clipboard = LocalClipboardManager.current
+                Text(row.nativeAdminStr("code"), fontWeight = FontWeight.Bold)
+                Text(row.nativeAdminStr("component") + " · " + row.nativeAdminStr("app_version"))
+                Text(nativeAdminDateLabel(row.nativeAdminStr("created_at")), style = MaterialTheme.typography.labelSmall)
+                OutlinedButton(onClick = {
+                    clipboard.setText(AnnotatedString(listOf("code=" + row.nativeAdminStr("code"), "component=" + row.nativeAdminStr("component"),
+                        "version=" + row.nativeAdminStr("app_version"), "time=" + row.nativeAdminStr("created_at")).joinToString("\n")))
+                }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(5.dp)); Text("نسخ الخطأ") }
+            }
+            NativeAdminSection.AUDIT -> {
+                Text(row.nativeAdminStr("action"), fontWeight = FontWeight.Bold)
+                Text(row.nativeAdminStr("target_type") + " · " + row.nativeAdminStr("target_id"), style = MaterialTheme.typography.bodySmall)
+                Text(nativeAdminDateLabel(row.nativeAdminStr("created_at")), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                row.nativeAdminStr("details").takeIf { it.isNotBlank() && it != "{}" }?.let { Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 5) }
+            }
+            else -> Unit
+        }
+    }
+}
+
+/** Preserve non-financial account gifts separately. Wallet mutations never use these legacy APIs. */
+@Composable
+private fun NativeAdminGiftExtras(api: SupabaseApi, session: StudentSession, row: JSONObject, dismiss: () -> Unit, success: () -> Unit) {
+    var type by remember { mutableStateOf("verification") }
+    var color by remember { mutableStateOf("blue") }
+    var frame by remember { mutableStateOf("fire") }
+    var days by remember { mutableStateOf("30") }
+    var badge by remember { mutableStateOf("") }
+    var badgeColor by remember { mutableStateOf("#7c3aed") }
+    val valid = type != "badge" || badge.isNotBlank()
+    NativeAdminOperationDialog("هدية غير مالية @" + row.nativeAdminStr("username"), "إرسال", valid, dismiss, { success() }, { _ ->
+        withContext(Dispatchers.IO) {
+            when (type) {
+                "verification" -> api.grantVerification(session, row.nativeAdminStr("id"), color).getOrThrow()
+                "frame" -> api.grantProfileFrame(session, row.nativeAdminStr("id"), frame, days.toIntOrNull()?.takeIf { it > 0 }).getOrThrow()
+                else -> api.grantCustomBadge(session, row.nativeAdminStr("id"), badge.trim(), badgeColor.trim()).getOrThrow()
+            }
+        }
+        JSONObject()
+    }, allowRetry = false) { enabled ->
+        NativeAdminChoiceField("النوع", type, listOf("verification" to "توثيق", "frame" to "إطار", "badge" to "علامة"), enabled) { type = it }
+        when (type) {
+            "verification" -> NativeAdminChoiceField("اللون", color, listOf("blue" to "أزرق", "red" to "أحمر", "orange" to "برتقالي"), enabled) { color = it }
+            "frame" -> {
+                NativeAdminChoiceField("الإطار", frame, listOf("fire" to "نار", "blue-fire" to "نار زرقاء", "neon" to "نيون", "lightning" to "برق",
+                    "royal" to "ملكي", "ember" to "جمر"), enabled) { frame = it }
+                NativeAdminTextField(days, { days = it.filter(Char::isDigit) }, "المدة بالأيام (فارغ للدائم)", enabled, 4)
+            }
+            else -> {
+                NativeAdminTextField(badge, { badge = it }, "اسم العلامة", enabled, 40)
+                NativeAdminTextField(badgeColor, { badgeColor = it }, "اللون", enabled, 20)
+            }
+        }
     }
 }
 
 @Composable
-private fun AdminDashboardItem(title:String, icon:ImageVector, onClick:()->Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Surface(Modifier.size(44.dp),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primaryContainer) {
-                Box(contentAlignment=Alignment.Center){Icon(icon,null,tint=MaterialTheme.colorScheme.onPrimaryContainer)}
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(title,Modifier.weight(1f),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface)
-            Icon(Icons.Rounded.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+private fun NativeAdminAiLegacy(api: SupabaseApi, session: StudentSession, revision: Int, message: (String) -> Unit, refresh: () -> Unit) {
+    var alerts by remember { mutableStateOf<List<StudentNotification>>(emptyList()) }
+    LaunchedEffect(revision) {
+        withContext(Dispatchers.IO) { api.notifications(session, 100) }
+            .onSuccess { alerts = it.filter { n -> n.kind == "admin_student_ai_error" } }
+            .onFailure { message("تعذر تحميل إشعارات Ask AI.") }
     }
+    AdminAiAlertsPane(api, session, alerts, refresh, message)
 }
 
 @Composable
@@ -737,24 +678,3 @@ private fun AdminUpdateControl(api:SupabaseApi, session:StudentSession, onMessag
     }
 }
 
-private fun roleVerificationColor(role: String): String = when (role.lowercase()) {
-    "admin" -> "orange"
-    "teacher" -> "red"
-    else -> "blue"
-}
-
-private fun verificationColorLabel(color: String): String = when (color) {
-    "orange" -> "برتقالي"
-    "red" -> "أحمر"
-    else -> "أزرق"
-}
-
-private fun frameShortLabel(key: String): String = when (key) {
-    "fire" -> "نار"
-    "blue-fire" -> "نار زرقاء"
-    "neon" -> "نيون"
-    "lightning" -> "برق"
-    "royal" -> "ملكي"
-    "ember" -> "جمر"
-    else -> key
-}

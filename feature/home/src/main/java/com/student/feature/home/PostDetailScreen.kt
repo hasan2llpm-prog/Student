@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,11 +19,14 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.student.core.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,6 +46,9 @@ internal fun PostDetailScreen(
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
     var likeCount by remember(post.id) { mutableIntStateOf(0) }
+    var likeCountKnown by remember(post.id){mutableStateOf(false)}
+    var likeBusy by remember(post.id){mutableStateOf(false)}
+    var likeError by remember(post.id){mutableStateOf<String?>(null)}
     var commentCount by remember(post.id) { mutableIntStateOf(0) }
     var showComments by remember(post.id) { mutableStateOf(false) }
     var showLikes by remember(post.id) { mutableStateOf(false) }
@@ -53,7 +58,7 @@ internal fun PostDetailScreen(
     fun refresh() {
         scope.launch {
             liked = withContext(Dispatchers.IO) { api.isPostLiked(session, post.id).getOrDefault(false) }
-            likeCount = withContext(Dispatchers.IO) { api.postLikeCount(session, post.id).getOrDefault(0) }
+            withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
             commentCount = withContext(Dispatchers.IO) { api.comments(session, post.id).getOrDefault(emptyList()).size }
         }
     }
@@ -64,11 +69,11 @@ internal fun PostDetailScreen(
         StudentImageViewer(postMediaUrl, "student-post-${post.id}.jpg") { imageOpen = false }
     }
     if (showComments) {
-        CommunityComments(api, session, post.id, null) { showComments = false; refresh() }
+        CommunityComments(api,session,post.id,null,onOpenProfile=onOpenProfile){showComments=false;refresh()}
         return
     }
     if (showLikes) {
-        PostLikesSheet(api, session, post.id, onDismiss = { showLikes = false }, onOpenProfile = onOpenProfile)
+        PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},onDismiss={showLikes=false},onOpenProfile=onOpenProfile)
     }
     if (showShare) {
         PostShareSheet(api, session, post, onDismiss = { showShare = false })
@@ -123,142 +128,155 @@ internal fun PostDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledTonalButton(onClick = {
-                    scope.launch {
-                        val next = !liked
-                        withContext(Dispatchers.IO) { api.setPostLiked(session, post.id, next) }
-                            .onSuccess { liked = next; likeCount = (likeCount + if (next) 1 else -1).coerceAtLeast(0) }
+                FilledTonalButton(enabled=!likeBusy,onClick={
+                    if(!likeBusy){
+                        likeBusy=true;likeError=null
+                        val next=!liked
+                        scope.launch{
+                            try{
+                                withContext(Dispatchers.IO){api.setPostLiked(session,post.id,next)}
+                                    .onSuccess{
+                                        liked=next
+                                        if(likeCountKnown)likeCount=(likeCount+if(next)1 else -1).coerceAtLeast(0)
+                                        else withContext(Dispatchers.IO){api.postLikeCount(session,post.id)}.onSuccess{likeCount=it;likeCountKnown=true}
+                                    }.onFailure{likeError="تعذر تحديث الإعجاب."}
+                            }finally{likeBusy=false}
+                        }
                     }
-                }) {
-                    Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
-                    Spacer(Modifier.width(4.dp)); Text("$likeCount")
+                }){
+                    Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(liked)"إلغاء الإعجاب" else "إعجاب")
                 }
-                OutlinedButton(onClick = { showLikes = true }, enabled = likeCount > 0) { Text("الإعجابات") }
+                OutlinedButton(onClick={showLikes=true}){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
                 OutlinedButton(onClick = { showComments = true }) {
                     Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("$commentCount")
                 }
                 IconButton(onClick = { showShare = true }) { Icon(Icons.Rounded.Share, "مشاركة") }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PostLikesSheet(
-    api: SupabaseApi,
-    session: StudentSession,
-    postId: String,
-    onDismiss: () -> Unit,
-    onOpenProfile: (String) -> Unit
-) {
-    var users by remember(postId) { mutableStateOf<List<ProfileSearchItem>>(emptyList()) }
-    var loading by remember(postId) { mutableStateOf(true) }
-    var error by remember(postId){mutableStateOf<String?>(null)}
-    LaunchedEffect(postId) {
-        withContext(Dispatchers.IO) { api.postLikeUsers(session, postId) }.onSuccess{users=it}.onFailure{error=it.message?:"تعذر تحميل الإعجابات."}
-        loading = false
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 620.dp).navigationBarsPadding()) {
-            Text("الإعجابات", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = FontWeight.Black, fontSize = 20.sp)
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxWidth()) {
-                items(users, key = { it.id }) { u ->
-                    ListItem(
-                        modifier = Modifier.clickable { onDismiss(); onOpenProfile(u.id) },
-                        headlineContent = { StudentName(u.fullName, u.isVerified, u.verificationColor) },
-                        supportingContent = { Text("@${u.username}") },
-                        leadingContent = { StudentAvatar(u.fullName, u.avatarUrl, u.profileFrameUrl, 42.dp) }
-                    )
-                }
-                if (error!=null) item {Text(error!!,Modifier.padding(16.dp),color=MaterialTheme.colorScheme.error)}
-                if (!loading && error==null && users.isEmpty()) item { Text("لا توجد إعجابات بعد.", Modifier.padding(20.dp), color = StudentMuted) }
-            }
-        }
+        likeError?.let{error->item{Text(error,Modifier.padding(horizontal=14.dp),color=MaterialTheme.colorScheme.error,fontSize=12.sp)}}
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PostShareSheet(api: SupabaseApi, session: StudentSession, post: PostItem, onDismiss: () -> Unit) {
-    val featureManager = LocalStudentFeatureManager.current
-    if (featureManager != null && !featureManager.isActive(StudentFeature.POSTS)) return
-    val chatsVisible = featureManager?.isVisible(StudentFeature.CHATS) != false
-    val chatsActive = chatsVisible && featureManager?.isActive(StudentFeature.CHATS) != false
-    var chatsBlocked by remember { mutableStateOf(false) }
-    LaunchedEffect(chatsVisible) { if (!chatsVisible) chatsBlocked = false }
-    if (chatsBlocked && featureManager != null && chatsVisible) {
-        StudentFeatureGateDialog(featureManager, StudentFeature.CHATS,
-            onDismiss = { chatsBlocked = false }, onAvailable = { chatsBlocked = false })
+    val featureManager=LocalStudentFeatureManager.current
+    if(featureManager!=null&&!featureManager.isActive(StudentFeature.POSTS))return
+    val chatsVisible=featureManager?.isVisible(StudentFeature.CHATS)!=false
+    val chatsActive=chatsVisible&&featureManager?.isActive(StudentFeature.CHATS)!=false
+    var chatsBlocked by remember{mutableStateOf(false)}
+    LaunchedEffect(chatsVisible){if(!chatsVisible)chatsBlocked=false}
+    if(chatsBlocked&&featureManager!=null&&chatsVisible){
+        StudentFeatureGateDialog(featureManager,StudentFeature.CHATS,
+            onDismiss={chatsBlocked=false},onAvailable={chatsBlocked=false})
     }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val link = "student://post/${post.id}"
-    var conversations by remember(post.id) { mutableStateOf<List<ConversationItem>>(emptyList()) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var sending by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(post.id, chatsActive) {
-        conversations = emptyList()
-        if (chatsActive) conversations = withContext(Dispatchers.IO) { api.conversations(session).getOrDefault(emptyList()) }
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("مشاركة المنشور", fontWeight = FontWeight.Black, fontSize = 20.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); message = "تم نسخ رابط المنشور." }) {
-                    Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(5.dp)); Text("نسخ الرابط")
-                }
-                OutlinedButton(onClick = {
-                    val text = buildString {
-                        if (post.content.isNotBlank()) append(post.content.take(220)).append("\n")
-                        append(link)
+    val scope=rememberCoroutineScope()
+    val context=LocalContext.current
+    val clipboard=LocalClipboardManager.current
+    val link="student://post/${post.id}"
+    // For other people's posts, forward only the link so the receiver's post
+    // authorization is still checked instead of copying potentially private text.
+    val shareText=if(post.userId==session.userId&&post.content.isNotBlank())"${post.content.take(180)}\n$link" else link
+    var conversations by remember(session.userId,post.id){mutableStateOf<List<ConversationItem>>(emptyList())}
+    var query by remember(session.userId,post.id){mutableStateOf("")}
+    var loading by remember(session.userId,post.id){mutableStateOf(chatsActive)}
+    var loadError by remember(session.userId,post.id){mutableStateOf<String?>(null)}
+    var refreshRevision by remember(session.userId,post.id){mutableIntStateOf(0)}
+    var message by remember(session.userId,post.id){mutableStateOf<String?>(null)}
+    var sending by remember(session.userId,post.id){mutableStateOf<String?>(null)}
+    var sentIds by remember(session.userId,post.id){mutableStateOf<Set<String>>(emptySet())}
+    var uncertainIds by remember(session.userId,post.id){mutableStateOf<Set<String>>(emptySet())}
+    LaunchedEffect(session.userId,session.accessToken,post.id,chatsActive,refreshRevision){
+        conversations=emptyList();loadError=null
+        if(!chatsActive){loading=false;return@LaunchedEffect}
+        loading=true
+        try{
+            val result=withContext(Dispatchers.IO){
+                coroutineScope{
+                    val hidden=async{api.hiddenConversationIds(session)}
+                    val list=async{api.conversations(session)}
+                    runCatching{
+                        val hiddenIds=hidden.await().getOrThrow()
+                        list.await().getOrThrow().filter{
+                            it.id.isNotBlank()&&it.id !in hiddenIds&&(it.kind!="channel"||it.myRole in setOf("owner","admin"))
+                        }.distinctBy{it.id}
                     }
-                    val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
-                    context.startActivity(Intent.createChooser(intent, "مشاركة المنشور"))
-                }) {
-                    Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(5.dp)); Text("تطبيق آخر")
                 }
             }
-            if (chatsVisible && !chatsActive) {
-                TextButton(onClick = { chatsBlocked = true }) { Text("إرسال داخل Student") }
-            }
-            if (chatsActive) Text("إرسال داخل Student", fontWeight = FontWeight.Bold)
-            if (chatsActive) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(conversations.take(30), key = { it.id }) { conv ->
-                    AssistChip(
-                        onClick = {
-                            if (sending != null) return@AssistChip
-                            if (featureManager?.isActive(StudentFeature.CHATS) == false) {
-                                chatsBlocked = featureManager?.isVisible(StudentFeature.CHATS) == true
-                                return@AssistChip
-                            }
-                            sending = conv.id
-                            scope.launch {
-                                if (featureManager?.isActive(StudentFeature.CHATS) == false) {
-                                    sending = null
-                                    return@launch
-                                }
-                                val body = buildString {
-                                    if (post.content.isNotBlank()) append(post.content.take(180)).append("\n")
-                                    append(link)
-                                }
-                                val r = withContext(Dispatchers.IO) { api.sendMessage(session, conv.id, body) }
-                                sending = null
-                                r.onSuccess { message = "تم إرسال المنشور إلى ${conv.title}." }
-                                    .onFailure { message = it.message ?: "تعذر إرسال المنشور." }
-                            }
-                        },
-                        label = { Text(if (sending == conv.id) "جارٍ الإرسال..." else conv.title, maxLines = 1) },
-                        leadingIcon = { StudentAvatar(conv.title, conv.avatarUrl, conv.profileFrameUrl, 28.dp) }
-                    )
+            result.onSuccess{conversations=it}.onFailure{loadError="تعذر تحميل المحادثات."}
+        }finally{loading=false}
+    }
+    val matching=remember(conversations,query){conversations.filter{query.isBlank()||it.title.contains(query.trim(),ignoreCase=true)}}
+
+    fun sendTo(conv:ConversationItem){
+        if(sending!=null||conv.id in sentIds||conv.id in uncertainIds)return
+        if(featureManager?.isActive(StudentFeature.POSTS)==false)return
+        if(featureManager?.isActive(StudentFeature.CHATS)==false){chatsBlocked=featureManager?.isVisible(StudentFeature.CHATS)==true;return}
+        if(!chatsActive)return
+        sending=conv.id;message=null
+        scope.launch{
+            try{
+                if(featureManager?.isActive(StudentFeature.POSTS)==false||featureManager?.isActive(StudentFeature.CHATS)==false)return@launch
+                withContext(Dispatchers.IO){api.sendMessage(session,conv.id,shareText)}.onSuccess{
+                    sentIds=sentIds+conv.id;message="تم الإرسال إلى ${conv.title}."
+                }.onFailure{
+                    if(it is java.io.IOException){
+                        uncertainIds=uncertainIds+conv.id
+                        message="تعذر تأكيد الإرسال؛ راجع المحادثة قبل إعادة المحاولة."
+                    }else message="تعذر إرسال المنشور."
+                }
+            }finally{sending=null}
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest=onDismiss){
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal=16.dp,vertical=8.dp),
+            verticalArrangement=Arrangement.spacedBy(9.dp)){
+            Text("مشاركة المنشور",fontWeight=FontWeight.Bold,fontSize=21.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedButton(onClick={clipboard.setText(AnnotatedString(link));message="تم نسخ الرابط."},modifier=Modifier.weight(1f)){
+                    Icon(Icons.Rounded.ContentCopy,null);Spacer(Modifier.width(5.dp));Text("نسخ الرابط")
+                }
+                OutlinedButton(onClick={
+                    val intent=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,shareText)}
+                    context.startActivity(Intent.createChooser(intent,"مشاركة المنشور"))
+                },modifier=Modifier.weight(1f)){
+                    Icon(Icons.Rounded.Share,null);Spacer(Modifier.width(5.dp));Text("تطبيق آخر")
                 }
             }
-            message?.let { Text(it, color = if (it.startsWith("تم")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(6.dp))
+            if(chatsVisible&&!chatsActive)TextButton(onClick={chatsBlocked=true}){Text("إرسال داخل Student")}
+            if(chatsActive){
+                OutlinedTextField(query,{query=it.take(80)},modifier=Modifier.fillMaxWidth(),singleLine=true,
+                    leadingIcon={Icon(Icons.Rounded.Search,"بحث")},placeholder={Text("بحث في المحادثات")})
+                when{
+                    loading->Box(Modifier.fillMaxWidth().height(80.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(26.dp))}
+                    loadError!=null->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text(loadError.orEmpty(),Modifier.weight(1f),color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+                        TextButton(onClick={refreshRevision++}){Text("إعادة المحاولة")}
+                    }
+                    conversations.isEmpty()->Text("لا توجد محادثات للإرسال.",color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+                    matching.isEmpty()->Text("لا توجد نتائج.",color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(vertical=12.dp))
+                    else->LazyColumn(Modifier.fillMaxWidth().heightIn(max=340.dp)){
+                        items(matching,key={it.id}){conv->
+                            ListItem(
+                                headlineContent={Text(conv.title,maxLines=1,overflow=TextOverflow.Ellipsis)},
+                                leadingContent={StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,42.dp)},
+                                trailingContent={
+                                    when{
+                                        sending==conv.id->CircularProgressIndicator(Modifier.size(22.dp),strokeWidth=2.dp)
+                                        conv.id in sentIds->Icon(Icons.Rounded.Check,"تم الإرسال",tint=MaterialTheme.colorScheme.primary)
+                                        conv.id in uncertainIds->Text("تحقّق من المحادثة",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                        else->IconButton(enabled=sending==null,onClick={sendTo(conv)}){
+                                            Icon(Icons.Rounded.Send,"إرسال إلى ${conv.title}",tint=MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            message?.let{Text(it,color=if(it.startsWith("تم"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,fontSize=12.sp)}
         }
     }
 }

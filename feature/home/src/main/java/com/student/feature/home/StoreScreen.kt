@@ -124,6 +124,34 @@ fun StoreScreen(api: SupabaseApi, session: StudentSession, initialProductType: S
         }
     }
     LaunchedEffect(diamondsActive, roomsActive) { refresh() }
+    val adminLive = LocalStudentAdminLiveEvents.current
+    val storeRevision = adminLive?.storeRevision ?: 0
+    val accountRevision = adminLive?.accountRevision ?: 0
+    var seenStoreRevision by remember(session.userId) { mutableIntStateOf(storeRevision) }
+    var seenAccountRevision by remember(session.userId) { mutableIntStateOf(accountRevision) }
+    // Refresh only the non-room catalog. Never refresh room backgrounds on an
+    // admin catalog push; preserve the existing rooms behavior exactly.
+    LaunchedEffect(session.userId, storeRevision, busy) {
+        if (busy || seenStoreRevision == storeRevision || featureManager?.isActive(StudentFeature.STORE) == false) return@LaunchedEffect
+        seenStoreRevision = storeRevision
+        withContext(Dispatchers.IO) { api.storeProducts(session) }
+            .onSuccess { fresh ->
+                selected?.let { previous ->
+                    if (fresh.firstOrNull { it.id == previous.id } != previous) {
+                        selected = null
+                        message = "تم تحديث المنتج. اختره مرة أخرى."
+                    }
+                }
+                products = fresh
+                withContext(Dispatchers.IO) { offline.saveProducts(fresh) }
+            }.onFailure { adminLive?.reportFailure(api, session, "STORE_REFRESH_FAILED", "store") }
+    }
+    LaunchedEffect(session.userId, accountRevision, diamondsActive, busy) {
+        if (busy || seenAccountRevision == accountRevision || featureManager?.isActive(StudentFeature.STORE) == false) return@LaunchedEffect
+        seenAccountRevision = accountRevision
+        if (diamondsActive) withContext(Dispatchers.IO) { api.walletSummary(session) }.onSuccess { wallet = it }
+        withContext(Dispatchers.IO) { api.storeOrders(session) }.onSuccess { orders = it }
+    }
     LaunchedEffect(initialProductType, products, diamondsVisible, diamondsActive) {
         val type = initialProductType?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val product = products.firstOrNull { it.productType.equals(type, true) }
