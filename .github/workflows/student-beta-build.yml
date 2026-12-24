@@ -2,6 +2,10 @@ name: Build Student Beta APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [beta-next]
+    paths:
+      - '.github/workflows/student-beta-build.yml'
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ concurrency:
 
 jobs:
   beta:
+    if: github.ref == 'refs/heads/beta-next'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -35,7 +40,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-          cache-provider: basic
 
       - name: Compile Beta Kotlin
         run: gradle --no-daemon --stacktrace :app:compileBetaDebugKotlin
@@ -47,13 +51,15 @@ jobs:
         run: |
           APK="app/build/outputs/apk/beta/debug/app-beta-debug.apk"
           test -f "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename "$APK" || true
+          set -euo pipefail
+          test "$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump packagename "$APK")" = "com.studentiraq.app.beta"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | sed -n '1p'
           sha256sum "$APK"
 
       - name: Upload Beta APK
         uses: actions/upload-artifact@v4
         with:
-          name: Student-Beta-debug
+          name: Student-2.11.0-Beta-debug
           path: app/build/outputs/apk/beta/debug/app-beta-debug.apk
           if-no-files-found: error
           retention-days: 30
