@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,6 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -22,6 +28,7 @@ fun ResetPasswordScreen(
     onSave: (String) -> Unit,
     onCancel: () -> Unit
 ) {
+    val focus = LocalFocusManager.current
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var localMessage by remember { mutableStateOf<String?>(null) }
@@ -61,6 +68,8 @@ fun ResetPasswordScreen(
                         value = password,
                         onValueChange = { password = it; localMessage = null },
                         label = { Text("كلمة المرور الجديدة") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !busy,
@@ -72,6 +81,8 @@ fun ResetPasswordScreen(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it; localMessage = null },
                         label = { Text("تأكيد كلمة المرور") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !busy,
@@ -91,6 +102,7 @@ fun ResetPasswordScreen(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = {
+                            focus.clearFocus()
                             localMessage = null
                             when {
                                 password.length < 8 -> localMessage = "كلمة المرور يجب أن تكون 8 أحرف على الأقل."

@@ -15,7 +15,13 @@ returns table(
 )
 language sql stable security invoker set search_path=public as $$
  with source as (
-  select n.*,lower(coalesce(nullif(n.kind,''),n.type,'general')) k,
+  select n.*,
+   -- Older triggers emit post_comment and comment for the same action.
+   case lower(coalesce(nullif(n.kind,''),nullif(n.type,''),'general'))
+     when 'post_comment' then 'comment'
+     when 'post_comment_reply' then 'comment_reply'
+     else lower(coalesce(nullif(n.kind,''),nullif(n.type,''),'general'))
+   end k,
    coalesce(n.metadata->>'post_id',case when n.metadata->>'target_type'='post' then n.metadata->>'target_id' end,
      case when n.reference_type='post' then n.reference_id::text end,
      substring(n.link from '(?:^|/)post[s]?[/=:]([0-9a-fA-F-]{36})')) pid,
@@ -31,20 +37,20 @@ language sql stable security invoker set search_path=public as $$
   from public.notifications n
   where auth.uid() is not null
     and (n.actor_id is null or n.actor_id<>auth.uid())
-    and lower(coalesce(n.kind,''))<>'app_update_push'
-    and (not (lower(coalesce(n.kind,n.type,'')) like 'admin_%'
-      or lower(coalesce(n.kind,n.type,'')) in ('verification_request','verified_support','recharge_request','teacher_request','store_order_admin'))
+    and lower(coalesce(nullif(n.kind,''),n.type,''))<>'app_update_push'
+    and (not (lower(coalesce(nullif(n.kind,''),n.type,'')) like 'admin_%'
+      or lower(coalesce(nullif(n.kind,''),n.type,'')) in ('verification_request','verified_support','recharge_request','teacher_request','store_order_admin'))
       or public.current_user_is_admin())
     and (n.user_id=auth.uid() or (n.user_id is null and n.is_broadcast and
       (coalesce(n.audience,'all')='all' or (n.audience='admin' and public.current_user_is_admin()))))
  ), targets as (
   select s.*,
-    case when s.k in ('diamond_balance','diamond_recharge','diamond_purchase','diamond_gift','wallet') or s.k like 'diamond_%' then 'wallet'
+    case when s.k='wallet' or s.k like 'diamond_%' or s.k='store_diamond_request' then 'wallet'
          when s.pid is not null then 'post' when s.rid is not null then 'reel'
          when s.sid is not null then 'story' when s.conv is not null then 'message'
          when s.k in ('follow','follow_request','friend_request') then 'profile'
          else coalesce(s.metadata->>'target_type',s.reference_type) end tt,
-    case when s.k like 'diamond_%' or s.k='wallet' then 'wallet'
+    case when s.k like 'diamond_%' or s.k in ('wallet','store_diamond_request') then 'wallet'
          when s.pid is not null then s.pid when s.rid is not null then s.rid
          when s.sid is not null then s.sid when s.conv is not null then s.conv
          when s.k in ('follow','follow_request','friend_request') then s.actor_id::text
@@ -52,7 +58,7 @@ language sql stable security invoker set search_path=public as $$
   from source s
  )
  select t.id,
-  case when t.k in ('post_like','reel_like','story_like','story_reaction') and t.actor_id is not null
+  case when t.k in ('post_like','reel_like','story_like','story_reaction','comment','reel_comment') and t.actor_id is not null
         and t.tt in ('post','reel','story') and t.tid is not null
    then concat('group:',t.k,':',t.tt,':',t.tid,':',to_char(t.created_at at time zone 'Asia/Baghdad','YYYY-MM-DD'))
    else 'event:'||t.id::text end,
@@ -86,15 +92,20 @@ create or replace function public.student_smart_notification_page_beta(
  'id',q.event_id,'group_key',q.group_key,'kind',q.kind,'title',q.title,'body',q.body,
  'created_at',q.created_at,'is_read',q.grouped_read,'unread_count',q.unread_count,'event_count',q.event_count,'actor_count',q.actor_count,
  'actors',coalesce(actor_rows.actors,'[]'::jsonb),'target_type',q.target_type,'target_id',q.target_id,
- 'comment_id',q.comment_id,'link',q.link,
+ 'comment_id',case when q.target_type='post' and c.id is not null then c.id::text
+                   when q.target_type='reel' and rc.id is not null then rc.id::text else null end,'link',q.link,
  'post_type',p.post_type,
+ 'target_available',case when q.target_type='post' then p.id is not null when q.target_type='reel' then re.id is not null else null end,
  'thumbnail_url',case when q.target_type='post' and (p.post_type='image' or p.media_mime like 'image/%') then coalesce(nullif(p.media_low_url,''),p.media_url)
                       when q.target_type='reel' then re.thumbnail_url end,
  'excerpt',left(coalesce(c.content,rc.content,''),180)
  ) order by q.created_at desc,q.event_id desc),'[]'::jsonb)
  from page q
- left join public.posts p on q.target_type='post' and p.id=case when q.target_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then q.target_id::uuid end and p.deleted_at is null
+ left join public.posts p on q.target_type='post' and p.id=case when q.target_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then q.target_id::uuid end and p.deleted_at is null and p.moderation_status='approved'
+  and public.student_can_view_owner_content_v27(p.user_id)
  left join public.reels re on q.target_type='reel' and re.id=case when q.target_id ~ '^[0-9]{1,18}$' then q.target_id::bigint end
+  and re.moderation_status='approved' and public.student_can_view_owner_content_v27(re.user_id)
+  and (re.visibility='public' or re.user_id=auth.uid())
  left join public.comments c on q.target_type='post' and c.id=case when q.comment_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then q.comment_id::uuid end and c.post_id=p.id and c.deleted_at is null
  left join public.reel_comments rc on q.target_type='reel' and rc.id=case when q.comment_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then q.comment_id::uuid end and rc.reel_id=re.id and rc.deleted_at is null
  left join lateral (
@@ -119,7 +130,7 @@ begin
  if not coalesce(p_all,false) and coalesce(p_group_key,'')='' then raise exception 'group_required'; end if;
  insert into public.notification_reads(notification_id,user_id,read_at)
  select e.event_id,auth.uid(),now() from public.student_smart_notification_events_beta() e
- where not e.is_read and e.created_at<=coalesce(p_before,now()) and (coalesce(p_all,false) or e.group_key=p_group_key)
+ where not e.is_read and e.created_at<=least(coalesce(p_before,now()),now()) and (coalesce(p_all,false) or e.group_key=p_group_key)
  on conflict(notification_id,user_id) do nothing;
  get diagnostics total=row_count;
  return total;

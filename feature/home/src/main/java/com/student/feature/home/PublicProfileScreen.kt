@@ -1,6 +1,6 @@
 package com.student.feature.home
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,8 +28,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: String, onMessage: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var item by remember(userId) { mutableStateOf<ProfileSearchItem?>(null) }
-    var stats by remember(userId) { mutableStateOf(ProfileStats()) }
+    var item by remember(userId) { mutableStateOf<StudentProfile?>(null) }
+    var stats by remember(userId) { mutableStateOf<ProfileStats?>(null) }
     var following by remember(userId) { mutableStateOf(false) }
     var pending by remember(userId){mutableStateOf(false)}
     var busy by remember { mutableStateOf(true) }
@@ -38,24 +38,32 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     var blockConfirm by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf("") }
-    var profilePosts by remember(userId) { mutableStateOf<List<PostItem>>(emptyList()) }
+    var selectedReel by remember(userId) { mutableStateOf<ReelItem?>(null) }
+    var tab by remember(userId) { mutableIntStateOf(0) }
     var selectedPost by remember(userId) { mutableStateOf<PostItem?>(null) }
     var privateAccount by remember(userId) { mutableStateOf(false) }
-    var mutualAccess by remember(userId) { mutableStateOf(true) }
+    var mutualAccess by remember(userId) { mutableStateOf(false) }
+    val media = remember(userId, mutualAccess, session, api) { ProfileMediaState(api, session, userId) }
+    LaunchedEffect(media, tab, mutualAccess) {
+        if (mutualAccess) {
+            if (tab == 0 && media.posts.isEmpty()) media.loadPosts()
+            if (tab == 1 && media.reels.isEmpty()) media.loadReels()
+        }
+    }
+    BackHandler(enabled = selectedReel != null || selectedPost != null) {
+        if (selectedReel != null) selectedReel = null else selectedPost = null
+    }
 
-    LaunchedEffect(userId) {
+    LaunchedEffect(userId, session) {
         busy = true
-        val profileResult = withContext(Dispatchers.IO) { api.searchProfiles(session, userId) }
-        // Search-by-id is not supported by the public search RPC, so use the dedicated lookup below when available.
         val exact = withContext(Dispatchers.IO) { api.profileById(session, userId) }
         exact.onSuccess { p ->
-            item = ProfileSearchItem(p.id, p.fullName, p.username, p.role, p.avatarUrl, p.isVerified, p.verificationColor, p.profileFrameUrl)
-            stats = withContext(Dispatchers.IO) { api.profileStats(session, p.id).getOrDefault(ProfileStats()) }
+            stats = withContext(Dispatchers.IO) { api.profileStats(session, p.id).getOrNull() }
             following = withContext(Dispatchers.IO) { api.isFollowing(session, p.id).getOrDefault(false) }
             pending=withContext(Dispatchers.IO){api.pendingFollowRequest(session,p.id).getOrDefault(false)}
             privateAccount = p.accountStatus.equals("private", true)
             mutualAccess = !privateAccount || p.id == session.userId || withContext(Dispatchers.IO) { api.isMutualFollow(session, p.id).getOrDefault(false) }
-            profilePosts = if (mutualAccess) withContext(Dispatchers.IO) { api.userPosts(session, p.id, 30).getOrDefault(emptyList()) } else emptyList()
+            item = p
         }.onFailure { message = it.message ?: "تعذر تحميل الحساب." }
         busy = false
     }
@@ -66,6 +74,11 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     }
     selectedPost?.let { post ->
         PostDetailScreen(api, session, post, onBack = { selectedPost = null })
+        return
+    }
+
+    selectedReel?.let { reel ->
+        ReelsScreen(api, session, initialReelId = reel.id, onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null }, profileUserId = userId)
         return
     }
 
@@ -85,6 +98,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     }
     if (reportOpen) {
         AlertDialog(
+            modifier = Modifier.imePadding(),
             onDismissRequest = { if (!busy) reportOpen = false },
             title = { Text("الإبلاغ عن الحساب") },
             text = { OutlinedTextField(reportReason, { reportReason = it.take(1000) }, label = { Text("سبب البلاغ") }, modifier = Modifier.fillMaxWidth(), minLines = 3) },
@@ -94,25 +108,13 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(Color.White),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clickable(enabled = !p.avatarUrl.isNullOrBlank()) { p.avatarUrl?.let { avatarPreview = it } }) {
-                        StudentAvatar(p.fullName, p.avatarUrl, p.profileFrameUrl, 86.dp)
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        ProfileStatPublic(stats.posts, "المنشورات")
-                        ProfileStatPublic(stats.followers, "المتابعون")
-                        ProfileStatPublic(stats.following, "يتابع")
-                    }
-                }
-                StudentName(p.fullName, p.isVerified, p.verificationColor, style = MaterialTheme.typography.titleLarge)
-                Text("@${p.username}", color = StudentMuted, fontSize = 13.sp)
+                ProfileHeader(p, stats) { p.avatarUrl?.let { avatarPreview = it } }
                 if (p.id != session.userId) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -120,16 +122,14 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                                 scope.launch {
                                     busy = true
                                     val r = withContext(Dispatchers.IO) { api.setFollowing(session, p.id, !following&&!pending) }
-                                    busy = false
                                     r.onSuccess {
                                         following=withContext(Dispatchers.IO){api.isFollowing(session,p.id).getOrDefault(false)}
                                         pending=withContext(Dispatchers.IO){api.pendingFollowRequest(session,p.id).getOrDefault(false)}
-                                        scope.launch {
-                                            mutualAccess = !privateAccount || withContext(Dispatchers.IO) { api.isMutualFollow(session, p.id).getOrDefault(false) }
-                                            profilePosts = if (mutualAccess) withContext(Dispatchers.IO) { api.userPosts(session, p.id, 30).getOrDefault(emptyList()) } else emptyList()
-                                        }
+                                        mutualAccess = !privateAccount || withContext(Dispatchers.IO) { api.isMutualFollow(session, p.id).getOrDefault(false) }
+                                        stats = withContext(Dispatchers.IO) { api.profileStats(session, p.id).getOrNull() }
                                         message = if(pending)"تم إرسال طلب المتابعة." else if (following) "تمت المتابعة." else "تم إلغاء المتابعة أو الطلب."
                                     }.onFailure { message = it.message }
+                                    busy = false
                                 }
                             },
                             modifier = Modifier.weight(1f), enabled = !busy,
@@ -153,53 +153,15 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                 }
             }
         }
-        item {
-            HorizontalDivider(color = StudentBorder)
-            Row(Modifier.fillMaxWidth().height(46.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.GridOn, "المنشورات", tint = StudentText)
-                Icon(Icons.Rounded.SmartDisplay, "Reels", tint = StudentMuted)
-            }
-            HorizontalDivider(color = StudentBorder)
-        }
-        items(profilePosts.chunked(3)) { rowPosts ->
-            Row(Modifier.fillMaxWidth().height(132.dp)) {
-                repeat(3) { index ->
-                    val post = rowPosts.getOrNull(index)
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().padding(1.dp).background(Color(0xFFF3F4F6))
-                            .then(if (post != null) Modifier.clickable { selectedPost = post } else Modifier),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            post == null -> Unit
-                            post.postType.equals("video", true) -> {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF151515)), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.PlayCircle, "فيديو", tint = Color.White, modifier = Modifier.size(40.dp))
-                                }
-                            }
-                            !post.mediaUrl.isNullOrBlank() -> AsyncImage(post.mediaUrl, "منشور", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            post.content.isNotBlank() -> Text(post.content, Modifier.padding(8.dp), maxLines = 5, fontSize = 11.sp)
-                            else -> Icon(Icons.Rounded.Article, null, tint = StudentMuted)
-                        }
-                    }
-                }
-            }
-        }
-        if (profilePosts.isEmpty()) item {
-            Text(
-                if (privateAccount && !mutualAccess) "هذا الحساب خاص. المنشورات تظهر فقط عند وجود متابعة متبادلة." else "لا توجد منشورات لهذا الحساب.",
-                color = StudentMuted,
-                modifier = Modifier.fillMaxWidth().padding(24.dp)
-            )
+        item { ProfileTabStrip(tab) { tab = it } }
+        if (mutualAccess) {
+            profileMediaGrid(tab, media, onPost = { selectedPost = it }, onReel = { selectedReel = it },
+                loadMore = { scope.launch { if (tab == 0) media.loadPosts() else media.loadReels() } },
+                emptyMessage = if (tab == 0) "لا توجد منشورات لهذا الحساب." else "لا توجد ريلز لهذا الحساب.")
+        } else item {
+            Text("هذا الحساب خاص. المنشورات والريلز تظهر فقط عند وجود متابعة متبادلة.",
+                color = StudentMuted, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
         message?.let { item { Text(it, color = StudentMuted, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) } }
     }
 }
-@Composable
-private fun ProfileStatPublic(value: Int, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value.toString(), fontWeight = FontWeight.Black, fontSize = 18.sp)
-        Text(label, color = StudentMuted, fontSize = 11.sp)
-    }
-}
-

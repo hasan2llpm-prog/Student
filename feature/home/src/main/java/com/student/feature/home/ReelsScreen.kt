@@ -69,17 +69,21 @@ fun ReelsScreen(
     session: StudentSession,
     initialReelId: String? = null,
     onBack: () -> Unit,
-    onOpenProfile: (String) -> Unit
+    onOpenProfile: (String) -> Unit,
+    profileUserId: String? = null
 ) {
     val scope = rememberCoroutineScope()
     val cfg = LocalNativeRemoteConfig.current
     val context = LocalContext.current
-    var reels by remember(session.userId) { mutableStateOf(StudentSocialMediaMemoryCache.reels(session.userId)) }
-    var loading by remember(session.userId) { mutableStateOf(reels.isEmpty()) }
-    var loadingMore by remember(session.userId) { mutableStateOf(false) }
-    var hasMore by remember(session.userId) { mutableStateOf(true) }
+    var reels by remember(session.userId, profileUserId) {
+        // Profile reels are user-filtered and must not overwrite the shared feed cache.
+        mutableStateOf(if (profileUserId == null) StudentSocialMediaMemoryCache.reels(session.userId) else emptyList())
+    }
+    var loading by remember(session.userId, profileUserId) { mutableStateOf(reels.isEmpty()) }
+    var loadingMore by remember(session.userId, profileUserId) { mutableStateOf(false) }
+    var hasMore by remember(session.userId, profileUserId) { mutableStateOf(true) }
     var initialReelConsumed by remember(initialReelId) { mutableStateOf(false) }
-    var requestGeneration by remember(session.userId) { mutableIntStateOf(0) }
+    var requestGeneration by remember(session.userId, profileUserId) { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var commentsFor by remember { mutableStateOf<ReelItem?>(null) }
     var shareFor by remember { mutableStateOf<ReelItem?>(null) }
@@ -96,12 +100,12 @@ fun ReelsScreen(
         loading = true
         loadingMore = false
         scope.launch {
-            withContext(Dispatchers.IO) { api.reels(session, reelPageSize, 0) }
+            withContext(Dispatchers.IO) { api.reels(session, reelPageSize, 0, userId = profileUserId) }
                 .onSuccess { page ->
                     if (generation == requestGeneration) {
                         reels = page
                         hasMore = page.size >= reelPageSize
-                        StudentSocialMediaMemoryCache.putReels(session.userId, page)
+                        if (profileUserId == null) StudentSocialMediaMemoryCache.putReels(session.userId, page)
                     }
                 }
                 .onFailure { if (generation == requestGeneration) message = it.message ?: "تعذر تحميل الريلز." }
@@ -115,7 +119,7 @@ fun ReelsScreen(
         val generation = requestGeneration
         val offset = reels.size
         scope.launch {
-            withContext(Dispatchers.IO) { api.reels(session, reelPageSize, offset) }
+            withContext(Dispatchers.IO) { api.reels(session, reelPageSize, offset, userId = profileUserId) }
                 .onSuccess { page ->
                     if (generation != requestGeneration) return@onSuccess
                     if (page.isEmpty()) {
@@ -125,7 +129,7 @@ fun ReelsScreen(
                         val fresh = page.filter { known.add(it.id) }
                         reels = reels + fresh
                         hasMore = page.size >= reelPageSize
-                        StudentSocialMediaMemoryCache.putReels(session.userId, reels)
+                        if (profileUserId == null) StudentSocialMediaMemoryCache.putReels(session.userId, reels)
                     }
                 }
                 .onFailure { if (generation == requestGeneration) message = it.message ?: "تعذر تحميل المزيد من الريلز." }
@@ -137,9 +141,9 @@ fun ReelsScreen(
         if (it != null) { selectedVideo = it; uploadOpen = true }
     }
 
-    LaunchedEffect(session.userId) { refresh() }
-    LaunchedEffect(session.userId, reels) {
-        if (reels.isNotEmpty()) StudentSocialMediaMemoryCache.putReels(session.userId, reels)
+    LaunchedEffect(session.userId, profileUserId) { refresh() }
+    LaunchedEffect(session.userId, profileUserId, reels) {
+        if (profileUserId == null && reels.isNotEmpty()) StudentSocialMediaMemoryCache.putReels(session.userId, reels)
     }
 
     if (uploadOpen) {
@@ -288,7 +292,7 @@ fun ReelsScreen(
                 Icon(Icons.Rounded.SmartDisplay, null, tint = Color.White, modifier = Modifier.size(48.dp))
                 Spacer(Modifier.height(10.dp))
                 Text("لا توجد Reels بعد", color = Color.White, fontWeight = FontWeight.Bold)
-                if (cfg.bool("reels.upload_enabled", true)) {
+                if (profileUserId == null && cfg.bool("reels.upload_enabled", true)) {
                     TextButton(onClick = { picker.launch("video/*") }) { Text("انشر أول Reel") }
                 }
             }
@@ -395,7 +399,7 @@ fun ReelsScreen(
                 onClick = onBack,
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = .35f))
             ) { Icon(Icons.Rounded.ArrowBack, "رجوع", tint = Color.White) }
-            if (cfg.bool("reels.upload_enabled", true)) {
+            if (profileUserId == null && cfg.bool("reels.upload_enabled", true)) {
                 FilledIconButton(
                     onClick = { picker.launch("video/*") },
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = .35f))

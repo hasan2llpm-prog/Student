@@ -257,7 +257,10 @@ class SupabaseApi {
         accountStatus: String,
         governorate: String = "",
         schoolName: String = "",
-        universityName: String = ""
+        universityName: String = "",
+        gender: String? = null,
+        requestedRole: String? = null,
+        avatarUrl: String? = null
     ): Result<Unit> = runCatching {
         val body = JSONObject()
             .put("full_name", fullName)
@@ -267,16 +270,32 @@ class SupabaseApi {
             .put("governorate", governorate.trim().ifBlank { JSONObject.NULL })
             .put("school_name", schoolName.trim().ifBlank { JSONObject.NULL })
             .put("university_name", universityName.trim().ifBlank { JSONObject.NULL })
+        gender?.let { body.put("gender", it) }
+        requestedRole?.let { body.put("requested_role", it) }
+        avatarUrl?.let { body.put("avatar_url", it) }
         requestJson(session, "profiles?id=eq.${session.userId}", "PATCH", body, "return=minimal")
         Unit
     }
 
-    fun completeRequiredProfile(session: StudentSession, name: String, username: String, governorate: String, requestedRole: String, avatar: String): Result<StudentProfile> = runCatching {
-        rpcRaw(session,"student_complete_profile_beta",JSONObject()
-            .put("p_name",name.trim()).put("p_username",username.trim().lowercase())
-            .put("p_governorate",governorate.trim()).put("p_requested_role",requestedRole)
-            .put("p_avatar_url",avatar))
-        profile(session).getOrThrow().also { check(it.hasRequiredIdentity) { "لم تكتمل البيانات المطلوبة." } }
+    /** Debounced by the caller; authoritative unique constraint still protects concurrent claims. */
+    fun usernameAvailable(session: StudentSession, username: String): Result<Boolean> = runCatching {
+        val candidate = username.trim().lowercase()
+        require(StudentProfileIdentity.validUsername(candidate)) { "اسم مستخدم غير صالح." }
+        when (rpcRaw(session, "student_username_available_beta", JSONObject().put("p_username", candidate)).trim()) {
+            "true" -> true
+            "false" -> false
+            else -> error("تعذر التحقق من اسم المستخدم.")
+        }
+    }
+
+    fun completeRequiredProfile(session: StudentSession, name: String, username: String, governorate: String, requestedRole: String, avatar: String, gender: String): Result<StudentProfile> = runCatching {
+        rpcRaw(session, "student_complete_profile_identity_v2", JSONObject()
+            .put("p_name", name.trim()).put("p_username", username.trim().lowercase())
+            .put("p_governorate", governorate.trim()).put("p_requested_role", requestedRole)
+            .put("p_avatar_url", avatar).put("p_gender", gender))
+        profile(session).getOrThrow().also {
+            check(it.hasRequiredIdentity && it.gender == gender && it.identityLockedUntil != null) { "لم تكتمل البيانات المطلوبة." }
+        }
     }
 
     fun updateAvatar(session: StudentSession, avatarUrl: String): Result<Unit> = runCatching {
@@ -522,12 +541,14 @@ class SupabaseApi {
         Unit
     }
 
-    fun userPosts(session: StudentSession, userId: String, limit: Int = 60): Result<List<PostItem>> = runCatching {
+    fun userPosts(session: StudentSession, userId: String, limit: Int = 60, offset: Int = 0): Result<List<PostItem>> = runCatching {
+        java.util.UUID.fromString(userId)
         val safeLimit = limit.coerceIn(1, 100)
+        val safeOffset = offset.coerceAtLeast(0)
         val arr = runCatching {
-            getArray(session, "posts?select=*&user_id=eq.$userId&post_type=in.(text,image,video)&deleted_at=is.null&order=created_at.desc&limit=$safeLimit")
+            getArray(session, "posts?select=*&user_id=eq.$userId&post_type=in.(text,image,video)&deleted_at=is.null&order=created_at.desc,id.desc&limit=$safeLimit&offset=$safeOffset")
         }.getOrElse {
-            getArray(session, "posts?select=*&user_id=eq.$userId&post_type=in.(text,image,video)&order=created_at.desc&limit=$safeLimit")
+            getArray(session, "posts?select=*&user_id=eq.$userId&post_type=in.(text,image,video)&order=created_at.desc,id.desc&limit=$safeLimit&offset=$safeOffset")
         }
         val profile = profileMap(session, listOf(userId))[userId]
         buildList {
@@ -559,13 +580,14 @@ class SupabaseApi {
     }
 
 
-    fun reels(session: StudentSession, limit: Int = 30, offset: Int = 0): Result<List<ReelItem>> = runCatching {
+    fun reels(session: StudentSession, limit: Int = 30, offset: Int = 0, userId: String? = null): Result<List<ReelItem>> = runCatching {
         val safeLimit = limit.coerceIn(1, 60)
         val safeOffset = offset.coerceAtLeast(0)
+        val userFilter = userId?.let { java.util.UUID.fromString(it); "&user_id=eq.$it" }.orEmpty()
         val arr = runCatching {
-            getArray(session, "reels?select=id,user_id,video_url,hls_url,video_low_url,thumbnail_url,caption,created_at&order=created_at.desc&limit=$safeLimit&offset=$safeOffset")
+            getArray(session, "reels?select=id,user_id,video_url,hls_url,video_low_url,thumbnail_url,caption,created_at&order=created_at.desc,id.desc&limit=$safeLimit&offset=$safeOffset$userFilter")
         }.getOrElse {
-            getArray(session, "reels?select=id,user_id,video_url,thumbnail_url,caption,created_at&order=created_at.desc&limit=$safeLimit&offset=$safeOffset")
+            getArray(session, "reels?select=id,user_id,video_url,thumbnail_url,caption,created_at&order=created_at.desc,id.desc&limit=$safeLimit&offset=$safeOffset$userFilter")
         }
         val ids = mutableSetOf<String>()
         val reelIds = mutableListOf<String>()
@@ -1038,7 +1060,10 @@ class SupabaseApi {
     }
 
     fun conversations(session: StudentSession): Result<List<ConversationItem>> = runCatching {
-        val arr = rpcArray(session, "student_get_conversations", JSONObject())
+        val arr = runCatching { rpcArray(session, "student_get_conversations_beta_v2", JSONObject()) }.getOrElse {
+            if (!missingChatBetaRpc(it)) throw it
+            rpcArray(session, "student_get_conversations", JSONObject())
+        }
         val peerIds = buildList {
             for (i in 0 until arr.length()) {
                 nullableFirst(arr.getJSONObject(i), "other_user_id", "other_id", "peer_id")?.let { add(it) }
@@ -1064,7 +1089,11 @@ class SupabaseApi {
                         isVerified = peer?.isVerified ?: false,
                         verificationColor = peer?.verificationColor,
                         otherRole = peer?.role ?: "student",
-                        lastActiveAt = peer?.lastActiveAt ?: nullableFirst(o, "last_active_at", "other_last_active_at")
+                        lastActiveAt = peer?.lastActiveAt ?: nullableFirst(o, "last_active_at", "other_last_active_at"),
+                        lastSenderId = nullable(o, "last_sender_id"),
+                        lastReadCount = o.optInt("last_read_count"),
+                        pinnedMessageId = nullable(o, "pinned_message_id"),
+                        myRole = o.optString("my_role", "member")
                     )
                 )
             }
@@ -1115,9 +1144,14 @@ class SupabaseApi {
         parseIdFromRpc(raw)
     }
 
-    fun messages(session: StudentSession, conversationId: String, limit: Int = 60): Result<List<MessageItem>> = runCatching {
-        val args = JSONObject().put("p_conversation", conversationId).put("p_before", JSONObject.NULL).put("p_limit", limit)
-        val arr = rpcArray(session, "student_get_messages", args)
+    private fun missingChatBetaRpc(error: Throwable): Boolean = error.message.orEmpty().contains("Could not find the function", true)
+
+    fun messages(session: StudentSession, conversationId: String, limit: Int = 60, before: String? = null, beforeId: String? = null): Result<List<MessageItem>> = runCatching {
+        val args = JSONObject().put("p_conversation", conversationId).put("p_before", before ?: JSONObject.NULL).put("p_limit", limit)
+        val arr = runCatching { rpcArray(session, "student_get_messages_beta_v2", JSONObject(args.toString()).put("p_before_id",beforeId ?: JSONObject.NULL)) }.getOrElse {
+            if (!missingChatBetaRpc(it)) throw it
+            rpcArray(session, "student_get_messages", args)
+        }
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -1134,7 +1168,9 @@ class SupabaseApi {
                         editedAt = nullable(o, "edited_at"),
                         deletedAt = nullable(o, "deleted_at"),
                         readCount = intFirst(o, "read_count", "reads"),
-                        replyTo = nullableFirst(o, "reply_to", "reply_to_id")
+                        replyTo = nullableFirst(o, "reply_to", "reply_to_id"),
+                        fileSize = o.optLong("file_size", -1L).takeIf { it >= 0L },
+                        replyBody = nullable(o, "reply_body")
                     )
                 )
             }
@@ -1240,12 +1276,13 @@ class SupabaseApi {
         mediaUrl: String,
         messageType: String,
         fileName: String?,
-        fileSize: Long
+        fileSize: Long,
+        replyTo: String? = null
     ): Result<Unit> = runCatching {
         val args = JSONObject()
             .put("p_conversation", conversationId)
             .put("p_body", "")
-            .put("p_reply_to", JSONObject.NULL)
+            .put("p_reply_to", replyTo ?: JSONObject.NULL)
             .put("p_message_type", messageType)
             .put("p_media_url", mediaUrl)
             .put("p_file_name", fileName ?: JSONObject.NULL)
@@ -1385,6 +1422,17 @@ class SupabaseApi {
         val raw=rpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
     }
 
+    // Versioned free creation endpoint; never fall back to the paid Stable RPC.
+    fun createSocialRoomBeta(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
+        require(kind in setOf("group", "channel") && name.trim().length in 2..100) { "room_name_required" }
+        val raw=rpcRaw(session,"student_create_social_room_beta_v2",JSONObject().put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic))
+        raw.trim().trim('"').also { require(runCatching { java.util.UUID.fromString(it) }.isSuccess) { "تعذر تأكيد إنشاء المجموعة." } }
+    }
+
+    fun pinChatMessage(session: StudentSession, conversationId: String, messageId: String?): Result<Unit> = runCatching {
+        rpcRaw(session,"student_pin_message",JSONObject().put("p_conversation",conversationId).put("p_message", messageId ?: JSONObject.NULL)); Unit
+    }
+
     fun addSocialRoomMember(session: StudentSession, roomId: String, username: String): Result<Unit> = runCatching {
         rpcRaw(session,"student_add_social_room_member",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
     }
@@ -1421,8 +1469,13 @@ class SupabaseApi {
         rpcRaw(session,"student_transfer_social_room_ownership",JSONObject().put("p_room",roomId).put("p_username",username)); Unit
     }
 
-    fun socialRoomMessages(session: StudentSession, roomId: String): Result<List<SocialRoomMessage>> = runCatching {
-        val arr=getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=200")
+    fun socialRoomMessages(session: StudentSession, roomId: String, limit: Int = 200, before: String? = null, beforeId: String? = null): Result<List<SocialRoomMessage>> = runCatching {
+        val cursor = if (before != null && beforeId != null) {
+            val time = java.net.URLEncoder.encode(before, "UTF-8")
+            val id = java.net.URLEncoder.encode(beforeId, "UTF-8")
+            "&or=(created_at.lt.$time,and(created_at.eq.$time,id.lt.$id))"
+        } else ""
+        val arr=getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
         val senders=mutableSetOf<String>(); for(i in 0 until arr.length()) senders+=arr.getJSONObject(i).optString("sender_id")
         val profiles=profileMap(session,senders.filter{it.isNotBlank()})
         buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i); val sid=o.optString("sender_id"); val p=profiles[sid]; add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"))) } }
@@ -3258,7 +3311,10 @@ class SupabaseApi {
         requestedRole = nullable(o, "requested_role"),
         governorate = first(o, "governorate"),
         schoolName = first(o, "school_name"),
-        universityName = first(o, "university_name")
+        universityName = first(o, "university_name"),
+        gender = first(o, "gender"),
+        identityLockedUntil = nullable(o, "identity_locked_until"),
+        requiresIdentityV2 = o.optBoolean("requires_identity_v2", false)
     )
 
 

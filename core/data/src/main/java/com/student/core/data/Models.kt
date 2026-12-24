@@ -34,13 +34,21 @@ data class StudentProfile(
     val requestedRole: String? = null,
     val governorate: String = "",
     val schoolName: String = "",
-    val universityName: String = ""
+    val universityName: String = "",
+    val gender: String = "",
+    val identityLockedUntil: String? = null,
+    val requiresIdentityV2: Boolean = false
 ) {
+    /** Display only; the database trigger is the authority. */
+    fun identityLockRemainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        StudentProfileIdentity.remainingMillis(identityLockedUntil, nowMillis)
+
     val hasRequiredIdentity: Boolean get() =
         fullName.trim().length >= 2 && fullName.trim() !in setOf("مستخدم","طالب","Student") &&
         username.trim().matches(Regex("[A-Za-z0-9_]{3,30}")) && username.lowercase() != "student" &&
         !avatarUrl.isNullOrBlank() && governorate.isNotBlank() &&
-        (requestedRole in setOf("student","teacher") || role in setOf("admin","teacher"))
+        (requestedRole in setOf("student","teacher") || role in setOf("admin","teacher")) &&
+        (!requiresIdentityV2 || (gender in setOf("male", "female") && identityLockedUntil != null))
 }
 
 data class PostItem(
@@ -178,7 +186,11 @@ data class ConversationItem(
     val isVerified: Boolean = false,
     val verificationColor: String? = null,
     val otherRole: String = "student",
-    val lastActiveAt: String? = null
+    val lastActiveAt: String? = null,
+    val lastSenderId: String? = null,
+    val lastReadCount: Int = 0,
+    val pinnedMessageId: String? = null,
+    val myRole: String = "member"
 )
 
 data class MessageContact(
@@ -204,7 +216,9 @@ data class MessageItem(
     val editedAt: String?,
     val deletedAt: String?,
     val readCount: Int = 0,
-    val replyTo: String? = null
+    val replyTo: String? = null,
+    val fileSize: Long? = null,
+    val replyBody: String? = null
 )
 
 

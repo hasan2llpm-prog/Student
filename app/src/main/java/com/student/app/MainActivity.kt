@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -134,7 +135,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             StudentTheme {
-                Surface(Modifier.fillMaxSize()) { StudentRoot() }
+                // Reserve the IME inset at the app root; scrollable forms can keep focused fields visible.
+                Surface(Modifier.fillMaxSize().imePadding()) { StudentRoot() }
             }
         }
     }

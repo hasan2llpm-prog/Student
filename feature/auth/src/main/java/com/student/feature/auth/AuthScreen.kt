@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +15,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +30,8 @@ fun AuthScreen(
     onRegister: (String, String, String, String) -> Unit,
     onForgotPassword: (String) -> Unit
 ) {
+    val focus = LocalFocusManager.current
+    // IME insets are consumed before scrolling, so controls remain reachable on small screens.
     var register by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -70,6 +76,8 @@ fun AuthScreen(
                             value = fullName,
                             onValueChange = { fullName = it },
                             label = { Text("الاسم الكامل") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
                             enabled = !busy,
                             singleLine = true,
                             shape = RoundedCornerShape(13.dp),
@@ -90,7 +98,8 @@ fun AuthScreen(
                         value = email,
                         onValueChange = { email = it },
                         label = { Text("البريد الإلكتروني") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }),
                         singleLine = true,
                         enabled = !busy,
                         shape = RoundedCornerShape(13.dp),
@@ -101,6 +110,8 @@ fun AuthScreen(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text("كلمة المرور") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (register) ImeAction.Next else ImeAction.Done),
+                        keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }, onDone = { focus.clearFocus() }),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !busy,
@@ -129,6 +140,8 @@ fun AuthScreen(
                             value = confirmPassword,
                             onValueChange = { confirmPassword = it },
                             label = { Text("تأكيد كلمة المرور") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             enabled = !busy,
@@ -143,6 +156,7 @@ fun AuthScreen(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = {
+                            focus.clearFocus()
                             localMessage = null
                             if (register) {
                                 when {
@@ -152,7 +166,7 @@ fun AuthScreen(
                                 }
                             } else onLogin(email.trim(), password)
                         },
-                        enabled = !busy && email.isNotBlank() && password.length >= 6 && (!register || fullName.isNotBlank()),
+                        enabled = !busy && email.isNotBlank() && password.length >= 6 && (!register || (fullName.isNotBlank() && confirmPassword.isNotBlank())),
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = RoundedCornerShape(13.dp)
                     ) {

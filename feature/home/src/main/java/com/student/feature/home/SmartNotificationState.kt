@@ -38,81 +38,153 @@ internal data class SmartFeedState(
     val rows: List<SmartNotification> = emptyList(),
     val requests: List<FollowRequestItem> = emptyList(),
     val unread: Int = 0, val loading: Boolean = false, val more: Boolean = false,
-    val pageError: Boolean = false, val message: String? = null
+    val pageError: Boolean = false, val refreshError: Boolean = false, val message: String? = null
 )
 
 internal class SmartNotificationController(
     context: Context, private val api: SupabaseApi, private val session: StudentSession,
     private val scope: CoroutineScope
 ) {
-    private val cache = SmartCache(context.applicationContext,session.userId)
+    private val cache = SmartCache(context.applicationContext, session.userId)
     private var pending = cache.pending()
+    // Reads and page requests share one mutex: a server response started before a
+    // read receipt cannot overwrite that receipt with stale unread data.
     private val sync = Mutex()
     private var cursor: SmartNotification? = null
-    private fun overlay(rows: List<SmartNotification>) = rows.map { row ->
-        if (pending.any { (it.all || it.key == row.groupKey) &&
-            runCatching { !Instant.parse(row.createdAt).isAfter(Instant.parse(it.cutoff)) }.getOrDefault(false) })
-            row.copy(unreadCount=0) else row
+
+    private fun PendingRead.covers(row: SmartNotification): Boolean {
+        val eventTime = notificationInstant(row.createdAt) ?: return false
+        val until = notificationInstant(cutoff) ?: return false
+        return (all || key == row.groupKey) && !eventTime.isAfter(until)
     }
-    var state by mutableStateOf(overlay(cache.load()).let { SmartFeedState(rows=it,unread=it.sumOf { row -> row.unreadCount }) })
+
+    private fun overlay(rows: List<SmartNotification>) = rows.map { row ->
+        if (pending.any { it.covers(row) }) row.copy(unreadCount = 0) else row
+    }
+
+    var state by mutableStateOf(overlay(cache.load()).let { rows ->
+        SmartFeedState(rows = rows, unread = rows.sumOf { it.unreadCount })
+    })
         private set
 
-    private suspend fun flush() = sync.withLock {
+    // Called only while sync is held. Receipts are an idempotent server operation,
+    // and persist per account until a successful reconnect.
+    private suspend fun flushLocked(): Int? {
         for (read in pending.toList()) {
-            if (withContext(Dispatchers.IO) { api.smartNotificationMark(session,read.key,read.cutoff,read.all) }.isFailure) break
+            val result = withContext(Dispatchers.IO) {
+                api.smartNotificationMark(session, read.key, read.cutoff, read.all)
+            }
+            if (result.isFailure) break
             pending = pending - read
             cache.savePending(pending)
         }
-        if (pending.isEmpty()) withContext(Dispatchers.IO) { api.smartNotificationUnread(session) }
-            .onSuccess { if (pending.isEmpty()) state=state.copy(unread=it) }
-        else state=state.copy(message="ستتم مزامنة القراءة عند الاتصال.")
+        if (pending.isNotEmpty()) {
+            state = state.copy(message = "ستتم مزامنة القراءة عند الاتصال.")
+            return null
+        }
+        val count = withContext(Dispatchers.IO) { api.smartNotificationUnread(session) }.getOrNull()
+        // Another tap may enqueue a receipt while the request is suspended.
+        if (pending.isNotEmpty()) return null
+        if (count != null) {
+            state = state.copy(
+                unread = count,
+                message = state.message.takeUnless { it == "ستتم مزامنة القراءة عند الاتصال." }
+            )
+        }
+        return count
+    }
+
+    private suspend fun flush() = sync.withLock { flushLocked() }
+
+    fun retryPendingReads() {
+        if (pending.isNotEmpty() && !sync.isLocked) scope.launch { flush() }
     }
 
     fun refresh() {
         if (state.loading) return
-        state=state.copy(loading=true,pageError=false,message=null)
+        state = state.copy(loading = true, pageError = false, refreshError = false, message = null)
         scope.launch {
             try {
-                flush()
-                val page=withContext(Dispatchers.IO) { api.smartNotificationPage(session) }
-                page.onSuccess {
-                    cursor=it.lastOrNull()
-                    val rows=overlay(it)
-                    state=state.copy(rows=rows,more=it.size==15)
-                    cache.save(rows)
-                }.onFailure {
-                    state=state.copy(message=if(state.rows.isEmpty()) "تعذر جلب الإشعارات. حاول مجدداً." else "تُعرض آخر الإشعارات المحفوظة.")
+                sync.withLock {
+                    val count = flushLocked()
+                    val page = withContext(Dispatchers.IO) { api.smartNotificationPage(session) }
+                    page.onSuccess {
+                        cursor = it.lastOrNull()
+                        val rows = overlay(it)
+                        state = state.copy(
+                            rows = rows, more = it.size == PAGE_SIZE,
+                            unread = if (count != null && pending.isEmpty()) count
+                                else maxOf(state.unread, rows.sumOf { row -> row.unreadCount })
+                        )
+                        cache.save(rows)
+                    }.onFailure {
+                        state = state.copy(
+                            refreshError = true,
+                            message = if (state.rows.isEmpty()) "تعذر جلب الإشعارات. حاول مجدداً."
+                                else "تُعرض آخر الإشعارات المحفوظة."
+                        )
+                    }
                 }
-                withContext(Dispatchers.IO) { api.incomingFollowRequests(session) }.onSuccess { state=state.copy(requests=it) }
-            } finally { state=state.copy(loading=false) }
+                withContext(Dispatchers.IO) { api.incomingFollowRequests(session) }
+                    .onSuccess { state = state.copy(requests = it) }
+            } finally {
+                state = state.copy(loading = false)
+            }
         }
     }
+
     fun loadMore() {
-        val next=cursor ?: return
-        if(state.loading || !state.more) return
-        state=state.copy(loading=true,pageError=false)
+        val next = cursor ?: return
+        if (state.loading || !state.more || state.refreshError) return
+        state = state.copy(loading = true, pageError = false)
         scope.launch {
             try {
-                val page=withContext(Dispatchers.IO) { api.smartNotificationPage(session,next) }
-                page.onSuccess {
-                    cursor=it.lastOrNull() ?: next
-                    val rows=overlay((state.rows+it).distinctBy { row -> row.groupKey })
-                    state=state.copy(rows=rows,more=it.size==15)
-                    cache.save(rows)
-                }.onFailure { state=state.copy(pageError=true) }
-            } finally { state=state.copy(loading=false) }
+                sync.withLock {
+                    // Recheck the cursor after taking the lock.
+                    if (cursor != next) return@withLock
+                    val page = withContext(Dispatchers.IO) { api.smartNotificationPage(session, next) }
+                    page.onSuccess {
+                        val tail = it.lastOrNull()
+                        cursor = tail ?: next
+                        val advanced = tail != null && (tail.id != next.id || tail.createdAt != next.createdAt)
+                        val rows = overlay((state.rows + it).distinctBy { row -> row.groupKey })
+                        state = state.copy(rows = rows, more = it.size == PAGE_SIZE && advanced)
+                        cache.save(rows)
+                    }.onFailure { state = state.copy(pageError = true) }
+                }
+            } finally {
+                state = state.copy(loading = false)
+            }
         }
     }
 
     fun mark(row: SmartNotification? = null) {
-        if(row?.isRead == true) return
-        val read=PendingRead(row?.groupKey,row?.createdAt ?: Instant.now().toString(),row==null)
-        pending=pending+read
-        cache.savePending(pending)
-        val rows=overlay(state.rows)
-        state=state.copy(rows=rows,unread=if(row==null) 0 else (state.unread-row.unreadCount).coerceAtLeast(0))
+        if (row?.isRead == true) return
+        // A mark-all applies to the last known server timestamp, not the phone's
+        // potentially incorrect clock. Future arrivals remain unread.
+        val cutoff = row?.createdAt ?: state.rows.firstOrNull()?.createdAt ?: Instant.now().toString()
+        val read = PendingRead(row?.groupKey, cutoff, row == null)
+        val until = notificationInstant(cutoff) ?: return
+        fun PendingRead.reaches(time: Instant) = notificationInstant(this.cutoff)?.let { !it.isBefore(time) } == true
+        if (pending.none { (it.all || (!read.all && it.key == read.key)) && it.reaches(until) }) {
+            // Keep only the newest equivalent receipt and drop receipts covered by mark-all.
+            pending = pending.filterNot {
+                val old = notificationInstant(it.cutoff)
+                old != null && !old.isAfter(until) && (read.all || (!it.all && it.key == read.key))
+            } + read
+            cache.savePending(pending)
+        }
+        val rows = overlay(state.rows)
+        state = state.copy(
+            rows = rows,
+            unread = if (row == null) 0 else (state.unread - row.unreadCount).coerceAtLeast(0)
+        )
         cache.save(rows)
         scope.launch { flush() }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 15
     }
 
     fun decide(req: FollowRequestItem, accept: Boolean) {

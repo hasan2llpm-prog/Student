@@ -16,8 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import java.time.*
-import java.time.temporal.TemporalAdjusters
+import java.time.Instant
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,15 +59,19 @@ fun NotificationsScreen(
     var broadcastLink by remember { mutableStateOf("") }
     var now by remember { mutableStateOf(Instant.now()) }
 
-    LaunchedEffect(controller) { controller.refresh() }
+    LaunchedEffect(controller) {
+        controller.refresh()
+        // Only outstanding offline receipts trigger a retry; no polling of the full feed.
+        while (true) { delay(30_000); controller.retryPendingReads() }
+    }
     LaunchedEffect(state.unread) { onUnreadChanged(state.unread) }
     LaunchedEffect(Unit) { while(true) { delay(60_000); now=Instant.now() } }
     val nearEnd by remember { derivedStateOf {
         val layout=listState.layoutInfo
         layout.totalItemsCount>0 && (layout.visibleItemsInfo.lastOrNull()?.index ?: -1)>=layout.totalItemsCount-4
     } }
-    LaunchedEffect(nearEnd,state.more,loading,state.pageError) {
-        if(nearEnd && state.more && !loading && !state.pageError) controller.loadMore()
+    LaunchedEffect(nearEnd,state.more,loading,state.pageError,state.refreshError) {
+        if(nearEnd && state.more && !loading && !state.pageError && !state.refreshError) controller.loadMore()
     }
     fun refresh() = controller.refresh()
     decision?.let { (req,accept) ->
@@ -148,11 +151,10 @@ fun NotificationsScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.unread > 0 || state.rows.any { !it.isRead }) {
-                        OutlinedButton(onClick = { controller.mark() }, enabled = !loading) {
-                            Text("تحديد الكل كمقروء")
-                        }
-                    }
+                    OutlinedButton(
+                        onClick = { controller.mark() },
+                        enabled = !loading && (state.unread > 0 || state.rows.any { !it.isRead })
+                    ) { Text("تحديد الكل كمقروء") }
                     if (isAdmin) {
                         Button(onClick = { broadcastOpen = true }, enabled = !loading) {
                             Text("بث إشعار للجميع")
@@ -165,6 +167,7 @@ fun NotificationsScreen(
         state.message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
         LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(cfg.int("notifications.list_padding_dp", 12, 4, 24).dp),
             verticalArrangement = Arrangement.spacedBy(cfg.int("notifications.card_spacing_dp", 8, 2, 20).dp)
@@ -192,7 +195,8 @@ fun NotificationsScreen(
                 items(rows,key={it.groupKey}) { n ->
                     SmartNotificationRow(n,now) {
                         controller.mark(n)
-                        n.destination?.let { target ->
+                        // Story is disabled in Beta; old notifications can still be marked read.
+                        n.destination?.takeUnless { n.targetType == "story" }?.let { target ->
                             if(target.startsWith("https://",true) || target.startsWith("http://",true))
                                 runCatching { uriHandler.openUri(target) }
                             else onOpenTarget(target)
@@ -200,69 +204,22 @@ fun NotificationsScreen(
                     }
                 }
             }
-            if(state.pageError) item { TextButton(onClick={controller.loadMore()}) { Text("إعادة المحاولة") } }
+            if(state.pageError) item(key="retry-page") { TextButton(onClick={controller.loadMore()}) { Text("إعادة المحاولة") } }
+            if(state.refreshError) item(key="retry-refresh") { TextButton(onClick={controller.refresh()}) { Text("إعادة جلب الإشعارات") } }
             if(loading) item { Box(Modifier.fillMaxWidth().padding(12.dp),contentAlignment=Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
-            if(state.rows.isEmpty() && requests.isEmpty() && !loading && state.message==null)
+            if(state.rows.isEmpty() && requests.isEmpty() && !loading && !state.refreshError && state.message==null)
                 item { Text("لا توجد إشعارات.",Modifier.padding(16.dp)) }
         }
     }
 }
 
-private val notificationZone = ZoneId.of("Asia/Baghdad")
-private fun smartSection(value: String, now: Instant): String {
-    val today=now.atZone(notificationZone).toLocalDate()
-    val date=runCatching { Instant.parse(value).atZone(notificationZone).toLocalDate() }.getOrNull() ?: return "أقدم"
-    return when {
-        date==today -> "اليوم"
-        !date.isBefore(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) -> "هذا الأسبوع"
-        YearMonth.from(date)==YearMonth.from(today) -> "هذا الشهر"
-        else -> "أقدم"
-    }
-}
-private fun smartTime(value: String,now: Instant): String {
-    val minutes=runCatching { Duration.between(Instant.parse(value),now).toMinutes().coerceAtLeast(0) }.getOrNull() ?: return ""
-    return when {
-        minutes<1 -> "الآن"
-        minutes<60 -> "منذ $minutes دقيقة"
-        minutes<1440 -> "منذ ${minutes/60} ساعة"
-        else -> "منذ ${minutes/1440} يوم"
-    }
-}
-private fun SmartNotification.icon(): String = when {
-    kind.contains("like") || kind.contains("reaction") -> "♥"
-    kind.contains("comment") || kind.contains("reply") || kind.contains("message") -> "💬"
-    kind.contains("follow") || kind.contains("friend") -> "👤"
-    kind.contains("diamond") || targetType=="wallet" -> "💎"
-    else -> "🔔"
-}
-private fun SmartNotification.actorText(): String {
-    val names=actors.mapNotNull { it.name?.takeIf(String::isNotBlank) }
-    val others=(actorCount-names.size).coerceAtLeast(0)
-    return when {
-        names.isEmpty() && others>0 -> "$others حساب"
-        others>0 -> names.joinToString("، ")+"، و$others آخرون"
-        else -> names.joinToString("، ")
-    }
-}
-private fun SmartNotification.actionText(): String {
-    val objectName=when(targetType) { "reel"->"فيديو الريلز الخاص بك";"story"->"قصتك";else->"منشورك" }
-    val plural=actorCount>1
-    return when {
-        kind.contains("like") -> (if(plural) "أعجبوا ب" else "أعجب ب")+objectName
-        kind.contains("comment") || kind.contains("reply") -> "علّق على $objectName"+excerpt.takeIf { it.isNotBlank() }.let { if(it==null) "" else ": «$it»" }
-        kind=="follow_request" -> "أرسل إليك طلب متابعة"
-        kind=="friend_request" -> "أرسل إليك طلب صداقة"
-        kind=="follow" -> "بدأ متابعتك"
-        kind.contains("message") -> "أرسل إليك رسالة"
-        else -> listOf(title,body).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-    }
-}
 @Composable
 private fun SmartNotificationRow(n: SmartNotification, now: Instant, onClick: ()->Unit) {
     val context=LocalContext.current
-    val actor=n.actors.firstOrNull()
+    val actor=n.actors.firstOrNull { it.name?.isNotBlank() == true || it.avatar?.isNotBlank() == true }
     val name=n.actorText()
     val color=MaterialTheme.colorScheme
+    val icon=n.icon()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if(n.isRead) color.surface else color.primary.copy(alpha=0.07f))
@@ -272,9 +229,9 @@ private fun SmartNotificationRow(n: SmartNotification, now: Instant, onClick: ()
         Box(Modifier.size(52.dp)) {
             if(actor?.name!=null || actor?.avatar!=null)
                 StudentAvatar(actor?.name.orEmpty(),actor?.avatar,null,48.dp)
-            else Box(Modifier.size(48.dp).clip(CircleShape).background(color.secondaryContainer),contentAlignment=Alignment.Center) { Text(n.icon()) }
+            else Box(Modifier.size(48.dp).clip(CircleShape).background(color.secondaryContainer),contentAlignment=Alignment.Center) { Text(icon) }
             if(actor!=null) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(color.surface),contentAlignment=Alignment.Center) {
-                Text(n.icon(),color=if(n.icon()=="♥") Color(0xFFE34D66) else color.primary,style=MaterialTheme.typography.labelMedium)
+                Text(icon,color=if(icon=="♥") Color(0xFFE34D66) else color.primary,style=MaterialTheme.typography.labelMedium)
             }
         }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -286,6 +243,8 @@ private fun SmartNotificationRow(n: SmartNotification, now: Instant, onClick: ()
                 append(n.actionText())
             },style=MaterialTheme.typography.bodyMedium,maxLines=4,overflow=TextOverflow.Ellipsis)
             Text(smartTime(n.createdAt,now),color=color.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+            if (n.targetAvailable == false)
+                Text("المحتوى لم يعد متاحًا", color = color.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
         if(!n.isRead) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2176F3)))
         n.thumbnail?.takeIf { it.startsWith("https://",true) }?.let { url ->

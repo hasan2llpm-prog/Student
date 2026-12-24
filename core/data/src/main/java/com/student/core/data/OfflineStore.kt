@@ -27,6 +27,9 @@ class OfflineStore(context: Context) {
             .put("governorate", profile.governorate)
             .put("school_name", profile.schoolName)
             .put("university_name", profile.universityName)
+            .put("gender", profile.gender)
+            .put("identity_locked_until", profile.identityLockedUntil ?: JSONObject.NULL)
+            .put("requires_identity_v2", profile.requiresIdentityV2)
         prefs.edit().putString("profile", o.toString()).apply()
     }
 
@@ -50,7 +53,10 @@ class OfflineStore(context: Context) {
             requestedRole = strOrNull(o, "requested_role"),
             governorate = o.optString("governorate", ""),
             schoolName = o.optString("school_name", ""),
-            universityName = o.optString("university_name", "")
+            universityName = o.optString("university_name", ""),
+            gender = o.optString("gender", ""),
+            identityLockedUntil = strOrNull(o, "identity_locked_until"),
+            requiresIdentityV2 = o.optBoolean("requires_identity_v2", false)
         )
     }.getOrNull()
 
