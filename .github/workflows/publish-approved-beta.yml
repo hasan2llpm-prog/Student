@@ -1,0 +1,61 @@
+name: Publish approved Student Beta APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta-next]
+    paths:
+      - '.github/workflows/publish-approved-beta.yml'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: student-beta-publish-v2.11.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/beta-next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '51646089872'
+      BUILD_SHA: '33b1361b1955f89ea54e6f8a8fed22197ec0c53a'
+      EXPECTED_SHA256: 'fa4a2211ba3838caaae3eff8e987d95b7de3e2908fee781315bb3de2b4ba29b0'
+      TAG: v2.11.0-beta
+      ARTIFACT: Student-2.11.0-Beta-debug
+      APK: Student-2.11.0-Beta.apk
+    steps:
+      - name: Verify authorized successful Beta build
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,workflowName |
+            jq -e --arg sha "$BUILD_SHA" '.status == "completed" and .conclusion == "success" and .headSha == $sha and .workflowName == "Build Student Beta APK"'
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release tag already exists; stop without overwriting it." >&2
+            exit 1
+          fi
+      - name: Retrieve exact verified APK and verify contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p incoming release-assets
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir incoming
+          test -f incoming/app-beta-debug.apk
+          printf '%s  %s\n' "$EXPECTED_SHA256" incoming/app-beta-debug.apk | sha256sum -c -
+          install -m 0644 incoming/app-beta-debug.apk "release-assets/$APK"
+          (cd release-assets && sha256sum "$APK" > SHA256SUMS.txt)
+          ls -lh "release-assets/$APK"
+      - name: Publish public prerelease only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.txt <<'EOF'
+          Student 2.11.0 Beta — experimental test APK for ARM Android phones (armeabi-v7a and arm64-v8a).
+          Separate Beta package, not a Stable release and not the latest production version.
+          Server-dependent Beta features require authorized isolated backend provisioning and testing.
+          EOF
+          gh release create "$TAG" "release-assets/$APK" release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --prerelease --latest=false \
+            --title "Student 2.11.0 Beta" --notes-file notes.txt
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets,url
