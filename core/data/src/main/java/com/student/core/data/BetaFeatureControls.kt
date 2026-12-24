@@ -23,6 +23,10 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
     EDUCATION("education", "التعليم", FeatureAvailability.COMING_SOON),
     DICTIONARY("dictionary", "القاموس"),
     GAME_HUB("game_hub", "ساحة التحديات والألعاب"),
+    LEISURE_HUB("leisure_hub", "التسلية التعليمية"),
+    ODD_ONE_OUT("odd_one_out", "الكلمة المختلفة"),
+    WORD_WHEEL("word_wheel", "عجلة الكلمات"),
+    SPEED_TRUE_FALSE("speed_true_false", "صح أم خطأ"),
     GUESS_GAME("guess_game", "التخمين البصري الذكي"),
     WORD_DUEL("word_duel", "مناظرة الكلمات"),
     CONTEXT_RUN("context_run", "سباق السياق والجمل"),
@@ -30,6 +34,8 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
     GUESS_GAME_DIAMONDS("guess_game_diamonds", "ربط مكافآت الألعاب بالألماس", FeatureAvailability.HIDDEN);
 
     companion object {
+        // Extra staged keys must not reject an otherwise complete older snapshot.
+        val rollingOptionalFeatures = setOf(DICTIONARY, LEISURE_HUB, ODD_ONE_OUT, WORD_WHEEL, SPEED_TRUE_FALSE)
         fun fromKey(raw: String): StudentFeature? {
             val key = when (raw.trim().lowercase()) {
                 "story" -> "stories"
@@ -43,6 +49,7 @@ enum class StudentFeature(val key: String, val label: String, val defaultAvailab
                 "lesson", "subject" -> "education"
                 "dictionary", "vocabulary", "english_vocabulary" -> "dictionary"
                 "game", "games", "games_hub", "language_games" -> "game_hub"
+                "leisure", "educational_entertainment" -> "leisure_hub"
                 "guessing", "oxford_game" -> "guess_game"
                 "duel" -> "word_duel"
                 "context", "speed_run" -> "context_run"
@@ -121,7 +128,7 @@ data class BetaFeatureSnapshot(val serverNow: Instant, val controls: List<Studen
             val rows = obj.getJSONArray("controls")
             val controls = (0 until rows.length()).mapNotNull { StudentFeatureControl.decode(rows.getJSONObject(it)) }
             // Incomplete server payload must never silently replace an enforced cached policy.
-            require(StudentFeature.values().filterNot { it == StudentFeature.DICTIONARY }.all { feature -> controls.any { it.feature == feature } }) {
+            require(StudentFeature.values().filterNot { it in StudentFeature.rollingOptionalFeatures }.all { feature -> controls.any { it.feature == feature } }) {
                 "Incomplete feature settings"
             }
             return BetaFeatureSnapshot(now, controls)

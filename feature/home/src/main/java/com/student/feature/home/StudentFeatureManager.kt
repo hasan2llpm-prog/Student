@@ -106,9 +106,9 @@ class StudentFeatureManager internal constructor(
         // Estimate the response midpoint, not client wall clock.
         clock = FeatureClock(snapshot.serverNow, requestStarted + (observed - requestStarted) / 2)
         val confirmed = snapshot.controls.associateBy { it.feature }
-        // During migration an older snapshot lacks only the new dictionary key.
-        // Never discard its previously confirmed state or metadata if the RPC temporarily rolls back.
-        controls = (controls[StudentFeature.DICTIONARY]?.let { mapOf(it.feature to it) } ?: emptyMap()) + confirmed
+        // During staged migration, older snapshots may omit newly added keys.
+        // Preserve their last confirmed state without changing original feature policy.
+        controls = controls.filterKeys { it in StudentFeature.rollingOptionalFeatures } + confirmed
         withContext(Dispatchers.IO) { runCatching { cache.save(controls.values) } }
         connected = true
         advanceClock()

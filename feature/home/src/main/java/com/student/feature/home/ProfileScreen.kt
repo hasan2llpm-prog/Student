@@ -42,7 +42,8 @@ fun ProfileScreen(
     onRefreshProfile: () -> Unit,
     onOpenSupport: () -> Unit = {},
     onCreatePost: () -> Unit = {},
-    onOpenVerificationPurchase: () -> Unit = {}
+    onOpenVerificationPurchase: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -157,12 +158,12 @@ fun ProfileScreen(
 
     avatarPreview?.let { url -> StudentImageViewer(url, "profile-${session.userId}.jpg", { avatarPreview = null }) }
     selectedPost?.takeIf { postsActive }?.let { post ->
-        PostDetailScreen(api, session, post, onBack = { selectedPost = null })
+        PostDetailScreen(api, session, post, onBack = { selectedPost = null }, onOpenProfile = { selectedPost = null; onOpenProfile(it) })
         return
     }
     selectedReel?.takeIf { reelsActive }?.let { reel ->
         ReelsScreen(api, session, initialReelId = reel.id,
-            onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null },
+            onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null; onOpenProfile(it) },
             profileUserId = session.userId)
         return
     }

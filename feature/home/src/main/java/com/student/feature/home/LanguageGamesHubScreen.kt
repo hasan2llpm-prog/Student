@@ -60,7 +60,7 @@ private fun LanguageGameMode.blockedBy(manager: StudentFeatureManager?): Student
 }
 
 @Composable
-fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit) {
+fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeisure: (() -> Unit)? = null, onBack: () -> Unit) {
     val manager = LocalStudentFeatureManager.current
     if (manager != null && !manager.isActive(StudentFeature.GAME_HUB)) {
         Column(Modifier.fillMaxSize()) {
@@ -197,7 +197,19 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: ()
                     if (manager?.effectiveStatus(blocked) == FeatureAvailability.SCHEDULED) "مجدولة" else "سيتوفر قريبًا"
                 LanguageModeCard(game, status) { openMode(game) }
             }
-            if (visibleModes.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (onOpenLeisure != null && manager?.isVisible(StudentFeature.LEISURE_HUB) != false) item(span = { GridItemSpan(maxLineSpan) }) {
+                StudentOutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onOpenLeisure)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Rounded.Extension, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(manager?.label(StudentFeature.LEISURE_HUB, "التسلية التعليمية") ?: "التسلية التعليمية", fontWeight = FontWeight.Bold)
+                            Text(manager?.detail(StudentFeature.LEISURE_HUB, "ألعاب مجانية بدون إنترنت") ?: "ألعاب مجانية بدون إنترنت", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null)
+                    }
+                }
+            }
+            if (visibleModes.isEmpty() && (onOpenLeisure == null || manager?.isVisible(StudentFeature.LEISURE_HUB) == false)) item(span = { GridItemSpan(maxLineSpan) }) {
                 StudentOutlinedCard(Modifier.fillMaxWidth()) {
                     Text("لا توجد ألعاب متاحة حاليًا.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

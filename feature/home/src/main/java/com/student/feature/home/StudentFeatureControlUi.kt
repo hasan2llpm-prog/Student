@@ -90,6 +90,10 @@ private fun studentFeatureIcon(feature: StudentFeature): ImageVector = when (fea
     StudentFeature.EDUCATION -> Icons.Rounded.School
     StudentFeature.DICTIONARY -> Icons.Rounded.MenuBook
     StudentFeature.GAME_HUB -> Icons.Rounded.SportsEsports
+    StudentFeature.LEISURE_HUB -> Icons.Rounded.Extension
+    StudentFeature.ODD_ONE_OUT -> Icons.Rounded.Category
+    StudentFeature.WORD_WHEEL -> Icons.Rounded.TextFields
+    StudentFeature.SPEED_TRUE_FALSE -> Icons.Rounded.FactCheck
     StudentFeature.GUESS_GAME -> Icons.Rounded.Psychology
     StudentFeature.WORD_DUEL -> Icons.Rounded.Groups
     StudentFeature.CONTEXT_RUN -> Icons.Rounded.Timer

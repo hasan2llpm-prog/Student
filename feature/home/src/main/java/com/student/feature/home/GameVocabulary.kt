@@ -346,7 +346,7 @@ internal class GamePracticeStore(context: Context, userId: String) {
     suspend fun recordCompleted(mode: String, gameId: String, correct: Int, total: Int): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(mode in setOf("guess_game", "word_duel", "context_run", "listen_spell"))
+                require(mode in setOf("guess_game", "word_duel", "context_run", "listen_spell", "odd_one_out", "word_wheel", "speed_true_false"))
                 require(gameId.isNotBlank() && gameId.length <= 80 && total in 1..100 && correct in 0..total)
                 synchronized(prefs) {
                     val state = current(todayKey())

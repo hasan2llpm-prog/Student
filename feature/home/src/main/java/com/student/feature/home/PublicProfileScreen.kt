@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: String, onMessage: (String) -> Unit) {
+fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: String, onMessage: (String) -> Unit, onOpenProfile: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var item by remember(userId) { mutableStateOf<StudentProfile?>(null) }
     var stats by remember(userId) { mutableStateOf<ProfileStats?>(null) }
@@ -113,12 +113,12 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
         StudentImageViewer(url = url, fileName = "profile-$userId.jpg", onDismiss = { avatarPreview = null })
     }
     selectedPost?.takeIf { postsActive && mutualAccess }?.let { post ->
-        PostDetailScreen(api, session, post, onBack = { selectedPost = null })
+        PostDetailScreen(api, session, post, onBack = { selectedPost = null }, onOpenProfile = { selectedPost = null; onOpenProfile(it) })
         return
     }
 
     selectedReel?.takeIf { reelsActive && mutualAccess }?.let { reel ->
-        ReelsScreen(api, session, initialReelId = reel.id, onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null }, profileUserId = userId)
+        ReelsScreen(api, session, initialReelId = reel.id, onBack = { selectedReel = null }, onOpenProfile = { selectedReel = null; onOpenProfile(it) }, profileUserId = userId)
         return
     }
 

@@ -1800,6 +1800,26 @@ class SupabaseApi {
         observeMessageChanges(session, "student_beta_feature_controls_v1", "scope", "beta", onChange, onDisconnect, true)
 
     // Admin-only revision stream belongs to the replacement control panel.
+    // Verified weekly ranking is independent of the optional private ticker.
+    fun leisureLeaderboard(session: StudentSession): Result<LeisureWeeklyLeaderboard> = runCatching {
+        LeisureWeeklyLeaderboard.decode(requestJson(session, "rpc/student_leisure_leaderboard_v1", "POST", JSONObject(), null, 8L))
+    }
+
+    fun leisureActivityReady(session: StudentSession): Result<Boolean> = runCatching {
+        requestJson(session, "rpc/student_leisure_activity_ready_v1", "POST", JSONObject(), null, 5L).trim() == "true"
+    }
+
+    fun announceLeisureRoundStarted(session: StudentSession, mode: String): Result<Boolean> = runCatching {
+        require(mode in setOf("odd_one_out", "word_wheel", "speed_true_false"))
+        val raw = requestJson(session, "rpc/student_leisure_activity_start_v1", "POST",
+            JSONObject().put("p_mode", mode), null, 5L, false)
+        JSONObject(raw).optBoolean("accepted", false)
+    }
+
+    fun observeLeisureActivity(session: StudentSession, onActivity: (LeisureLiveActivity) -> Unit,
+        onConnected: () -> Unit, onDisconnect: () -> Unit): Closeable =
+        observeLeisureActivity(client, session, onActivity, onConnected, onDisconnect)
+
     fun observeAdminRevision(session: StudentSession, onChange: () -> Unit, onDisconnect: () -> Unit): Closeable =
         observeMessageChanges(session, "student_admin_client_events_v1", "scope", "admin", onChange, onDisconnect, true)
 

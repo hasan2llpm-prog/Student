@@ -29,6 +29,7 @@ fun MenuScreen(
     onStudentAi: () -> Unit,
     onFileReader: () -> Unit,
     onGamesHub: () -> Unit,
+    onLeisureHub: () -> Unit,
     onYoutubeLearning: () -> Unit,
     onLearnEnglish: () -> Unit,
     onTeacherPortal: () -> Unit,
@@ -77,6 +78,7 @@ fun MenuScreen(
             item { MenuEntry(Icons.Rounded.MenuBook, manager?.label(StudentFeature.FILE_READER, "قارئ الملفات") ?: "قارئ الملفات", onFileReader, manager?.detail(StudentFeature.FILE_READER).orEmpty()) }
         }
         if (visible(StudentFeature.GAME_HUB)) item { MenuEntry(Icons.Rounded.SportsEsports, manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", onGamesHub, manager?.detail(StudentFeature.GAME_HUB).orEmpty()) }
+        if (visible(StudentFeature.LEISURE_HUB)) item { MenuEntry(Icons.Rounded.Extension, manager?.label(StudentFeature.LEISURE_HUB, "التسلية التعليمية") ?: "التسلية التعليمية", onLeisureHub, manager?.detail(StudentFeature.LEISURE_HUB).orEmpty()) }
         item { MenuEntry(Icons.Rounded.PlayCircle, "التعلم من فيديو YouTube", onYoutubeLearning) }
         item { MenuEntry(Icons.Rounded.Badge, "نظام المدرس", onTeacherPortal) }
         if (visible(StudentFeature.STORE)) item { MenuEntry(Icons.Rounded.Storefront, manager?.label(StudentFeature.STORE, "المتجر") ?: "المتجر", onStore, manager?.detail(StudentFeature.STORE).orEmpty()) }
