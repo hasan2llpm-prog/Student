@@ -8,9 +8,9 @@
     "update": {
       "force_update": false,
       "minimum_version_code": 0,
-      "latest_version_code": 51,
-      "apk_url": "https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.0/Student-v2.11.0.apk",
-      "message": "يتوفر تحديث Student 2.11.0. يمكنك تنزيله وتثبيته عند رغبتك."
+      "latest_version_code": 52,
+      "apk_url": "https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.1/Student-v2.11.1.apk",
+      "message": "يتوفر تحديث Student 2.11.1. نزّله وثبّته للاستفادة من التحسينات الجديدة."
     },
     "global": {
       "refresh_seconds": 60
