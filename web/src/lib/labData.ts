@@ -1,5 +1,6 @@
 // Isolated in-memory fixtures. Never import credentials or call a backend here.
 import { stories, posts } from '../data'
+import { labStore } from './labStore'
 import type { User } from '@supabase/supabase-js'
 import type { StudentComment, StudentHomeData, StudentMessage, StudentConversation, StudentVocabularyWord, StudentStoreProduct, StudentStoreTask, StudentWalletSummary } from './studentData'
 
@@ -18,11 +19,6 @@ const words: StudentVocabularyWord[] = [
   { id:'word-3', word:'achieve', meaningAr:'يحقق', level:'B1', exampleEn:'We can achieve our goals.', exampleAr:'يمكننا تحقيق أهدافنا.', partOfSpeech:'verb' }
 ]
 let position = 0
-const products: StudentStoreProduct[] = [{ id:'lab-product', name:'إطار تجريبي', description:'لا يؤثر على حسابك الحقيقي', productType:'frame', priceMoney:0, currency:'IQD', priceDiamonds:100, allowMoney:false, allowDiamonds:true, imageUrl:null }]
-const tasks: StudentStoreTask[] = [{ id:'lab-task', title:'تجربة مهمة يومية', description:'مكافأة افتراضية محلية', rewardDiamonds:25, repeatKind:'daily', verificationType:'manual' }]
-const wallet: StudentWalletSummary = { diamonds:500, availableBalance:0, heldBalance:0, totalSpent:0 }
-const purchased = new Set<string>()
-const claimed = new Set<string>()
 export const lab = {
   home(): StudentHomeData { return { profile: { id:labUser.id, username:'lab', full_name:'حساب التجربة', avatar_url:stories[0].avatar, role:'student' }, posts, stories, likedIds:[...likes], source:'preview' } },
   like(id:string, liked:boolean) { if(liked) likes.add(id); else likes.delete(id) },
@@ -34,7 +30,7 @@ export const lab = {
   vocabulary() { return { words:words.slice(position), sequence:position, progressPercent:(position/words.length)*100 } },
   complete(sequence:number) { if(sequence!==position || position>=words.length) throw new Error('حدّث الدفعة أولًا.'); position++ },
   translate(text:string) { const dictionary:Record<string,string> = {'small habits improve your english.':'العادات الصغيرة تحسن لغتك الإنجليزية.', 'hello':'مرحبًا','thank you':'شكرًا لك'}; const result=dictionary[text.trim().toLowerCase()]; if(!result) throw new Error('الترجمة التجريبية متاحة لعبارات محددة فقط؛ لا يتم الاتصال بالذكاء الاصطناعي الحقيقي.'); return result },
-  store() { return { products:products.filter(p=>!purchased.has(p.id)),tasks:tasks.filter(t=>!claimed.has(t.id)),wallet:{...wallet} } },
-  claim(id:string) { const task=tasks.find(t=>t.id===id); if(!task||claimed.has(id)) throw new Error('المهمة غير متاحة.'); claimed.add(id); wallet.diamonds+=task.rewardDiamonds; return wallet.diamonds },
-  buy(id:string) { const p=products.find(p=>p.id===id); if(!p||purchased.has(id)||wallet.diamonds<p.priceDiamonds) throw new Error('المنتج غير متاح أو الرصيد غير كافٍ.'); wallet.diamonds-=p.priceDiamonds; purchased.add(id) }
+  store() { const {products,tasks,wallet}=labStore.snapshot();return {products,tasks,wallet} },
+  claim(id:string) { return labStore.claim(id) },
+  buy(id:string) { labStore.buy(id) }
 }

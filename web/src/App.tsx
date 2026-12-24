@@ -10,6 +10,8 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { addStudentComment, claimStudentStoreTask, completeStudentVocabulary, loadStudentComments, loadStudentConversations, loadStudentHome, loadStudentMessages, loadStudentStore, loadStudentVocabulary, previewHomeData, sendStudentMessage, setStudentPostLiked, translateWithStudentAi, type StudentComment, type StudentConversation, type StudentHomeData, type StudentMessage, type StudentStoreProduct, type StudentStoreTask, type StudentVocabularyWord, type StudentWalletSummary } from './lib/studentData'
 import { AuthLoadingScreen, AuthView } from './AuthView'
 import { lab, labMode, labUser } from './lib/labData'
+import LabStoreView from './LabStoreView'
+import { labStore } from './lib/labStore'
 
 type Tab = 'home' | 'learn' | 'store' | 'messages' | 'admin'
 
@@ -23,6 +25,8 @@ const posts = previewPosts
 
 function App() {
   const [tab, setTab] = useState<Tab>('home')
+  const [labBalance, setLabBalance] = useState(()=>labMode?labStore.snapshot().wallet.diamonds:0)
+  const [storeEntry,setStoreEntry]=useState<'home'|'wallet'>('home')
   const [dark, setDark] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(!labMode)
@@ -159,7 +163,7 @@ function App() {
   if (!user) return <AuthView error={authError} onError={setAuthError} />
 
   return (
-    <div className="app-shell">
+    <div className={labMode && tab === 'store' ? 'app-shell lab-native-store-mode' : 'app-shell'}>
       {labMode && <div className="lab-banner" role="status">Student Lab — بيئة تجريبية معزولة • بيانات محلية فقط، لا تغييرات على حسابات المستخدمين</div>}
       <header className="topbar">
         <div className="brand-lockup">
@@ -174,7 +178,7 @@ function App() {
           <button className="icon-button mobile-only" aria-label="القائمة"><Menu size={20} /></button>
           <button className="icon-button" aria-label="تبديل الوضع" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           <button className="icon-button notification-button" aria-label="الإشعارات"><Bell size={19} /><i /></button>
-          <button className="mini-profile" title="تسجيل الخروج" onClick={() => labMode ? setNotice('هذا حساب محلي للتجربة. أعد تحميل الصفحة لتصفير البيانات.') : void supabase.auth.signOut()}><img src={user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" /><span>{homeData.profile?.full_name || user.email?.split('@')[0] || 'Student'}</span></button>
+          <button className="mini-profile" title="تسجيل الخروج" onClick={() => labMode ? setNotice('هذا حساب محلي للتجربة. أعد تحميل الصفحة لتصفير البيانات.') : void supabase.auth.signOut()}>{labMode && tab === 'store' ? <span className="native-lab-avatar" aria-label="حساب التجربة"><UserRound size={19}/></span> : <img src={user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" />}<span>{homeData.profile?.full_name || user.email?.split('@')[0] || 'Student'}</span></button>
         </div>
       </header>
 
@@ -184,12 +188,12 @@ function App() {
             <NavItem active={tab === 'home'} icon={<Home size={19} />} label="الرئيسية" onClick={() => setTab('home')} />
             <NavItem active={tab === 'learn'} icon={<BookOpen size={19} />} label="أكاديمية Student" onClick={() => setTab('learn')} />
             <NavItem active={tab === 'messages'} icon={<MessageCircle size={19} />} label="الرسائل" onClick={() => setTab('messages')} badge="3" />
-            <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر والمهام" onClick={() => setTab('store')} />
+            <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر والمهام" onClick={() => {setStoreEntry('home');setTab('store')}} />
             {homeData.profile?.role === 'admin' && <NavItem active={tab === 'admin'} icon={<LayoutGrid size={19} />} label="لوحة الإدارة" onClick={() => setTab('admin')} />}
           </div>
           <div className="sidebar-divider" />
           <div className="sidebar-label">مساحتك</div>
-          <NavItem icon={<Wallet size={19} />} label="المحفظة" onClick={() => setTab('store')} />
+          <NavItem icon={<Wallet size={19} />} label="المحفظة" onClick={() => {setStoreEntry('wallet');setTab('store')}} />
           <NavItem icon={<Languages size={19} />} label="الترجمة السريعة" onClick={() => setTab('learn')} />
           <NavItem icon={<LayoutGrid size={19} />} label="المحفوظات" onClick={() => setNotice('المحفوظات جاهزة للربط مع Supabase')} />
           <div className="sidebar-footer"><div className="connection-dot" /> {isSupabaseConfigured ? (homeLoading ? 'جاري مزامنة Student' : 'متصل بـ Supabase') : 'وضع المعاينة'}</div>
@@ -198,7 +202,7 @@ function App() {
         <main className="main-content">
           {tab === 'home' && <HomeView storyItems={stories} postItems={posts} onOpenStory={openStory} liked={liked} onLike={toggleLike} onComments={setCommentsPost} onNotice={setNotice} />}
           {tab === 'learn' && <LearningView accent={accent} setAccent={setAccent} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} onNotice={setNotice} />}
-          {tab === 'store' && <StoreView onNotice={setNotice} />}
+          {tab === 'store' && (labMode ? <LabStoreView key={storeEntry} initialSection={storeEntry} onNotice={setNotice} onBalanceChange={setLabBalance}/> : <StoreView onNotice={setNotice} />)}
           {tab === 'messages' && <MessagesView userId={user.id} onNotice={setNotice} />}
           {tab === 'admin' && homeData.profile?.role === 'admin' && <AdminView onNotice={setNotice} />}
         </main>
@@ -213,8 +217,8 @@ function App() {
           </div>
           <div className="rail-card wallet-card">
             <div className="wallet-orb"><Zap size={21} /></div>
-            <div><span>رصيد المحفظة</span><strong>2,480 <small>♦</small></strong></div>
-            <button className="icon-button small" onClick={() => setTab('store')}><ChevronLeft size={16} /></button>
+            <div><span>رصيد المحفظة</span><strong>{labMode?labBalance.toLocaleString('en-US'):'2,480'} <small>♦</small></strong></div>
+            <button className="icon-button small" onClick={() => {setStoreEntry('home');setTab('store')}}><ChevronLeft size={16} /></button>
           </div>
           <div className="rail-card people-card">
             <div className="rail-card-head"><span>نشاط مجتمعك</span><MoreHorizontal size={17} /></div>
@@ -230,7 +234,7 @@ function App() {
         <NavItem active={tab === 'learn'} icon={<BookOpen size={19} />} label="تعلم" onClick={() => setTab('learn')} />
         <button className="create-button" aria-label="إنشاء"><Plus size={22} /></button>
         <NavItem active={tab === 'messages'} icon={<MessageCircle size={19} />} label="الرسائل" onClick={() => setTab('messages')} />
-        <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر" onClick={() => setTab('store')} />
+        <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر" onClick={() => {setStoreEntry('home');setTab('store')}} />
       </nav>
 
       {story && currentStory && currentFrame && <StoryViewer story={story} active={currentStory} frame={currentFrame} progress={storyProgress} paused={storyPaused} uiHidden={storyUiHidden} onClose={closeStory} onAdvance={advanceStory} onPause={(value) => setStoryPaused(value)} onUiHidden={setStoryUiHidden} />}
