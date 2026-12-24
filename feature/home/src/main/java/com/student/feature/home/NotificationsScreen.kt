@@ -35,6 +35,8 @@ fun NotificationsScreen(
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf(offline.loadNotifications().filter { isAdmin || !isAdminOnlyNotification(it) }) }
     var loading by remember { mutableStateOf(false) }
+    var requests by remember(session.userId){mutableStateOf<List<FollowRequestItem>>(emptyList())}
+    var decision by remember {mutableStateOf<Pair<FollowRequestItem,Boolean>?>(null)}
     var message by remember { mutableStateOf<String?>(null) }
     var broadcastOpen by remember { mutableStateOf(false) }
     var broadcastConfirm by remember { mutableStateOf(false) }
@@ -57,6 +59,7 @@ fun NotificationsScreen(
             }.onFailure {
                 message = if (items.isEmpty()) it.message else "Offline: آخر إشعارات محفوظة"
             }
+            withContext(Dispatchers.IO){api.incomingFollowRequests(session)}.onSuccess{requests=it}
             loading = false
         }
     }
@@ -83,6 +86,13 @@ fun NotificationsScreen(
         }
     }
 
+    decision?.let{(req,accept)->
+        AlertDialog(onDismissRequest={decision=null},title={Text(if(accept)"قبول طلب المتابعة؟" else "رفض طلب المتابعة؟")},
+            text={Text("@${req.sender.username}")},
+            confirmButton={Button(onClick={decision=null;scope.launch{loading=true;withContext(Dispatchers.IO){api.decideFollowRequest(session,req.id,accept)}
+              .onSuccess{requests=requests.filterNot{it.id==req.id};message="تم تحديث الطلب."}.onFailure{message=it.message};loading=false}},enabled=!loading){Text("تأكيد")}},
+            dismissButton={TextButton(onClick={decision=null}){Text("إلغاء")}})
+    }
     if (broadcastOpen) {
         AlertDialog(
             onDismissRequest = { if (!loading) broadcastOpen = false },
@@ -187,6 +197,21 @@ fun NotificationsScreen(
             contentPadding = PaddingValues(cfg.int("notifications.list_padding_dp", 12, 4, 24).dp),
             verticalArrangement = Arrangement.spacedBy(cfg.int("notifications.card_spacing_dp", 8, 2, 20).dp)
         ) {
+            if(requests.isNotEmpty()) item { Text("طلبات المتابعة",style=MaterialTheme.typography.titleMedium) }
+            items(requests,key={"request-"+it.id}){req->
+                ElevatedCard(Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(12.dp)){
+                        Row(Modifier.clickable{onOpenTarget("profile/${req.sender.id}")},verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                            StudentAvatar(req.sender.fullName,req.sender.avatarUrl,req.sender.profileFrameUrl,42.dp)
+                            Spacer(Modifier.width(10.dp));Text(req.sender.fullName,style=MaterialTheme.typography.titleMedium)
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Button(onClick={decision=req to true},enabled=!loading){Text("قبول")}
+                            OutlinedButton(onClick={decision=req to false},enabled=!loading){Text("رفض")}
+                        }
+                    }
+                }
+            }
             items(items, key = { it.id }) { n ->
                 ElevatedCard(
                     Modifier.fillMaxWidth().clickable {
@@ -223,7 +248,7 @@ fun NotificationsScreen(
                     }
                 }
             }
-            if (items.isEmpty() && !loading) item { Text("لا توجد إشعارات.") }
+            if (items.isEmpty() && requests.isEmpty() && !loading) item { Text("لا توجد إشعارات.") }
         }
     }
 }

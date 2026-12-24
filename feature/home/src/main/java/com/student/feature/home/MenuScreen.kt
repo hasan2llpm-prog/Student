@@ -36,7 +36,8 @@ fun MenuScreen(
     onNotifications: () -> Unit,
     onAdmin: () -> Unit,
     onSettings: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onStories: () -> Unit = {}, onRooms: () -> Unit = {}, onAskAi: () -> Unit = {}, onReports: () -> Unit = {}
 ) {
     LazyColumn(
         Modifier.fillMaxSize().background(Color(0xFFF5F7FA)),
@@ -71,6 +72,11 @@ fun MenuScreen(
         item { MenuEntry(Icons.Rounded.Bookmark, "المحفوظات", onSaved) }
         item { MenuEntry(Icons.Rounded.Notifications, "الإشعارات", onNotifications) }
         item { MenuEntry(Icons.Rounded.Groups, "المجتمع", onCommunity) }
+        item { MenuEntry(Icons.Rounded.AutoStories, "القصص", onStories) }
+        item { MenuEntry(Icons.Rounded.Language, "أكاديمية الإنجليزية", onLearnEnglish) }
+        item { MenuEntry(Icons.Rounded.Groups, "الغرف", onRooms) }
+        item { MenuEntry(Icons.Rounded.AutoAwesome, "Ask AI", onAskAi) }
+        item { MenuEntry(Icons.Rounded.Description, "التقارير", onReports) }
         item { MenuEntry(Icons.Rounded.Bolt, "مركز النشاط", onActivity) }
         item { MenuEntry(Icons.Rounded.GroupAdd, "اقتراحات المتابعة", onSuggestions) }
         if (profile?.role.equals("admin", true)) item { MenuEntry(Icons.Rounded.AdminPanelSettings, "لوحة الأدمن", onAdmin) }

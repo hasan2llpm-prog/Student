@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
         var session by remember { mutableStateOf<StudentSession?>(store.load()) }
         var profile by remember { mutableStateOf(offline.loadProfile()?.takeIf { it.id == session?.userId }) }
         var profileCheckedUser by remember { mutableStateOf<String?>(null) }
+        var blockedAccount by remember(session?.userId){mutableStateOf(false)}
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var offlineMode by remember { mutableStateOf(false) }
@@ -262,6 +263,22 @@ class MainActivity : ComponentActivity() {
             updateChecked = true
         }
 
+        LaunchedEffect(Unit) {
+            while(true){
+                kotlinx.coroutines.delay(30_000L)
+                val runtime=withContext(Dispatchers.IO){api.runtimeUpdateConfig()}.getOrNull()?:continue
+                val installed=runCatching {
+                    val info=packageManager.getPackageInfo(packageName,0)
+                    if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P)info.longVersionCode.toInt() else info.versionCode
+                }.getOrDefault(0)
+                if(installed>0 && runtime.forceUpdate && installed<runtime.minimumVersionCode){
+                    val info=ForcedUpdateInfo(runtime.minimumVersionCode,runtime.latestVersionCode,runtime.apkUrl,runtime.message)
+                    forcedUpdate=info
+                    break
+                }
+            }
+        }
+
         if (!updateChecked) {
             Surface(Modifier.fillMaxSize()) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -337,6 +354,13 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(session?.accessToken) {
             session?.let { loadProfile(it) }
+        }
+        LaunchedEffect(session?.accessToken) {
+            val active=session?:return@LaunchedEffect
+            while(true){
+                withContext(Dispatchers.IO){api.accountAllowed(active)}.onSuccess{blockedAccount=!it}
+                kotlinx.coroutines.delay(30_000L)
+            }
         }
         DisposableEffect(session?.accessToken) {
             val current = session
@@ -427,6 +451,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             )
+        } else if(blockedAccount){
+            ProfileLoadingGate(busy=false,message="هذا الحساب محظور حاليًا من الإدارة.",onRetry={
+                val active=session
+                if(active!=null)scope.launch{withContext(Dispatchers.IO){api.accountAllowed(active)}.onSuccess{blockedAccount=!it}}
+            },onLogout={store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null})
         } else if (profileCheckedUser != session?.userId || profile?.id != session?.userId) {
             ProfileLoadingGate(busy=busy, message=message, onRetry={session?.let{loadProfile(it)}}, onLogout={
                 store.clear();offline.clear();profile=null;session=null;profileCheckedUser=null;message=null

@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,7 +74,14 @@ fun StoriesScreen(
     fun reload() {
         scope.launch {
             loading = true
-            stories = withContext(Dispatchers.IO) { api.stories(session).getOrDefault(emptyList()) }
+            val loaded=withContext(Dispatchers.IO){api.stories(session)}
+            loaded.onSuccess{rows->
+                stories=rows
+                if(initialStoryId!=null && rows.none{it.id==initialStoryId}){
+                    withContext(Dispatchers.IO){api.storyById(session,initialStoryId)}
+                    .onSuccess{stories=listOf(it)+rows}.onFailure{message="القصة غير متاحة أو انتهت مدتها."}
+                }
+            }.onFailure{message=it.message?:"تعذر تحميل القصص"}
             loading = false
         }
     }
@@ -79,6 +89,7 @@ fun StoriesScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         val mime = context.contentResolver.getType(uri).orEmpty()
+        if(!mime.startsWith("video/")&&!mime.startsWith("image/")){message="اختر صورة أو فيديو.";return@rememberLauncherForActivityResult}
         editorType = if (mime.startsWith("video/")) "video" else "image"
         editorUri = uri
     }
@@ -94,10 +105,12 @@ fun StoriesScreen(
                     else materializeUriToCacheFile(context, uri, suffix, 80L * 1024L * 1024L)
                 }
                 val path = "${session.userId}/${UUID.randomUUID()}$suffix"
-                val url = withContext(Dispatchers.IO) {
-                    api.uploadObjectFile(session, "stories", path, file, mime.ifBlank { if (type == "video") "video/mp4" else "image/jpeg" }).getOrThrow()
+                withContext(Dispatchers.IO) {
+                    try {
+                        val url=api.uploadObjectFile(session,"stories",path,file,if(type=="image")"image/jpeg" else mime.ifBlank{"video/mp4"}).getOrThrow()
+                        api.createStory(session,url,type,draft.caption).getOrThrow()
+                    } finally {file.delete()}
                 }
-                withContext(Dispatchers.IO) { api.createStory(session, url, type, draft.caption).getOrThrow() }
                 caption = ""
                 editorUri = null
                 message = "تم نشر قصتك"
@@ -135,6 +148,8 @@ fun StoriesScreen(
             stories = stories,
             pagerState = pagerState,
             onClose = onBack,
+            onCreate={picker.launch("*/*")},
+            onDeleted={reload()},
             onNext = {
                 scope.launch {
                     if (pagerState.currentPage < stories.lastIndex) pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -251,6 +266,8 @@ private fun StoryViewer(
     stories: List<StoryItem>,
     pagerState: androidx.compose.foundation.pager.PagerState,
     onClose: () -> Unit,
+    onCreate:()->Unit,
+    onDeleted:()->Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit
 ) {
@@ -265,7 +282,28 @@ private fun StoryViewer(
     var timerResetKey by remember { mutableIntStateOf(0) }
     var currentProgress by remember(pagerState.currentPage) { mutableFloatStateOf(0f) }
     val current = stories.getOrNull(pagerState.currentPage)
-    val timerPaused = paused || replyOpen
+    var deleteTarget by remember {mutableStateOf<StoryItem?>(null)}
+    var viewersOpen by remember {mutableStateOf(false)}
+    var viewers by remember {mutableStateOf<List<com.student.core.data.StoryViewer>>(emptyList())}
+    var viewerError by remember {mutableStateOf<String?>(null)}
+    var viewerBusy by remember {mutableStateOf(false)}
+    val timerPaused = paused || replyOpen || deleteTarget!=null || viewersOpen
+    deleteTarget?.let{target->
+        AlertDialog(onDismissRequest={deleteTarget=null},title={Text("حذف القصة؟")},text={Text("لن تبقى القصة ظاهرة للمستخدمين.")},
+            confirmButton={Button(onClick={deleteTarget=null;scope.launch{withContext(Dispatchers.IO){api.deleteStory(session,target.id)}
+                .onSuccess{onDeleted()}.onFailure{interactionMessage=it.message}}}){Text("حذف")}},
+            dismissButton={TextButton(onClick={deleteTarget=null}){Text("إلغاء")}})
+    }
+    if(viewersOpen){
+       AlertDialog(onDismissRequest={viewersOpen=false},title={Text("مشاهدو القصة")},text={
+         Column(Modifier.heightIn(max=360.dp)){
+           if(viewerBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
+           viewerError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+           LazyColumn{items(viewers.size){i->val v=viewers[i];ListItem(headlineContent={Text(v.fullName)},supportingContent={Text("@${v.username}")},leadingContent={StudentAvatar(v.fullName,v.avatarUrl,v.profileFrameUrl,36.dp)})}}
+           if(!viewerBusy && viewers.isEmpty() && viewerError==null)Text("لا توجد مشاهدات.")
+         }
+       },confirmButton={TextButton(onClick={viewersOpen=false}){Text("إغلاق")}})
+    }
     fun goNextOrReset() {
         if (pagerState.currentPage < stories.lastIndex) onNext() else {
             currentProgress = 0f
@@ -334,6 +372,13 @@ private fun StoryViewer(
                         Text(it.authorName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                         Text(storyAgeLabel(it.createdAt), color = Color.White.copy(alpha = .72f), fontSize = 11.sp)
                     }
+                }
+                IconButton(onClick=onCreate){Icon(Icons.Rounded.Add,"إضافة قصة",tint=Color.White)}
+                if(current?.userId==session.userId){
+                    IconButton(onClick={val id=current!!.id;viewersOpen=true;viewerBusy=true;viewers=emptyList();viewerError=null;scope.launch{
+                        withContext(Dispatchers.IO){api.storyViewers(session,id)}.onSuccess{viewers=it}.onFailure{viewerError=it.message};viewerBusy=false
+                    }}){Icon(Icons.Rounded.Visibility,"المشاهدون",tint=Color.White)}
+                    IconButton(onClick={deleteTarget=current}){Icon(Icons.Rounded.Delete,"حذف القصة",tint=Color.White)}
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "إغلاق", tint = Color.White) }
             }

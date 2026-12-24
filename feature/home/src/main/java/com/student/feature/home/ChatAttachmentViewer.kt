@@ -7,6 +7,8 @@ import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +33,10 @@ internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Uni
     val context = LocalContext.current
     val isPdf = attachment.name.endsWith(".pdf", true) || attachment.url.substringBefore('?').endsWith(".pdf", true)
     val playable = attachment.type in listOf("video","audio")
+    val extension=attachment.name.substringAfterLast('.',"").lowercase()
+    val textDocument=extension in setOf("txt","csv","json","log","md")
+    val docx=extension=="docx"
+    var textContent by remember(attachment.url){mutableStateOf<String?>(null)}
     val safeUrl = Uri.parse(attachment.url).scheme == "https"
     var video by remember(attachment.url) { mutableStateOf<VideoView?>(null) }
     var error by remember(attachment.url) { mutableStateOf<String?>(null) }
@@ -43,7 +49,7 @@ internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Uni
         onDispose { video?.stopPlayback(); cache.delete() }
     }
     LaunchedEffect(attachment.url) {
-        if (!safeUrl || !isPdf) return@LaunchedEffect
+        if (!safeUrl || !(isPdf||textDocument||docx)) return@LaunchedEffect
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val conn = URL(attachment.url).openConnection() as HttpURLConnection
@@ -51,7 +57,7 @@ internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Uni
                 conn.connectTimeout = 15000; conn.readTimeout = 20000
                 try {
                     check(conn.responseCode == 200) { "تعذر تحميل المستند." }
-                    val limit = 100L * 1024 * 1024
+                    val limit = if(textDocument)2L*1024*1024 else if(docx)20L*1024*1024 else 100L * 1024 * 1024
                     check(conn.contentLengthLong <= limit) { "المستند كبير جدًا." }
                     conn.inputStream.use { input -> cache.outputStream().use { output ->
                         val buffer = ByteArray(32768); var count = 0L
@@ -68,6 +74,13 @@ internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Uni
     }
     LaunchedEffect(file, page) {
         val pdf = file ?: return@LaunchedEffect
+        if(textDocument||docx){
+            val content=withContext(Dispatchers.IO){runCatching{
+                if(textDocument) pdf.readText(Charsets.UTF_8) else readDocxText(pdf)
+            }}
+            content.onSuccess{textContent=it}.onFailure{error="تعذر قراءة المستند."}
+            return@LaunchedEffect
+        }
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { reader ->
@@ -111,11 +124,43 @@ internal fun ChatAttachmentViewer(attachment: ChatAttachment, onClose: () -> Uni
                             TextButton(onClick={page++},enabled=page+1<total){Text("التالي")}
                         }
                     }
+                    textDocument||docx -> Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.TopStart){
+                        val text=textContent
+                        if(text!=null)Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)){
+                            if(docx) Text("معاينة النص — التنسيق الكامل غير متاح",style=MaterialTheme.typography.labelSmall)
+                            Text(text)
+                        }else if(error==null)CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    }
                     else -> Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Text("هذا النوع يحتاج تطبيقًا يدعم الملف.")}
                 }
                 error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 if(safeUrl) OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
             }
         }
+    }
+}
+
+
+// Bounded, text-only DOCX preview. Never execute macros, relationships, or embedded objects.
+private fun readDocxText(file:File):String {
+    java.util.zip.ZipFile(file).use{zip->
+        val entry=zip.getEntry("word/document.xml")?:throw IllegalArgumentException("document.xml missing")
+        val output=java.io.ByteArrayOutputStream()
+        zip.getInputStream(entry).use{input->
+            val buffer=ByteArray(8192);var total=0
+            while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=4*1024*1024){"Document too large"};output.write(buffer,0,n)}
+        }
+        val xml=output.toString("UTF-8")
+        require(!xml.contains("<!DOCTYPE",true)&&!xml.contains("<!ENTITY",true))
+        val parser=android.util.Xml.newPullParser()
+        parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES,true)
+        parser.setInput(java.io.StringReader(xml))
+        val text=StringBuilder()
+        while(parser.eventType!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT && text.length<500000){
+            if(parser.eventType==org.xmlpull.v1.XmlPullParser.START_TAG && parser.name=="t")text.append(parser.nextText())
+            else if(parser.eventType==org.xmlpull.v1.XmlPullParser.END_TAG && parser.name=="p")text.append('\n')
+            parser.next()
+        }
+        return text.toString()
     }
 }

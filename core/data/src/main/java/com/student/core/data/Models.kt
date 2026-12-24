@@ -775,3 +775,6 @@ data class RemoteActionDefinition(
     val successMessage: String?,
     val fields: List<RemoteActionField>,
 )
+
+
+data class FollowRequestItem(val id:String,val sender:ProfileSearchItem)

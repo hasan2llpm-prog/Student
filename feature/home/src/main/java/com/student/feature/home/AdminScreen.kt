@@ -40,6 +40,10 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<AdminRecentUser?>(null) }
+    var bulkGiftOpen by remember {mutableStateOf(false)}
+    var bulkAmount by remember {mutableStateOf("")}
+    var bulkId by remember {mutableStateOf(java.util.UUID.randomUUID().toString())}
+    var bulkConfirm by remember {mutableStateOf(false)}
     var broadcastTitle by remember { mutableStateOf("") }
     var broadcastBody by remember { mutableStateOf("") }
 
@@ -70,7 +74,25 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
     LaunchedEffect(Unit) { refresh() }
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(cfg.long("admin.status_duration_ms", 3000L, 500L, 10000L)); message = null } }
 
-    selected?.let { user ->
+    if(allowed && bulkGiftOpen) {
+        AlertDialog(onDismissRequest={if(!loading)bulkGiftOpen=false},
+            title={Text(if(bulkConfirm)"تأكيد الهدية العامة" else "إهداء ألماس للجميع")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                if(bulkConfirm) Text("سيتم إضافة $bulkAmount ألماسة لكل حساب غير محظور. هذا إجراء مالي جماعي لا يمكن التراجع عنه تلقائيًا.")
+                else OutlinedTextField(bulkAmount,{bulkAmount=it.filter(Char::isDigit).take(5)},label={Text("ألماس لكل حساب (1–10000)")},singleLine=true)
+            }},
+            confirmButton={Button(enabled=!loading && (bulkAmount.toIntOrNull()?:0) in 1..10000,onClick={
+                if(!bulkConfirm) bulkConfirm=true else scope.launch{
+                    loading=true
+                    withContext(Dispatchers.IO){api.adminGiftDiamondsToAll(session,bulkId,bulkAmount.toInt())}
+                    .onSuccess{message="تم إهداء $it حساب.";bulkGiftOpen=false;bulkConfirm=false;bulkAmount="";bulkId=java.util.UUID.randomUUID().toString()}
+                    .onFailure{message=it.message?:"تعذر إهداء الألماس؛ أعد المحاولة بنفس العملية."}
+                    loading=false
+                }
+            }){Text(if(bulkConfirm)"منح الجميع" else "متابعة")}},
+            dismissButton={TextButton(enabled=!loading,onClick={bulkGiftOpen=false;bulkConfirm=false}){Text("إلغاء")}})
+    }
+    if(allowed) selected?.let { user ->
         AdminGiftDialog(
             user = user,
             loading = loading,
@@ -246,6 +268,7 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
                     OutlinedTextField(userQuery,{userQuery=it.take(100)},label={Text("البحث بالاسم أو اليوزر أو البريد")},singleLine=true,modifier=Modifier.fillMaxWidth(),
                         trailingIcon={IconButton(onClick={refresh()},enabled=!loading){Icon(Icons.Rounded.Search,"بحث")}})
                     Text("المستخدمون المعروضون: ${users.size}",color=StudentMuted,fontSize=12.sp,modifier=Modifier.padding(6.dp))
+                    OutlinedButton(onClick={bulkGiftOpen=true},enabled=!loading,modifier=Modifier.fillMaxWidth()){Text("هدية ألماس عامة")}
                 }
                 items(users, key = { it.id }) { user ->
                     Card(

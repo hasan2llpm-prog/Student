@@ -352,7 +352,7 @@ fun HomeScreen(
                         onMessages = { navigate(StudentRoute.MESSAGES) },
                         onEducation = { openEducation(null) },
                         onStudentAi = { navigate(StudentRoute.STUDENT_AI) },
-                        onLearnEnglish = { navigate(StudentRoute.LEARN_ENGLISH) },
+                        onLearnEnglish = { englishSectionKey="hub";navigate(StudentRoute.ENGLISH_ACADEMY) },
                         onTeacherPortal = { navigate(StudentRoute.TEACHER_PORTAL) },
                         onSuggestions = { navigate(StudentRoute.SUGGESTIONS) },
                         onCommunity = { initialPostId = null; initialCommentId = null; navigate(StudentRoute.COMMUNITY) },
@@ -362,7 +362,9 @@ fun HomeScreen(
                         onNotifications = { navigate(StudentRoute.NOTIFICATIONS) },
                         onAdmin = { navigate(StudentRoute.ADMIN) },
                         onSettings = { navigate(StudentRoute.SETTINGS) },
-                        onLogout = ::logoutSafely
+                        onLogout = ::logoutSafely,
+                        onStories={initialStoryId=null;openStoryComposer=false;navigate(StudentRoute.STORIES)},
+                        onRooms={navigate(StudentRoute.ROOMS)},onAskAi={navigate(StudentRoute.ASK_AI)},onReports={navigate(StudentRoute.ACADEMIC_REPORTS)}
                     )
                     StudentRoute.PROFILE -> ProfileScreen(api, session, profile, loadingProfile, onProfileChanged, onRefreshProfile, onOpenSupport = { navigate(StudentRoute.SUPPORT) }, onCreatePost = { navigate(StudentRoute.CREATE) }, onOpenVerificationPurchase = { initialStoreProductType = "verification"; navigate(StudentRoute.STORE) })
                     StudentRoute.MESSAGES -> MessagesScreen(api, session, initialConversationId = initialConversationId, onOpenProfile = ::openProfile, onOpenReel = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) }, onConversationStateChanged = { messagesDetail = it })

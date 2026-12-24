@@ -348,6 +348,15 @@ class SupabaseApi {
         }
     }
 
+    fun storyById(session: StudentSession,id:String):Result<StoryItem> = runCatching {
+        java.util.UUID.fromString(id)
+        val arr=getArray(session,"student_stories_v281?select=*&id=eq.$id&expires_at=gt.now()&moderation_status=eq.approved&limit=1")
+        check(arr.length()>0){"القصة غير متاحة أو انتهت مدتها."}
+        val o=arr.getJSONObject(0);val uid=o.getString("user_id");val p=profileMap(session,listOf(uid))[uid]
+        StoryItem(id,uid,nullable(o,"media_url"),o.optString("media_type","text"),o.optString("caption"),o.optString("background_color","#6D28D9"),
+            o.optInt("duration_seconds",5),first(o,"created_at"),first(o,"expires_at"),p?.fullName?:"مستخدم",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor)
+    }
+
     fun createStory(session: StudentSession, mediaUrl: String?, mediaType: String, caption: String, backgroundColor: String = "#6D28D9", durationSeconds: Int = 5): Result<Unit> = runCatching {
         val safeType = mediaType.lowercase().takeIf { it in setOf("text","image","video") } ?: "text"
         requestJson(session, "student_stories_v281", "POST", JSONObject().put("user_id",session.userId).put("media_url",mediaUrl ?: JSONObject.NULL).put("media_type",safeType).put("caption",caption.take(1000)).put("background_color",backgroundColor).put("duration_seconds",durationSeconds.coerceIn(3,15)), "return=minimal")
@@ -974,18 +983,32 @@ class SupabaseApi {
         arr.length() > 0
     }
 
+    fun pendingFollowRequest(session: StudentSession, userId: String): Result<Boolean> = runCatching {
+        getArray(session,"follow_requests?select=id&sender_id=eq.${session.userId}&receiver_id=eq.$userId&status=eq.pending&limit=1").length()>0
+    }
+
+    fun incomingFollowRequests(session: StudentSession): Result<List<FollowRequestItem>> = runCatching {
+        val arr=getArray(session,"follow_requests?select=id,sender_id&receiver_id=eq.${session.userId}&status=eq.pending&order=created_at.desc&limit=100")
+        val ids=(0 until arr.length()).map{arr.getJSONObject(it).getString("sender_id")}.distinct()
+        val profiles=ids.chunked(50).flatMap{profileMap(session,it).entries}.associate{it.key to it.value}
+        (0 until arr.length()).mapNotNull { index -> val row=arr.getJSONObject(index);profiles[row.getString("sender_id")]?.let{p->
+            FollowRequestItem(row.getString("id"),ProfileSearchItem(p.id,p.fullName,p.username,p.role,p.avatarUrl,p.isVerified,p.verificationColor,p.profileFrameUrl))
+        }}
+    }
+
+    fun decideFollowRequest(session: StudentSession, requestId:String, accept:Boolean): Result<Unit> = runCatching {
+        val raw=rpcRaw(session,if(accept)"accept_follow_request" else "reject_follow_request",JSONObject().put("p_request_id",requestId)).trim().trim('"')
+        check(raw==(if(accept)"accepted" else "rejected")){"تعذر تحديث طلب المتابعة: $raw"}
+    }
+
     fun setFollowing(session: StudentSession, otherUserId: String, follow: Boolean): Result<Unit> = runCatching {
-        if (follow && isBlockedWith(session, otherUserId).getOrDefault(false)) {
-            throw IllegalStateException("لا يمكن متابعة حساب محظور أو قام بحظرك.")
-        }
-        if (follow) {
-            // Idempotent follow: never attempt a duplicate insert when the relationship already exists.
-            if (!isFollowing(session, otherUserId).getOrDefault(false)) {
-                val body = JSONObject().put("follower_id", session.userId).put("following_id", otherUserId)
-                requestJson(session, "follows", "POST", body, "return=minimal")
-            }
+        if(follow){
+            check(!isBlockedWith(session,otherUserId).getOrThrow()){"لا يمكن متابعة حساب محظور أو قام بحظرك."}
+            val status=rpcRaw(session,"follow_user",JSONObject().put("p_user_id",otherUserId)).trim().trim('"')
+            check(status in setOf("followed","already_following","request_sent","request_pending")){"تعذر إرسال الطلب: $status"}
         } else {
-            requestJson(session, "follows?follower_id=eq.${session.userId}&following_id=eq.$otherUserId", "DELETE", null, "return=minimal")
+            requestJson(session,"follow_requests?sender_id=eq.${session.userId}&receiver_id=eq.$otherUserId&status=eq.pending","DELETE",null,"return=minimal")
+            rpcRaw(session,"unfollow_user",JSONObject().put("p_user_id",otherUserId))
         }
         Unit
     }
@@ -1674,6 +1697,12 @@ class SupabaseApi {
                 )
             }
         }
+    }
+
+    fun accountAllowed(session:StudentSession):Result<Boolean> = runCatching {
+        val raw=rpcRaw(session,"student_account_allowed_beta",JSONObject()).trim()
+        check(raw in setOf("true","false")){"تعذر التحقق من الحساب."}
+        raw=="true"
     }
 
     fun adminSetAccountBan(session: StudentSession, userId: String, banned: Boolean): Result<Unit> = runCatching {
@@ -2939,6 +2968,11 @@ class SupabaseApi {
 
     fun adminDeleteDiamondPackage(session: StudentSession, id: String): Result<Unit> = runCatching {
         rpcRaw(session, "student_admin_diamond_package_delete", JSONObject().put("p_id", id)); Unit
+    }
+
+    fun adminGiftDiamondsToAll(session:StudentSession,id:String,amount:Int):Result<Int> = runCatching {
+        require(amount in 1..10000)
+        rpcRaw(session,"student_admin_gift_diamonds_all_beta",JSONObject().put("p_id",id).put("p_amount",amount)).trim().trim('"').toInt()
     }
 
     fun adminAdjustDiamonds(session: StudentSession, username: String, delta: Int, note: String): Result<Int> = runCatching {

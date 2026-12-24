@@ -31,6 +31,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
     var item by remember(userId) { mutableStateOf<ProfileSearchItem?>(null) }
     var stats by remember(userId) { mutableStateOf(ProfileStats()) }
     var following by remember(userId) { mutableStateOf(false) }
+    var pending by remember(userId){mutableStateOf(false)}
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var avatarPreview by remember { mutableStateOf<String?>(null) }
@@ -51,6 +52,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
             item = ProfileSearchItem(p.id, p.fullName, p.username, p.role, p.avatarUrl, p.isVerified, p.verificationColor, p.profileFrameUrl)
             stats = withContext(Dispatchers.IO) { api.profileStats(session, p.id).getOrDefault(ProfileStats()) }
             following = withContext(Dispatchers.IO) { api.isFollowing(session, p.id).getOrDefault(false) }
+            pending=withContext(Dispatchers.IO){api.pendingFollowRequest(session,p.id).getOrDefault(false)}
             privateAccount = p.accountStatus.equals("private", true)
             mutualAccess = !privateAccount || p.id == session.userId || withContext(Dispatchers.IO) { api.isMutualFollow(session, p.id).getOrDefault(false) }
             profilePosts = if (mutualAccess) withContext(Dispatchers.IO) { api.userPosts(session, p.id, 30).getOrDefault(emptyList()) } else emptyList()
@@ -117,21 +119,22 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    val r = withContext(Dispatchers.IO) { api.setFollowing(session, p.id, !following) }
+                                    val r = withContext(Dispatchers.IO) { api.setFollowing(session, p.id, !following&&!pending) }
                                     busy = false
                                     r.onSuccess {
-                                        following = !following
+                                        following=withContext(Dispatchers.IO){api.isFollowing(session,p.id).getOrDefault(false)}
+                                        pending=withContext(Dispatchers.IO){api.pendingFollowRequest(session,p.id).getOrDefault(false)}
                                         scope.launch {
                                             mutualAccess = !privateAccount || withContext(Dispatchers.IO) { api.isMutualFollow(session, p.id).getOrDefault(false) }
                                             profilePosts = if (mutualAccess) withContext(Dispatchers.IO) { api.userPosts(session, p.id, 30).getOrDefault(emptyList()) } else emptyList()
                                         }
-                                        message = if (following) "تمت المتابعة." else "تم إلغاء المتابعة."
+                                        message = if(pending)"تم إرسال طلب المتابعة." else if (following) "تمت المتابعة." else "تم إلغاء المتابعة أو الطلب."
                                     }.onFailure { message = it.message }
                                 }
                             },
                             modifier = Modifier.weight(1f), enabled = !busy,
                             colors = ButtonDefaults.buttonColors(containerColor = StudentBlue)
-                        ) { Text(if (following) "إلغاء المتابعة" else "متابعة") }
+                        ) { Text(if(pending)"إلغاء الطلب" else if(following)"إلغاء المتابعة" else if(privateAccount)"طلب متابعة" else "متابعة") }
                         OutlinedButton(
                             onClick = {
                                 scope.launch {

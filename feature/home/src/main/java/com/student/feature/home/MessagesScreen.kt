@@ -205,8 +205,14 @@ fun MessagesScreen(
         val id = currentRoom?.id ?: return@LaunchedEffect
         while (true) {
             delay(8000)
-            val fresh = withContext(Dispatchers.IO) { api.socialRooms(session) }.getOrNull()?.firstOrNull { it.id==id }
-            if (fresh != null && currentRoom?.id==id) { currentRoom=fresh; loadRoomMessages(fresh,true) }
+            val result=withContext(Dispatchers.IO){api.socialRooms(session)}
+            result.onSuccess{list->
+                val fresh=list.firstOrNull{it.id==id}
+                if(currentRoom?.id==id){
+                    if(fresh==null){currentRoom=null;roomMessages=emptyList();roomManageOpen=false;error="لم تعد عضوًا في هذه المحادثة."}
+                    else{currentRoom=fresh;loadRoomMessages(fresh,true)}
+                }
+            }
         }
     }
     // Keep a conversation anchored to the newest message when it is opened, but do not
@@ -617,7 +623,15 @@ fun MessagesScreen(
             onAttach={filePicker.launch("*/*")}, onCamera={camera.launch(null)},onMic=::toggleRecording,
             onSticker={stickerOpen=!stickerOpen},stickerOpen=stickerOpen,onStickerPick={input+=it;stickerOpen=false},
             onReply={replyingRoomMessage=it;editingRoomMessage=null},onEdit={editingRoomMessage=it;replyingRoomMessage=null;input=it.body},onDelete={deleteRoomMessage=it},onForward={forwardRoomMessage=it},onCancelReply={replyingRoomMessage=null;editingRoomMessage=null;input=""},onOpenImage={imagePreview=it},onOpenFile={filePreview=it},
-            onSend={ val body=input.trim(); if(body.isBlank()) return@RoomConversationView; input=""; val reply=replyingRoomMessage; val edit=editingRoomMessage; replyingRoomMessage=null;editingRoomMessage=null; scope.launch{ val r=withContext(Dispatchers.IO){ if(edit!=null) api.editSocialRoomMessage(session,edit.id,body) else api.sendSocialRoomMessage(session,currentRoom!!.id,body,"text",replyTo=reply?.id).map{} };r.onSuccess{loadRoomMessages(currentRoom!!,true)}.onFailure{error=it.message}} }
+            onSend={
+                val body=input.trim();val target=currentRoom
+                if(body.isBlank()||target==null||!target.canSend("text"))return@RoomConversationView
+                input="";val reply=replyingRoomMessage;val edit=editingRoomMessage;replyingRoomMessage=null;editingRoomMessage=null
+                scope.launch{
+                    val r=withContext(Dispatchers.IO){if(edit!=null)api.editSocialRoomMessage(session,edit.id,body) else api.sendSocialRoomMessage(session,target.id,body,"text",replyTo=reply?.id).map{}}
+                    r.onSuccess{loadRoomMessages(target,true)}.onFailure{if(currentRoom?.id==target.id && input.isBlank())input=body;error=it.message}
+                }
+            }
         )
         else -> MessagesHomeList(
             tab=tab,onTab={tab=it},conversations=conversations,followers=followers,rooms=rooms,busy=busy,error=error,
@@ -789,7 +803,7 @@ private fun MessagesHomeList(
         Surface(color=Color.White,shadowElevation=2.dp){Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"رجوع")};if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(44.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(44.dp),shape=CircleShape,color=MsgOrangeSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=MsgOrange)}};Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Black);Text(listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"}).joinToString(" • "),color=StudentMuted,fontSize=11.sp)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onAddMember){Icon(Icons.Rounded.PersonAdd,"إضافة عضو",tint=MsgOrange)};if(room.memberRole=="owner"||room.memberRole=="admin")IconButton(onClick=onManage){Icon(Icons.Rounded.Settings,"إدارة",tint=MsgOrange)}}}
         error?.let{Text(it,Modifier.padding(10.dp),color=if(it.startsWith("تم"))Color(0xFF16803C) else MaterialTheme.colorScheme.error,fontSize=11.sp)}
         LazyColumn(state=listState,modifier=Modifier.weight(1f),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-            items(messages,key={it.id}){m->RoomMessageLine(api,session,m,m.senderId==session.userId,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete)}
+            items(messages,key={it.id}){m->RoomMessageLine(api,session,m,m.senderId==session.userId,room.canManage,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete)}
         }
         replying?.let{ActionPreview("رد على ${it.senderName}",it.body.ifBlank{it.fileName?:"مرفق"},onCancelReply)}
         editing?.let{ActionPreview("تعديل الرسالة",it.body,onCancelReply)}
@@ -803,7 +817,7 @@ private fun MessagesHomeList(
 }
 
 @Composable private fun RoomMessageLine(
-    api:SupabaseApi,session:StudentSession,m:SocialRoomMessage,mine:Boolean,
+    api:SupabaseApi,session:StudentSession,m:SocialRoomMessage,mine:Boolean,canModerate:Boolean,
     onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onReply:(SocialRoomMessage)->Unit,
     onForward:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit
 ){
@@ -859,7 +873,7 @@ private fun MessagesHomeList(
                 })
                 DropdownMenuItem(text={Text("مشاركة")},leadingIcon={Icon(Icons.Rounded.Send,null)},onClick={actionsOpen=false;onForward(m)})
                 if(mine&&m.messageType=="text") DropdownMenuItem(text={Text("تعديل")},leadingIcon={Icon(Icons.Rounded.Edit,null)},onClick={actionsOpen=false;onEdit(m)})
-                if(mine) DropdownMenuItem(text={Text("حذف",color=Color(0xFFC62828))},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=Color(0xFFC62828))},onClick={actionsOpen=false;onDelete(m)})
+                if(mine||canModerate) DropdownMenuItem(text={Text("حذف",color=Color(0xFFC62828))},leadingIcon={Icon(Icons.Rounded.Delete,null,tint=Color(0xFFC62828))},onClick={actionsOpen=false;onDelete(m)})
             }
         }
     }
@@ -1174,10 +1188,13 @@ private fun presenceText(lastActiveAt: String?): String {
             item { Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")} }
             item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=StudentMuted,fontSize=11.sp)}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
-            item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
-            if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="remove"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("إزالة")};Button(onClick={confirmTarget=target;confirmAction="transfer"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC62828))){Text("نقل الملكية")}}}
+            if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
+            item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                OutlinedButton(onClick={confirmTarget=target;confirmAction="remove"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("إزالة")}
+                if(room.memberRole=="owner") Button(onClick={confirmTarget=target;confirmAction="transfer"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC62828))){Text("نقل الملكية")}
+            }}
             item{TextButton(onClick=onRefreshMembers,modifier=Modifier.fillMaxWidth()){Text("تحديث قائمة الأعضاء")}}
-            items(members){m->ListItem(headlineContent={Row{StudentName(m.fullName,m.isVerified,m.verificationColor);Spacer(Modifier.width(5.dp));RolePill(m.role)}},supportingContent={Text("@${m.username} • ${m.memberRole}")},leadingContent={StudentAvatar(m.fullName,m.avatarUrl,m.profileFrameUrl,38.dp)})}
+            items(members){m->ListItem(modifier=Modifier.clickable{target=m.username},headlineContent={Row{StudentName(m.fullName,m.isVerified,m.verificationColor);Spacer(Modifier.width(5.dp));RolePill(m.role)}},supportingContent={Text("@${m.username} • ${m.memberRole}")},leadingContent={StudentAvatar(m.fullName,m.avatarUrl,m.profileFrameUrl,38.dp)})}
             item{Spacer(Modifier.height(50.dp))}
         }},
         confirmButton={},dismissButton={TextButton(onClick=onDismiss){Text("إغلاق")}}
