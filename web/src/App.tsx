@@ -9,6 +9,7 @@ import { posts as previewPosts, stories as previewStories, vocabulary, type Post
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { addStudentComment, claimStudentStoreTask, completeStudentVocabulary, loadStudentComments, loadStudentConversations, loadStudentHome, loadStudentMessages, loadStudentStore, loadStudentVocabulary, previewHomeData, sendStudentMessage, setStudentPostLiked, translateWithStudentAi, type StudentComment, type StudentConversation, type StudentHomeData, type StudentMessage, type StudentStoreProduct, type StudentStoreTask, type StudentVocabularyWord, type StudentWalletSummary } from './lib/studentData'
 import { AuthLoadingScreen, AuthView } from './AuthView'
+import { lab, labMode, labUser } from './lib/labData'
 
 type Tab = 'home' | 'learn' | 'store' | 'messages' | 'admin'
 
@@ -24,10 +25,10 @@ function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [dark, setDark] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
-  const [authLoading, setAuthLoading] = useState(true)
+  const [authLoading, setAuthLoading] = useState(!labMode)
   const [homeLoading, setHomeLoading] = useState(false)
   const [authError, setAuthError] = useState('')
-  const [homeData, setHomeData] = useState<StudentHomeData>(() => previewHomeData())
+  const [homeData, setHomeData] = useState<StudentHomeData>(() => labMode ? lab.home() : previewHomeData())
   const [story, setStory] = useState<StoryState | null>(null)
   const [storyProgress, setStoryProgress] = useState(0)
   const [storyPaused, setStoryPaused] = useState(false)
@@ -38,12 +39,14 @@ function App() {
   const [accent, setAccent] = useState<'us' | 'uk'>('us')
   const [notice, setNotice] = useState('')
 
+  const user = labMode ? labUser : session?.user
   const stories = homeData.stories
   const posts = homeData.posts
   const currentStory = story ? stories[story.person] : null
   const currentFrame = currentStory?.frames[story?.frame ?? 0]
 
   useEffect(() => {
+    if (labMode) return
     let active = true
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
@@ -61,10 +64,10 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!session?.user) return
+    if (!user) return
     let active = true
     setHomeLoading(true)
-    loadStudentHome(session.user)
+    loadStudentHome(user)
       .then((data) => {
         if (!active) return
         setHomeData(data)
@@ -77,7 +80,7 @@ function App() {
         if (active) setHomeLoading(false)
       })
     return () => { active = false }
-  }, [session?.user.id])
+  }, [user?.id])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -148,15 +151,16 @@ function App() {
       else next.add(postId)
       return next
     })
-    if (!session?.user) return
+    if (!user) return
     void setStudentPostLiked(postId, !alreadyLiked).catch(() => setNotice('تعذر تحديث الإعجاب، حاول مرة أخرى.'))
   }
 
   if (authLoading) return <AuthLoadingScreen />
-  if (!session) return <AuthView error={authError} onError={setAuthError} />
+  if (!user) return <AuthView error={authError} onError={setAuthError} />
 
   return (
     <div className="app-shell">
+      {labMode && <div className="lab-banner" role="status">Student Lab — بيئة تجريبية معزولة • بيانات محلية فقط، لا تغييرات على حسابات المستخدمين</div>}
       <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark"><span /></div>
@@ -170,7 +174,7 @@ function App() {
           <button className="icon-button mobile-only" aria-label="القائمة"><Menu size={20} /></button>
           <button className="icon-button" aria-label="تبديل الوضع" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           <button className="icon-button notification-button" aria-label="الإشعارات"><Bell size={19} /><i /></button>
-          <button className="mini-profile" title="تسجيل الخروج" onClick={() => void supabase.auth.signOut()}><img src={session.user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" /><span>{homeData.profile?.full_name || session.user.email?.split('@')[0] || 'Student'}</span></button>
+          <button className="mini-profile" title="تسجيل الخروج" onClick={() => labMode ? setNotice('هذا حساب محلي للتجربة. أعد تحميل الصفحة لتصفير البيانات.') : void supabase.auth.signOut()}><img src={user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" /><span>{homeData.profile?.full_name || user.email?.split('@')[0] || 'Student'}</span></button>
         </div>
       </header>
 
@@ -195,7 +199,7 @@ function App() {
           {tab === 'home' && <HomeView storyItems={stories} postItems={posts} onOpenStory={openStory} liked={liked} onLike={toggleLike} onComments={setCommentsPost} onNotice={setNotice} />}
           {tab === 'learn' && <LearningView accent={accent} setAccent={setAccent} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} onNotice={setNotice} />}
           {tab === 'store' && <StoreView onNotice={setNotice} />}
-          {tab === 'messages' && <MessagesView userId={session.user.id} onNotice={setNotice} />}
+          {tab === 'messages' && <MessagesView userId={user.id} onNotice={setNotice} />}
           {tab === 'admin' && homeData.profile?.role === 'admin' && <AdminView onNotice={setNotice} />}
         </main>
 
@@ -214,9 +218,9 @@ function App() {
           </div>
           <div className="rail-card people-card">
             <div className="rail-card-head"><span>نشاط مجتمعك</span><MoreHorizontal size={17} /></div>
-            <ActivityRow image={stories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
-            <ActivityRow image={stories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
-            <ActivityRow image={stories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
+            <ActivityRow image={stories[3]?.avatar ?? previewStories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
+            <ActivityRow image={stories[4]?.avatar ?? previewStories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
+            <ActivityRow image={stories[2]?.avatar ?? previewStories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
           </div>
         </aside>
       </div>
@@ -296,6 +300,7 @@ function AdminView({ onNotice }: { onNotice: (message: string) => void }) {
   useEffect(() => { void refresh() }, [])
   async function toggleFlag(flag: Record<string, unknown>) {
     const next = !Boolean(flag.enabled)
+    if (!window.confirm('تأكيد تغيير حالة هذه الميزة؟')) return
     const { error } = await supabase.from('feature_flags').update({ enabled: next }).eq('id', flag.id)
     if (error) { onNotice(error.message); return }
     setFlags((current) => current.map((item) => item.id === flag.id ? { ...item, enabled: next } : item))
@@ -371,10 +376,12 @@ function StoreView({ onNotice }: { onNotice: (message: string) => void }) {
 
   async function claim(task: StudentStoreTask) {
     if (busyTask) return
+    if (!window.confirm('تأكيد المطالبة بالمكافأة؟')) return
     setBusyTask(task.id)
     try {
       const balance = await claimStudentStoreTask(task.id)
       setWallet((current) => ({ ...current, diamonds: balance }))
+      if (labMode) await refresh()
       onNotice(`تمت المطالبة بالمكافأة. رصيدك الآن ${balance} ♦`)
     } catch (error) { onNotice((error as Error).message || 'المهمة غير جاهزة للمطالبة بعد.') }
     finally { setBusyTask(null) }
@@ -382,6 +389,8 @@ function StoreView({ onNotice }: { onNotice: (message: string) => void }) {
 
   async function buyWithDiamonds(product: StudentStoreProduct) {
     if (busyProduct) return
+    if (!window.confirm('تأكيد شراء ' + product.name + '؟')) return
+    if (labMode) { try { lab.buy(product.id); await refresh(); onNotice('تم الشراء التجريبي محليًا.') } catch(error) { onNotice((error as Error).message) }; return }
     setBusyProduct(product.id)
     try {
       const { data: order, error: orderError } = await supabase.rpc('create_store_order', { p_product_id: product.id, p_payment_method: 'diamonds' })

@@ -1,0 +1,55 @@
+name: Build and deploy Student Lab
+on:
+  push:
+    branches: [student-web-lab]
+    paths:
+      - 'web/**'
+      - '.github/workflows/student-web-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: student-web-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    if: github.ref == 'refs/heads/student-web-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@11.25.0
+      - name: Install dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: Test isolated data layer
+        working-directory: web
+        run: pnpm run test:lab
+      - name: Build isolated lab
+        working-directory: web
+        run: pnpm run build:lab
+      - name: Verify production endpoint absent
+        run: |
+          if grep -R -F 'mlcbixsyizsuxxfjwrym.supabase.co' web/dist; then
+            echo 'Production endpoint included in lab bundle'; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Student-Web-Lab
+          path: web/dist
+          if-no-files-found: error
+      - name: Deploy independent Cloudflare Pages lab
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::Cloudflare credentials are missing. Build artifact is available without deployment."
+            exit 0
+          fi
+          npx --yes wrangler@4.177.0 pages project create student-learning-lab --production-branch student-web-lab || true
+          npx --yes wrangler@4.177.0 pages deploy web/dist --project-name student-learning-lab --branch student-web-lab

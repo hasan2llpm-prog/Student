@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+const server = await createServer({ mode:'lab', server:{middlewareMode:true}, appType:'custom' })
+try {
+ const { labMode, labUser } = await server.ssrLoadModule('/src/lib/labData.ts')
+ const api = await server.ssrLoadModule('/src/lib/studentData.ts')
+ assert.equal(labMode,true)
+ const home = await api.loadStudentHome(labUser)
+ assert.equal(home.source,'preview')
+ const post=home.posts[0].id
+ await api.setStudentPostLiked(post,true)
+ assert.ok((await api.loadStudentHome(labUser)).likedIds.includes(post))
+ await api.setStudentPostLiked(post,false)
+ assert.ok(!(await api.loadStudentHome(labUser)).likedIds.includes(post))
+ await api.addStudentComment(post,'تعليق محلي')
+ assert.equal((await api.loadStudentComments(post)).at(-1).content,'تعليق محلي')
+ const chat=(await api.loadStudentConversations())[0]
+ await api.sendStudentMessage(chat.id,'رسالة محلية')
+ assert.equal((await api.loadStudentMessages(chat.id)).at(-1).body,'رسالة محلية')
+ const first=await api.loadStudentVocabulary()
+ await api.completeStudentVocabulary(first.sequence)
+ const next=await api.loadStudentVocabulary()
+ assert.equal(next.words.length,first.words.length-1)
+ assert.ok(next.progressPercent>first.progressPercent)
+ await assert.rejects(()=>api.completeStudentVocabulary(first.sequence))
+ const store=await api.loadStudentStore()
+ await api.claimStudentStoreTask(store.tasks[0].id)
+ assert.equal((await api.loadStudentStore()).wallet.diamonds,store.wallet.diamonds+store.tasks[0].rewardDiamonds)
+ await assert.rejects(()=>api.claimStudentStoreTask(store.tasks[0].id))
+ assert.equal(await api.translateWithStudentAi('hello'),'مرحبًا')
+ await assert.rejects(()=>api.translateWithStudentAi('not in fixture'))
+ const { supabase }=await server.ssrLoadModule('/src/lib/supabase.ts')
+ assert.equal(supabase.supabaseUrl,'https://student-lab.invalid')
+ const blocked=await supabase.from('profiles').select('id')
+ assert.ok(blocked.error)
+ assert.match(blocked.error.message,/Network access blocked/)
+ console.log('PASS — local social, vocabulary, wallet, translation and network isolation')
+} finally { await server.close() }
