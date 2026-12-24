@@ -1,6 +1,11 @@
 -- Beta-only RPCs. Apply only to an explicitly authorized database. Does not
 -- replace the Stable app's paid/verified student_create_social_room contract.
 begin;
+-- Safe on the legacy schema or after social_admin adds NOT NULL permission columns.
+alter table public.student_social_rooms
+ add column if not exists members_can_text boolean,
+ add column if not exists members_can_media boolean,
+ add column if not exists members_can_files boolean;
 create or replace function public.student_create_social_room_beta_v2(
   p_kind text,p_name text,p_description text default '',p_public boolean default true)
 returns uuid language plpgsql security definer set search_path=public,pg_temp as $$
@@ -14,8 +19,8 @@ begin
   end if;
   if kind_value not in ('group','channel') then raise exception 'room_kind_invalid'; end if;
   if char_length(name_value) not between 2 and 100 then raise exception 'room_name_required'; end if;
-  insert into public.student_social_rooms(owner_id,kind,name,description,is_public)
-    values(uid,kind_value,name_value,left(trim(coalesce(p_description,'')),1000),coalesce(p_public,true))
+  insert into public.student_social_rooms(owner_id,kind,name,description,is_public,members_can_text,members_can_media,members_can_files)
+    values(uid,kind_value,name_value,left(trim(coalesce(p_description,'')),1000),coalesce(p_public,true),kind_value='group',kind_value='group',kind_value='group')
     returning id into rid;
   insert into public.student_social_room_members(room_id,user_id,member_role)
     values(rid,uid,'owner');
@@ -110,7 +115,10 @@ begin
    if not exists(select 1 from public.student_social_room_messages where room_id=p_thread and id=p_message and deleted_at is null) then raise exception 'message_not_found'; end if;
    insert into public.student_social_room_beta_pins(room_id,message_id) values(p_thread,p_message) on conflict(room_id) do update set message_id=excluded.message_id;
  elsif p_kind='direct' then
-   if not exists(select 1 from public.chat_members where conversation_id=p_thread and user_id=auth.uid() and not is_banned and role in ('owner','admin')) then raise exception 'ADMIN_ONLY' using errcode='42501'; end if;
+   if not exists(select 1 from public.chat_members m join public.chat_conversations c on c.id=m.conversation_id
+     join auth.users u on u.id=m.user_id where m.conversation_id=p_thread and m.user_id=auth.uid() and not m.is_banned
+       and (u.banned_until is null or u.banned_until<=now()) and (c.kind='direct' or m.role in ('owner','admin')))
+   then raise exception 'not_chat_member' using errcode='42501'; end if;
    if p_message is not null and not exists(select 1 from public.chat_messages where conversation_id=p_thread and id=p_message and deleted_at is null) then raise exception 'message_not_found'; end if;
    update public.chat_conversations set pinned_message_id=p_message where id=p_thread;
  else raise exception 'invalid_chat_kind'; end if;
@@ -170,7 +178,8 @@ begin
  permitted:=case when typ='text' then coalesce((room_data->>'members_can_text')::boolean,room_data->>'kind'='group') when typ in ('image','video','audio') then coalesce((room_data->>'members_can_media')::boolean,room_data->>'kind'='group') else coalesce((room_data->>'members_can_files')::boolean,room_data->>'kind'='group') end;
  if member_role_value not in ('owner','admin') and not permitted then raise exception 'room_post_permission_denied' using errcode='42501'; end if;
  if typ='text' and trim(coalesce(p_body,''))='' then raise exception 'empty_message'; end if;
- if typ<>'text' and (p_media_url is null or p_media_url !~ '^https://') then raise exception 'missing_attachment'; end if;
+ if typ<>'text' then raise exception 'private_attachment_required'; end if;
+ if p_media_url is not null or p_file_name is not null or p_file_size is not null then raise exception 'invalid_text_attachment'; end if;
  if p_file_size is not null and p_file_size not between 1 and 104857600 then raise exception 'invalid_file_size'; end if;
  if p_reply_to is not null and not exists(select 1 from public.student_social_room_messages where id=p_reply_to and room_id=p_room and deleted_at is null) then raise exception 'invalid_reply'; end if;
  insert into public.student_social_room_messages(room_id,sender_id,body,message_type,media_url,file_name,reply_to,file_size)
@@ -225,5 +234,16 @@ do $$ begin
   alter publication supabase_realtime add table public.student_chat_typing_beta;
  end if;
 end $$;
+
+-- Reply validation for Beta direct text; the old Stable send RPC did not verify reply boundaries.
+create or replace function public.student_send_text_chat_beta_v1(p_conversation uuid,p_body text,p_reply_to uuid default null)
+returns uuid language plpgsql security definer set search_path=public,pg_temp as $reply$
+begin
+ if auth.uid() is null or not public.student_is_chat_member(p_conversation,auth.uid()) then raise exception 'not_chat_member' using errcode='42501'; end if;
+ if p_reply_to is not null and not exists(select 1 from public.chat_messages where conversation_id=p_conversation and id=p_reply_to and deleted_at is null) then raise exception 'invalid_reply'; end if;
+ return public.student_send_message(p_conversation,p_body,p_reply_to,'text',null,null,null);
+end $reply$;
+revoke all on function public.student_send_text_chat_beta_v1(uuid,text,uuid) from public,anon;
+grant execute on function public.student_send_text_chat_beta_v1(uuid,text,uuid) to authenticated;
 
 commit;

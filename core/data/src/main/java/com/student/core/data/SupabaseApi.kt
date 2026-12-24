@@ -1414,6 +1414,123 @@ class SupabaseApi {
         Unit
     }
 
+    // Beta attachments deliberately use a separate private bucket; never fall back to public chat-media.
+    private val betaChatBucket = "student-beta-chat-private-v1"
+    private val betaChatPrefix = "beta-chat-private://"
+    val betaChatAttachmentMaxBytes:Long get() = 20L*1024L*1024L
+    private val betaChatPathPattern = Regex("^(direct|room)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]{1,8}$")
+    fun isPrivateBetaChatMedia(reference:String):Boolean=reference.startsWith(betaChatPrefix)
+    fun isLegacyChatMedia(reference:String):Boolean = isTrustedChatPublicMedia(reference,setOf("chat-media"))
+    fun isTrustedChatPreviewMedia(reference:String):Boolean = isTrustedChatPublicMedia(reference,setOf("chat-media","reels","community","post-media"))
+    private fun isTrustedChatPublicMedia(reference:String,allowedBuckets:Set<String>):Boolean=runCatching {
+        val base=java.net.URI(StudentConfig.SUPABASE_URL)
+        val uri=java.net.URI(reference)
+        val path=uri.rawPath.orEmpty()
+        val prefix="/storage/v1/object/public/"
+        val bucket=path.removePrefix(prefix).substringBefore('/')
+        uri.scheme=="https" && uri.host==base.host && (uri.port==-1||uri.port==443) && uri.rawUserInfo==null &&
+          uri.rawFragment==null && uri.rawQuery==null && path.startsWith("$prefix$bucket/") && bucket in allowedBuckets && path.length>prefix.length+bucket.length+1 &&
+          !path.lowercase().contains("%2e") && !path.lowercase().contains("%2f") && !path.lowercase().contains("%5c") &&
+          path.split('/').none{it==".."||it=="."||it.contains('\\')}
+    }.getOrDefault(false)
+    fun chatMediaReferenceAllowed(reference:String,kind:String?,threadId:String?):Boolean {
+        if(isLegacyChatMedia(reference))return true
+        if(kind !in setOf("direct","room") || threadId.isNullOrBlank() || !isPrivateBetaChatMedia(reference))return false
+        val path=reference.removePrefix(betaChatPrefix)
+        return path.matches(betaChatPathPattern) && path.startsWith("$kind/$threadId/")
+    }
+
+    /** Mint short-lived URLs only for known project storage and the exact displayed thread. */
+    fun resolveChatMedia(session:StudentSession,reference:String,kind:String?,threadId:String?):Result<String> = runCatching {
+        require(chatMediaReferenceAllowed(reference,kind,threadId)) { "رابط المرفق غير موثوق أو لا يخص المحادثة." }
+        if(isLegacyChatMedia(reference))return@runCatching reference
+        val path=reference.removePrefix(betaChatPrefix)
+        val base=StudentConfig.SUPABASE_URL.trimEnd('/')
+        val request=Request.Builder().url("$base/storage/v1/object/sign/$betaChatBucket/$path")
+          .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+          .post(JSONObject().put("expiresIn",120).toString().toRequestBody(jsonType)).build()
+        val signed=client.newCall(request).execute().use{response->
+            if(!response.isSuccessful)error("تعذر فتح المرفق الخاص أو لم تعد تملك صلاحية الوصول.")
+            val payload=JSONObject(response.body?.string().orEmpty())
+            payload.optString("signedURL").ifBlank{payload.optString("signedUrl")}
+        }
+        val absolute=when{
+            signed.startsWith("/object/sign/") -> "$base/storage/v1$signed"
+            signed.startsWith("/storage/v1/object/sign/") -> "$base$signed"
+            else -> signed
+        }
+        val uri=java.net.URI(absolute);val project=java.net.URI(base)
+        require(uri.scheme=="https" && uri.host==project.host && (uri.port==-1||uri.port==443) && uri.rawUserInfo==null && uri.rawFragment==null &&
+          uri.rawPath=="/storage/v1/object/sign/$betaChatBucket/$path" && uri.rawQuery.orEmpty().startsWith("token=")){"رابط المرفق الخاص غير صالح."}
+        absolute
+    }
+
+    private fun betaChatUploadMime(type:String,declared:String,filename:String):Pair<String,String> {
+        val byExtension=mapOf(
+          "jpg" to "image/jpeg","jpeg" to "image/jpeg","png" to "image/png","webp" to "image/webp","gif" to "image/gif",
+          "mp4" to if(type=="audio")"audio/mp4" else "video/mp4","m4a" to "audio/mp4","webm" to if(type=="audio")"audio/webm" else "video/webm",
+          "mp3" to "audio/mpeg","ogg" to "audio/ogg","pdf" to "application/pdf","txt" to "text/plain",
+          "doc" to "application/msword","ppt" to "application/vnd.ms-powerpoint",
+          "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation")
+        val ext=filename.substringAfterLast('.', "").lowercase()
+        val given=declared.substringBefore(';').lowercase().trim()
+        val mime=given.takeIf{it in byExtension.values && (type=="file"&&!it.startsWith("image/")&&!it.startsWith("video/")&&!it.startsWith("audio/") || it.startsWith("$type/"))}
+            ?:byExtension[ext]?.takeIf{type=="file"&&!it.startsWith("image/")&&!it.startsWith("video/")&&!it.startsWith("audio/") || it.startsWith("$type/")}
+            ?:error("نوع الملف غير مدعوم في المراسلة الخاصة.")
+        val chosen=ext.takeIf{byExtension[it]==mime} ?: byExtension.entries.first{it.value==mime}.key
+        return mime to chosen
+    }
+
+    /** Stream the file, then commit server-verified object metadata. The reference is stable, never a public URL. */
+    fun sendBetaPrivateChatFile(session:StudentSession,kind:String,threadId:String,file:File,displayName:String,type:String,mimeType:String,replyTo:String?=null):Result<Unit> = runCatching {
+        require(kind in setOf("direct","room") && type in setOf("image","video","audio","file"))
+        val target=java.util.UUID.fromString(threadId).toString()
+        val sender=java.util.UUID.fromString(session.userId).toString()
+        require(file.exists() && file.length() in 1L..betaChatAttachmentMaxBytes){"الحد الأقصى للملف الخاص 20 MB."}
+        val title=displayName.trim().take(255).ifBlank{"مرفق"}
+        val (mime,extension)=betaChatUploadMime(type,mimeType,title)
+        val path="$kind/$target/$sender/${java.util.UUID.randomUUID()}.$extension"
+        var committed=false
+        try {
+            // Stream using the existing standard Storage upload. It does NOT produce a public URL in this path.
+            try { uploadObjectFileStandard(session,betaChatBucket,path,file,mime) }
+            catch(failure:Throwable){throw IllegalStateException("تعذر الرفع الخاص. تأكد من تفعيل تخزين Beta الخاص وصلاحياتك؛ لم يُرسل الملف إلى التخزين العام.",failure)}
+            val raw=rpcRaw(session,"student_send_private_chat_media_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)
+                .put("p_object",path).put("p_type",type).put("p_file_name",title).put("p_file_size",file.length()).put("p_reply_to",replyTo?:JSONObject.NULL))
+            require(runCatching{java.util.UUID.fromString(raw.trim().trim('"'))}.isSuccess){"تعذر تأكيد إرسال المرفق الخاص."}
+            committed=true
+        } finally {
+            // RLS refuses to delete a referenced file even if the final HTTP response was lost.
+            if(!committed)deleteObject(session,betaChatBucket,path)
+        }
+        Unit
+    }
+
+    /** Forwarding private media requires a fresh owned object in the new thread, not sharing its old signed URL. */
+    fun forwardBetaChatAttachment(session:StudentSession,sourceKind:String,sourceThread:String,targetKind:String,targetThread:String,
+        reference:String,type:String,displayName:String?,expectedSize:Long?,cacheDirectory:File):Result<Unit> = runCatching {
+        val resolved=resolveChatMedia(session,reference,sourceKind,sourceThread).getOrThrow()
+        val temp=File.createTempFile("student_chat_forward_",".tmp",cacheDirectory)
+        try {
+            val noRedirects=client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+            val request=Request.Builder().url(resolved).get().build()
+            val declared=noRedirects.newCall(request).execute().use{response->
+                require(response.isSuccessful){"تعذر تحميل المرفق لإعادة توجيهه."}
+                val body=response.body?:error("الملف فارغ.")
+                require(body.contentLength()<=betaChatAttachmentMaxBytes){"الحد الأقصى 20 MB."}
+                body.byteStream().use{input->temp.outputStream().use{output->
+                    val buffer=ByteArray(32768);var count=0L
+                    while(true){val n=input.read(buffer);if(n<0)break;count+=n;require(count<=betaChatAttachmentMaxBytes);output.write(buffer,0,n)}
+                    require(count>0L && (expectedSize==null||expectedSize<=0L||count==expectedSize)){"لم يكتمل تنزيل المرفق."}
+                }}
+                body.contentType()?.toString().orEmpty()
+            }
+            val filename=displayName?.takeIf{it.isNotBlank()} ?: reference.substringAfterLast('/').substringBefore('?')
+            sendBetaPrivateChatFile(session,targetKind,targetThread,temp,filename,type,declared).getOrThrow()
+        } finally { temp.delete() }
+    }
+
     fun markConversationRead(session: StudentSession, conversationId: String): Result<Unit> = runCatching {
         rpcRaw(session, "student_mark_conversation_read", JSONObject().put("p_conversation", conversationId))
         Unit
@@ -1435,15 +1552,8 @@ class SupabaseApi {
 
 
     fun sendMessageReply(session: StudentSession, conversationId: String, bodyText: String, replyTo: String): Result<Unit> = runCatching {
-        val args = JSONObject()
-            .put("p_conversation", conversationId)
-            .put("p_body", bodyText)
-            .put("p_reply_to", replyTo)
-            .put("p_message_type", "text")
-            .put("p_media_url", JSONObject.NULL)
-            .put("p_file_name", JSONObject.NULL)
-            .put("p_file_size", JSONObject.NULL)
-        rpcRaw(session, "student_send_message", args)
+        try { rpcRaw(session,"student_send_text_chat_beta_v1",JSONObject().put("p_conversation",conversationId).put("p_body",bodyText).put("p_reply_to",replyTo)) }
+        catch(failure:Throwable){if(missingChatBetaRpc(failure))error("الردود الآمنة بانتظار تفعيل تحديث الخادم.")else throw failure}
         Unit
     }
 
@@ -1664,7 +1774,7 @@ class SupabaseApi {
     fun sendSocialRoomMessage(session: StudentSession, roomId: String, body: String, type: String="text", mediaUrl: String?=null, fileName: String?=null, replyTo: String?=null,fileSize:Long?=null): Result<String> = runCatching {
         val args=JSONObject().put("p_room",roomId).put("p_body",body).put("p_type",type).put("p_media_url",mediaUrl?:JSONObject.NULL).put("p_file_name",fileName?:JSONObject.NULL).put("p_reply_to",replyTo?:JSONObject.NULL)
         val raw=runCatching{rpcRaw(session,"student_send_room_message_beta_v2",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL))}.getOrElse{
-            if(!missingChatBetaRpc(it))throw it
+            if(!missingChatBetaRpc(it) || replyTo!=null || mediaUrl!=null)throw it
             rpcRaw(session,"student_send_social_room_message",args)
         }
         raw.trim().trim('"')

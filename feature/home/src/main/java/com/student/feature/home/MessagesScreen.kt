@@ -439,22 +439,17 @@ fun MessagesScreen(
             busy = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val maxMb = cfg.int("messages.max_upload_mb", 20, 1, 100)
-                    if (bytes.size > maxMb * 1024 * 1024) throw IllegalStateException("الحد الأقصى ${maxMb}MB.")
-                    val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(100).ifBlank { "attachment" }
-                    val path = "${session.userId}/${System.currentTimeMillis()}_$safe"
-                    var committed = false
-                    try {
-                        val url = api.uploadObject(session, "chat-media", path, bytes, mime).getOrThrow()
+                    val maxMb=cfg.int("messages.max_upload_mb",20,1,20)
+                    require(bytes.isNotEmpty()&&bytes.size.toLong()<=maxMb.toLong()*1024*1024){"الحد الأقصى ${maxMb}MB."}
+                    val temporary=File.createTempFile("student_chat_camera_",".tmp",context.cacheDir)
+                    try{
+                        temporary.writeBytes(bytes)
                         when {
-                            directTarget != null -> api.sendMediaMessage(session, directTarget.id, url, type, displayName, bytes.size.toLong(), directReplyId).getOrThrow()
-                            roomTarget != null -> api.sendSocialRoomMessage(session, roomTarget.id, "", type, url, displayName, replyId,bytes.size.toLong()).getOrThrow()
-                            else -> throw IllegalStateException("لا توجد محادثة مفتوحة.")
+                            directTarget!=null -> api.sendBetaPrivateChatFile(session,"direct",directTarget.id,temporary,displayName,type,mime,directReplyId).getOrThrow()
+                            roomTarget!=null -> api.sendBetaPrivateChatFile(session,"room",roomTarget.id,temporary,displayName,type,mime,replyId).getOrThrow()
+                            else -> error("لا توجد محادثة مفتوحة.")
                         }
-                        committed = true
-                    } finally {
-                        if (!committed) api.deleteObject(session, "chat-media", path)
-                    }
+                    }finally{temporary.delete()}
                 }
             }
             result.onSuccess {
@@ -497,24 +492,13 @@ fun MessagesScreen(
             busy = true
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val maxMb = cfg.int("messages.max_upload_mb", 20, 1, 100)
-                    val maxBytes = maxMb.toLong() * 1024L * 1024L
-                    require(file.exists() && file.length() > 0L) { "تعذر قراءة الملف." }
-                    require(file.length() <= maxBytes) { "الحد الأقصى ${maxMb}MB." }
-                    val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(100).ifBlank { "attachment" }
-                    val path = "${session.userId}/${System.currentTimeMillis()}_$safe"
-                    val size = file.length()
-                    var committed = false
-                    try {
-                        val url = api.uploadObjectFile(session, "chat-media", path, file, mime).getOrThrow()
-                        when {
-                            directTarget != null -> api.sendMediaMessage(session, directTarget.id, url, type, displayName, size, directReplyId).getOrThrow()
-                            roomTarget != null -> api.sendSocialRoomMessage(session, roomTarget.id, "", type, url, displayName, replyId,size).getOrThrow()
-                            else -> throw IllegalStateException("لا توجد محادثة مفتوحة.")
-                        }
-                        committed = true
-                    } finally {
-                        if (!committed) api.deleteObject(session, "chat-media", path)
+                    val maxMb=cfg.int("messages.max_upload_mb",20,1,20)
+                    require(file.exists()&&file.length()>0L){"تعذر قراءة الملف."}
+                    require(file.length()<=maxMb.toLong()*1024*1024){"الحد الأقصى ${maxMb}MB."}
+                    when {
+                        directTarget!=null -> api.sendBetaPrivateChatFile(session,"direct",directTarget.id,file,displayName,type,mime,directReplyId).getOrThrow()
+                        roomTarget!=null -> api.sendBetaPrivateChatFile(session,"room",roomTarget.id,file,displayName,type,mime,replyId).getOrThrow()
+                        else -> error("لا توجد محادثة مفتوحة.")
                     }
                 }
             }
@@ -546,7 +530,7 @@ fun MessagesScreen(
                 }.getOrNull()?.takeIf { !it.isNullOrBlank() } ?: "attachment"
                 val type = when { mime.startsWith("image/") -> "image"; mime.startsWith("video/") -> "video"; mime.startsWith("audio/") -> "audio"; else -> "file" }
                 pendingAttachment = PendingAttachmentUi(uri = picked, name = displayName, type = type, status = "جارٍ الإرسال…")
-                val maxMb = cfg.int("messages.max_upload_mb", 20, 1, 100)
+                val maxMb = cfg.int("messages.max_upload_mb", 20, 1, 20)
                 val suffix = displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
                     ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                     ?: "bin"
@@ -639,7 +623,7 @@ fun MessagesScreen(
     }
 
     imagePreview?.let { url -> ChatAttachmentViewer(api,session,ChatAttachment(url,"image",url.substringBefore('?').substringAfterLast('/').ifBlank { "student-image.jpg" }),onClose={imagePreview=null},onExternal={}) }
-    filePreview?.let { attachment -> ChatAttachmentViewer(api,session,attachment, onClose={filePreview=null}, onExternal={runCatching{uriHandler.openUri(attachment.url)}}) }
+    filePreview?.let { attachment -> ChatAttachmentViewer(api,session,attachment, onClose={filePreview=null}, onExternal={if(api.isLegacyChatMedia(attachment.url))runCatching{uriHandler.openUri(attachment.url)}}) }
 
     pinnedRoomPreview?.let { room -> AlertDialog(onDismissRequest={pinnedRoomPreview=null},title={Text("الرسالة المثبتة")},text={Text(room.pinnedBody?.takeIf{it.isNotBlank()} ?: room.pinnedFileName.orEmpty())},confirmButton={TextButton(onClick={pinnedRoomPreview=null}){Text("إغلاق")}}) }
     if (attachmentSheetOpen) {
@@ -724,7 +708,7 @@ fun MessagesScreen(
                             modifier = Modifier.clickable {
                                 scope.launch {
                                     busy = true
-                                    val r = withContext(Dispatchers.IO) { api.forwardMessage(session, conv.id, msg) }
+                                    val r = withContext(Dispatchers.IO) { val ref=msg.mediaUrl;if(ref!=null&&msg.messageType in setOf("image","video","audio","file"))api.forwardBetaChatAttachment(session,"direct",msg.conversationId,"direct",conv.id,ref,msg.messageType,msg.fileName,msg.fileSize,context.cacheDir)else if(ref!=null&&!api.isTrustedChatPreviewMedia(ref))Result.failure<Unit>(IllegalArgumentException("رابط المعاينة غير موثوق."))else api.forwardMessage(session,conv.id,msg) }
                                     busy = false
                                     r.onSuccess { forwardMessage = null; error = "تمت إعادة توجيه الرسالة." }.onFailure { error = it.message }
                                 }
@@ -745,10 +729,10 @@ fun MessagesScreen(
             text = { LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 if (conversations.isNotEmpty()) item { Text("المحادثات", fontWeight = FontWeight.Black, modifier = Modifier.padding(8.dp)) }
                 items(conversations, key={"c-"+it.id}) { conv -> ListItem(headlineContent={Text(conv.title)},leadingContent={StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,36.dp)},modifier=Modifier.clickable {
-                    scope.launch { busy=true; val r=withContext(Dispatchers.IO){ val mediaUrl = target.mediaUrl; if(mediaUrl != null) api.sendMediaMessage(session,conv.id,mediaUrl,target.messageType,target.fileName,target.fileSize?:0L) else api.sendMessage(session,conv.id,target.body) }; busy=false; r.onSuccess{forwardRoomMessage=null;error="تمت إعادة التوجيه."}.onFailure{error=it.message} }
+                    scope.launch { busy=true; val r=withContext(Dispatchers.IO){ val mediaUrl = target.mediaUrl; if(mediaUrl != null) api.forwardBetaChatAttachment(session,"room",target.roomId,"direct",conv.id,mediaUrl,target.messageType,target.fileName,target.fileSize,context.cacheDir) else api.sendMessage(session,conv.id,target.body) }; busy=false; r.onSuccess{forwardRoomMessage=null;error="تمت إعادة التوجيه."}.onFailure{error=it.message} }
                 }) }
                 if (rooms.isNotEmpty()) item { Text("القنوات والمجموعات", fontWeight = FontWeight.Black, modifier = Modifier.padding(8.dp)) }
-                items(rooms, key={"r-"+it.id}) { room -> ListItem(headlineContent={Text(room.name)},modifier=Modifier.clickable { scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.forwardSocialRoomMessage(session,room.id,target)}; busy=false; r.onSuccess{forwardRoomMessage=null;error="تمت إعادة التوجيه."; if(currentRoom?.id==room.id)loadRoomMessages(room,true)}.onFailure{error=it.message} } }) }
+                items(rooms, key={"r-"+it.id}) { room -> ListItem(headlineContent={Text(room.name)},modifier=Modifier.clickable { scope.launch { busy=true; val r=withContext(Dispatchers.IO){target.mediaUrl?.let{ref->api.forwardBetaChatAttachment(session,"room",target.roomId,"room",room.id,ref,target.messageType,target.fileName,target.fileSize,context.cacheDir)} ?: api.forwardSocialRoomMessage(session,room.id,target)}; busy=false; r.onSuccess{forwardRoomMessage=null;error="تمت إعادة التوجيه."; if(currentRoom?.id==room.id)loadRoomMessages(room,true)}.onFailure{error=it.message} } }) }
             } },
             confirmButton = {}, dismissButton = { TextButton(onClick={forwardRoomMessage=null}){Text("إلغاء")} }
         )
@@ -830,7 +814,7 @@ fun MessagesScreen(
             api=api, room=currentRoom!!, messages=roomMessages, session=session, input=input, onInput=::updateDraft, busy=busy,error=error,typingNames=activeTypers.map{it.fullName}.filter{it.isNotBlank()},listState=listState,loadingOlder=roomHistory.loadingOlder,canLoadOlder=roomHistory.canLoadOlder,onLoadOlder=::loadOlderRoom,
             replying=replyingRoomMessage, editing=editingRoomMessage, recording=recording, pendingAttachment=pendingAttachment,
             onBack=::closeActiveChat,
-            onPinned={ val room=currentRoom;if(room!=null){val url=room.pinnedMediaUrl;if(url!=null)filePreview=ChatAttachment(url,room.pinnedMessageType?:"file",room.pinnedFileName.orEmpty())else pinnedRoomPreview=room} },
+            onPinned={ val room=currentRoom;if(room!=null){val url=room.pinnedMediaUrl;if(url!=null)filePreview=ChatAttachment(url,room.pinnedMessageType?:"file",room.pinnedFileName.orEmpty(),threadKind="room",threadId=room.id)else pinnedRoomPreview=room} },
             onPin={ message -> val room=currentRoom;if(room!=null)scope.launch{withContext(Dispatchers.IO){api.pinChatMessage(session,room.id,message?.id,"room")}.onSuccess{if(currentRoom?.id==room.id){currentRoom=room.copy(pinnedMessageId=message?.id,pinnedBody=message?.body,pinnedMediaUrl=message?.mediaUrl,pinnedMessageType=message?.messageType,pinnedFileName=message?.fileName);loadRooms(true)}}.onFailure{error=it.message}} },
             onAddMember={addMemberOpen=true},
             onManage={ roomManageOpen=true; scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,currentRoom!!.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
@@ -1006,7 +990,7 @@ private fun MessagesHomeList(
                 }
                 val mine=m.senderId==session.userId
                 val replied=messages.firstOrNull{it.id==m.replyTo}
-                MessageBubble(api,session,m,mine,replied,onOpenReel,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,if(conv.myRole in setOf("admin","owner")) onPin else null)
+                MessageBubble(api,session,m,mine,replied,onOpenReel,onOpenImage,onOpenFile,onReply,onForward,onEdit,onDelete,if(conv.kind=="direct"||conv.myRole in setOf("admin","owner")) onPin else null)
             }
         }
         replying?.let{ActionPreview("رد على رسالة",it.body.ifBlank{it.fileName?:"مرفق"},onCancelAction)}
@@ -1089,8 +1073,10 @@ private fun MessagesHomeList(
                         (replied?.let{it.body.ifBlank{it.fileName?:"مرفق"}} ?: m.replyBody)?.let{Text("↪ $it",fontSize=11.sp,color=metaColor,maxLines=2)}
                         if(m.body.isNotBlank())Text(m.body,fontSize=cfg.int("messages.room_message_font_sp",15,11,22).sp,color=bodyColor)
                         m.mediaUrl?.let{url->
-                            if(m.messageType=="image") AsyncImage(url,"صورة",Modifier.widthIn(max=260.dp).heightIn(min=110.dp,max=300.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenImage(url)},contentScale=ContentScale.Crop)
-                            else ChatAttachmentCard(session,ChatAttachment(url,m.messageType,m.fileName.orEmpty(),m.fileSize),bodyColor,onOpenFile)
+                            val attachment=ChatAttachment(url,m.messageType,m.fileName.orEmpty(),m.fileSize,"room",m.roomId)
+                            if(m.messageType=="image"&&api.isLegacyChatMedia(url)) AsyncImage(url,"صورة",Modifier.widthIn(max=260.dp).heightIn(min=110.dp,max=300.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenFile(attachment)},contentScale=ContentScale.Crop)
+                            else if(api.chatMediaReferenceAllowed(url,"room",m.roomId))ChatAttachmentCard(api,session,attachment,bodyColor,onOpenFile)
+                            else Text("مرفق غير موثوق أو غير متاح",color=metaColor,fontSize=12.sp)
                         }
                         Row(verticalAlignment=Alignment.CenterVertically){
                             Text(prettyTime(m.createdAt),fontSize=11.sp,color=metaColor)
@@ -1174,7 +1160,7 @@ private fun MessagesHomeList(
                             color=MaterialTheme.colorScheme.inverseSurface
                         ){
                             Column {
-                                if(!m.mediaUrl.isNullOrBlank()) AsyncImage(
+                                if(api.isTrustedChatPreviewMedia(m.mediaUrl.orEmpty())) AsyncImage(
                                     m.mediaUrl,"Reel",
                                     Modifier.fillMaxWidth().height(180.dp),
                                     contentScale=ContentScale.Crop
@@ -1195,9 +1181,11 @@ private fun MessagesHomeList(
                     } else {
                         if(m.body.isNotBlank())Text(m.body,fontSize=15.sp,color=bubbleText)
                         m.mediaUrl?.let{url->
-                            if(m.messageType.lowercase()=="image")
-                                AsyncImage(url,"صورة",Modifier.widthIn(max=270.dp).heightIn(min=100.dp,max=320.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenImage(url)},contentScale=ContentScale.Crop)
-                            else ChatAttachmentCard(session,ChatAttachment(url,m.messageType,m.fileName.orEmpty(),m.fileSize),bubbleText,onOpenFile)
+                            val attachment=ChatAttachment(url,m.messageType,m.fileName.orEmpty(),m.fileSize,"direct",m.conversationId)
+                            if(m.messageType.lowercase()=="image"&&api.isLegacyChatMedia(url))
+                                AsyncImage(url,"صورة",Modifier.widthIn(max=270.dp).heightIn(min=100.dp,max=320.dp).clip(RoundedCornerShape(12.dp)).clickable{onOpenFile(attachment)},contentScale=ContentScale.Crop)
+                            else if(api.chatMediaReferenceAllowed(url,"direct",m.conversationId))ChatAttachmentCard(api,session,attachment,bubbleText,onOpenFile)
+                            else Text("مرفق غير موثوق أو غير متاح",color=metaColor,fontSize=12.sp)
                         }
                     }
                 }

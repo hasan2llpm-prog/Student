@@ -44,7 +44,7 @@ import java.net.URL
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
-internal data class ChatAttachment(val url: String,val type: String,val name: String,val sizeBytes: Long?=null) {
+internal data class ChatAttachment(val url: String,val type: String,val name: String,val sizeBytes: Long?=null,val threadKind:String?=null,val threadId:String?=null) {
     val filename: String get()=name.ifBlank{Uri.parse(url).lastPathSegment.orEmpty().ifBlank{"مرفق"}}
     val extension:String get()=filename.substringAfterLast('.', "").lowercase()
     val mime:String get()=MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
@@ -52,7 +52,7 @@ internal data class ChatAttachment(val url: String,val type: String,val name: St
 }
 
 private fun sha256(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString(""){"%02x".format(it)}
-private const val CHAT_ATTACHMENT_LIMIT=100L*1024*1024
+private const val CHAT_ATTACHMENT_LIMIT=20L*1024*1024
 private const val CHAT_CACHE_LIMIT=300L*1024*1024
 
 /** Cached objects live in private app storage, scoped to the signed-in account. */
@@ -63,13 +63,15 @@ private fun cacheFile(context: Context, userId:String, attachment: ChatAttachmen
 }
 
 /** Download streamed to disk with cancellation, byte limit, progress and atomic rename. */
-private suspend fun cacheAttachment(context: Context,userId:String,attachment:ChatAttachment,progress:suspend (Float?)->Unit):File = withContext(Dispatchers.IO) {
-    require(Uri.parse(attachment.url).scheme=="https"){"رابط المرفق غير مدعوم."}
-    val target=cacheFile(context,userId,attachment)
+private suspend fun cacheAttachment(context: Context,api:SupabaseApi,session:StudentSession,attachment:ChatAttachment,progress:suspend (Float?)->Unit):File = withContext(Dispatchers.IO) {
+    require(api.chatMediaReferenceAllowed(attachment.url,attachment.threadKind,attachment.threadId)){"رابط المرفق غير موثوق أو لا يخص المحادثة."}
+    val target=cacheFile(context,session.userId,attachment)
     if(target.exists() && target.length()>0L){target.setLastModified(System.currentTimeMillis());return@withContext target}
     val directory=target.parentFile ?: error("تعذر تجهيز الملف.")
+    // Resolve only when an authorized private object is not already cached. Signed URLs never become cache keys or message data.
+    val resolved=api.resolveChatMedia(session,attachment.url,attachment.threadKind,attachment.threadId).getOrThrow()
+    val connection=URL(resolved).openConnection() as HttpURLConnection
     val temp=File.createTempFile("download_",".part",directory)
-    val connection=URL(attachment.url).openConnection() as HttpURLConnection
     connection.instanceFollowRedirects=false
     connection.connectTimeout=15000;connection.readTimeout=30000
     try {
@@ -107,7 +109,7 @@ private fun readableFileSize(bytes:Long):String=when{
 }
 
 @Composable
-internal fun ChatAttachmentCard(session:StudentSession,attachment:ChatAttachment,textColor:Color,onOpen:(ChatAttachment)->Unit) {
+internal fun ChatAttachmentCard(api:SupabaseApi,session:StudentSession,attachment:ChatAttachment,textColor:Color,onOpen:(ChatAttachment)->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var cached by remember(session.userId,attachment.url){mutableStateOf(cacheFile(context,session.userId,attachment).takeIf{it.exists()&&it.length()>0})}
@@ -116,10 +118,11 @@ internal fun ChatAttachmentCard(session:StudentSession,attachment:ChatAttachment
     var failure by remember(attachment.url){mutableStateOf(false)}
     val open:()->Unit={
         if(!downloading) {
-            if(cached?.exists()==true)onOpen(attachment)
+            if(!api.chatMediaReferenceAllowed(attachment.url,attachment.threadKind,attachment.threadId))failure=true
+            else if(cached?.exists()==true)onOpen(attachment)
             else scope.launch {
                 downloading=true;failure=false;progress=null
-                try{cached=cacheAttachment(context,session.userId,attachment){p->withContext(Dispatchers.Main){progress=p}};onOpen(attachment)}
+                try{cached=cacheAttachment(context,api,session,attachment){p->withContext(Dispatchers.Main){progress=p}};onOpen(attachment)}
                 catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(_:Exception){failure=true}
                 finally{downloading=false}
@@ -172,7 +175,7 @@ internal fun ChatAttachmentViewer(api:SupabaseApi,session:StudentSession,attachm
     DisposableEffect(attachment.url){onDispose{video?.stopPlayback()}}
     LaunchedEffect(attachment.url,retry){
         error=null;progress=null
-        try { file=cacheAttachment(context,session.userId,attachment){p->withContext(Dispatchers.Main){progress=p}};readerOpen=readable && readerActive }
+        try { file=cacheAttachment(context,api,session,attachment){p->withContext(Dispatchers.Main){progress=p}};readerOpen=readable && readerActive }
         catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){error=e.message?:"تعذر فتح المرفق."}
     }
@@ -215,7 +218,7 @@ internal fun ChatAttachmentViewer(api:SupabaseApi,session:StudentSession,attachm
                     }
                 }
                 saveStatus?.let{status->Text(status,Modifier.padding(vertical=8.dp),style=MaterialTheme.typography.labelLarge,color=if(status.startsWith("تم"))MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)}
-                if(local!=null&&!readable&&!image&&!playable)OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
+                if(local!=null&&!readable&&!image&&!playable&&api.isLegacyChatMedia(attachment.url))OutlinedButton(onClick=onExternal){Text("فتح باستخدام تطبيق آخر")}
             }
         }
     }
