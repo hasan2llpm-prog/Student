@@ -11,6 +11,49 @@ insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 create index if not exists beta_chat_private_direct_ref_idx on public.chat_messages(conversation_id,sender_id,media_url) where media_url like 'beta-chat-private://%';
 create index if not exists beta_chat_private_room_ref_idx on public.student_social_room_messages(room_id,sender_id,media_url) where media_url like 'beta-chat-private://%';
 
+-- Readiness is scoped to the actual thread and authenticated members.
+create schema if not exists student_chat_media_private;
+revoke all on schema student_chat_media_private from public,anon,authenticated;
+create table if not exists student_chat_media_private.capabilities(
+ kind text not null check(kind in ('direct','room')),thread_id uuid not null,user_id uuid not null references auth.users(id) on delete cascade,
+ seen_at timestamptz not null default now(),primary key(kind,thread_id,user_id)
+);
+alter table student_chat_media_private.capabilities enable row level security;
+create or replace function student_chat_media_private.ready(p_kind text,p_thread uuid)
+returns boolean language sql stable security definer set search_path='' as $
+ select auth.uid() is not null and public.student_beta_chat_account_allowed() and
+ exists(select 1 from public.student_beta_feature_controls_v1 where scope='beta' and feature_key='chats'
+   and (availability='ACTIVE' or (availability='SCHEDULED' and launch_at<=now()))) and
+ case when p_kind='direct' then
+   exists(select 1 from public.chat_members where conversation_id=p_thread and user_id=auth.uid() and not is_banned)
+   and public.student_beta_chat_can_interact(p_thread)
+   and not exists(select 1 from public.chat_members m where m.conversation_id=p_thread and not m.is_banned
+    and not exists(select 1 from student_chat_media_private.capabilities c where c.kind=p_kind and c.thread_id=p_thread and c.user_id=m.user_id and c.seen_at>now()-interval '30 days'))
+ when p_kind='room' then
+   exists(select 1 from public.student_social_room_members where room_id=p_thread and user_id=auth.uid())
+   and not exists(select 1 from public.student_social_room_members m where m.room_id=p_thread
+    and not exists(select 1 from student_chat_media_private.capabilities c where c.kind=p_kind and c.thread_id=p_thread and c.user_id=m.user_id and c.seen_at>now()-interval '30 days'))
+ else false end
+$;
+revoke all on function student_chat_media_private.ready(text,uuid) from public,anon,authenticated;
+create or replace function public.student_chat_media_ready_beta_v1(p_kind text,p_thread uuid)
+returns boolean language plpgsql security definer set search_path='' as $
+declare uid uuid:=auth.uid();
+begin
+ if uid is null or not public.student_beta_chat_account_allowed() or p_thread is null then return false;end if;
+ if p_kind='direct' then
+  if not exists(select 1 from public.chat_members where conversation_id=p_thread and user_id=uid and not is_banned) then return false;end if;
+ elsif p_kind='room' then
+  if not exists(select 1 from public.student_social_room_members where room_id=p_thread and user_id=uid) then return false;end if;
+ else return false;end if;
+ insert into student_chat_media_private.capabilities(kind,thread_id,user_id) values(p_kind,p_thread,uid)
+ on conflict(kind,thread_id,user_id) do update set seen_at=now()
+ where student_chat_media_private.capabilities.seen_at<now()-interval '5 minutes';
+ return student_chat_media_private.ready(p_kind,p_thread);
+end $;
+revoke all on function public.student_chat_media_ready_beta_v1(text,uuid) from public,anon;
+grant execute on function public.student_chat_media_ready_beta_v1(text,uuid) to authenticated;
+
 -- Object path: direct|room / thread UUID / uploader UUID / random UUID.extension.
 -- Display names and content URLs are never used as storage paths.
 create or replace function public.student_beta_chat_private_acl(p_path text,p_mode text)
@@ -24,18 +67,18 @@ begin
  if not exists(select 1 from auth.users where id=uid and (banned_until is null or banned_until<=now())) then return false; end if;
  ref:='beta-chat-private://'||p_path;
  if kind_value='direct' then
-  is_member:=public.student_is_chat_member(thread_id,uid);
+  is_member:=exists(select 1 from public.chat_members where conversation_id=thread_id and user_id=uid and not is_banned);
   if p_mode='write' then
-   return uploader=uid and is_member and exists(select 1 from public.chat_conversations c join public.chat_members m on m.conversation_id=c.id and m.user_id=uid where c.id=thread_id and not m.is_banned and (c.kind<>'channel' or m.role in ('owner','admin')));
+   return uploader=uid and is_member and student_chat_media_private.ready(kind_value,thread_id) and exists(select 1 from public.chat_conversations c join public.chat_members m on m.conversation_id=c.id and m.user_id=uid where c.id=thread_id and not m.is_banned and (c.kind<>'channel' or m.role in ('owner','admin')));
   end if;
   select exists(select 1 from public.chat_messages where conversation_id=thread_id and sender_id=uploader and media_url like 'beta-chat-private://%' and media_url=ref),
          exists(select 1 from public.chat_messages where conversation_id=thread_id and sender_id=uploader and media_url like 'beta-chat-private://%' and media_url=ref and deleted_at is null)
   into has_reference,has_live_reference;
  else
-  is_member:=public.student_is_social_room_member(thread_id);
+  is_member:=exists(select 1 from public.student_social_room_members where room_id=thread_id and user_id=uid);
   if p_mode='write' then
-   return uploader=uid and is_member and exists(select 1 from public.student_social_rooms r join public.student_social_room_members m on m.room_id=r.id and m.user_id=uid where r.id=thread_id
-    and (m.member_role in ('owner','admin') or coalesce(r.members_can_media,r.kind='group') or coalesce(r.members_can_files,r.kind='group')));
+   return uploader=uid and is_member and student_chat_media_private.ready(kind_value,thread_id) and exists(select 1 from public.student_social_rooms r join public.student_social_room_members m on m.room_id=r.id and m.user_id=uid where r.id=thread_id
+    and (m.member_role in ('owner','admin') or (r.kind='group' and (coalesce(r.members_can_media,true) or coalesce(r.members_can_files,true)))));
   end if;
   select exists(select 1 from public.student_social_room_messages where room_id=thread_id and sender_id=uploader and media_url like 'beta-chat-private://%' and media_url=ref),
          exists(select 1 from public.student_social_room_messages where room_id=thread_id and sender_id=uploader and media_url like 'beta-chat-private://%' and media_url=ref and deleted_at is null)
@@ -110,7 +153,7 @@ begin
    select m.member_role,to_jsonb(r) into member_role_value,room_data from public.student_social_room_members m join public.student_social_rooms r on r.id=m.room_id where m.room_id=p_thread and m.user_id=uid;
    permitted:=case when typ in ('image','video','audio') then coalesce((room_data->>'members_can_media')::boolean,room_data->>'kind'='group')
        else coalesce((room_data->>'members_can_files')::boolean,room_data->>'kind'='group') end;
-   if member_role_value is null or (member_role_value not in ('owner','admin') and not coalesce(permitted,false)) then raise exception 'room_post_permission_denied' using errcode='42501'; end if;
+   if member_role_value is null or (member_role_value not in ('owner','admin') and (room_data->>'kind'='channel' or not coalesce(permitted,false))) then raise exception 'room_post_permission_denied' using errcode='42501'; end if;
    if p_reply_to is not null and not exists(select 1 from public.student_social_room_messages where id=p_reply_to and room_id=p_thread and deleted_at is null) then raise exception 'invalid_reply'; end if;
    select id into rid from public.student_social_room_messages where room_id=p_thread and sender_id=uid and media_url like 'beta-chat-private://%' and media_url=ref and deleted_at is null limit 1;
    if rid is not null then return rid; end if;

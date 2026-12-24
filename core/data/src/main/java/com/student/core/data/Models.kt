@@ -220,7 +220,9 @@ data class MessageItem(
     val readCount: Int = 0,
     val replyTo: String? = null,
     val fileSize: Long? = null,
-    val replyBody: String? = null
+    val replyBody: String? = null,
+    val myReaction: String? = null,
+    val reactionCount: Int = 0
 )
 
 
@@ -317,7 +319,9 @@ data class SocialRoomMessage(
     val createdAt: String,
     val fileSize: Long? = null,
     val readCount: Int? = null,
-    val replyBody: String? = null
+    val replyBody: String? = null,
+    val myReaction: String? = null,
+    val reactionCount: Int = 0
 )
 
 data class EducationStage(

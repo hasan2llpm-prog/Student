@@ -1263,12 +1263,30 @@ class SupabaseApi {
 
     private fun missingChatBetaRpc(error: Throwable): Boolean = error.message.orEmpty().contains("Could not find the function", true)
 
+    // Load aggregated reactions once per page, not two network requests per visible bubble.
+    private fun chatReactionSummaries(session:StudentSession,kind:String,threadId:String,rows:JSONArray):Map<String,Pair<String?,Int>> {
+        if(rows.length()==0)return emptyMap()
+        val ids=JSONArray()
+        for(i in 0 until rows.length())rows.getJSONObject(i).optString("id").takeIf{it.isNotBlank()}?.let{ids.put(it)}
+        return runCatching{
+            val summary=rpcArray(session,"student_chat_reaction_summary_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",threadId).put("p_ids",ids))
+            buildMap<String,Pair<String?,Int>>{for(i in 0 until summary.length()){val r=summary.getJSONObject(i);put(r.getString("message_id"),nullable(r,"my_emoji") to r.optInt("reaction_count"))}}
+        }.getOrDefault(emptyMap())
+    }
+
+    fun sendDirectTextConfirmed(session:StudentSession,conversationId:String,body:String,replyTo:String?=null):Result<String> = runCatching {
+        val args=JSONObject().put("p_conversation",conversationId).put("p_body",body).put("p_reply_to",replyTo?:JSONObject.NULL)
+        val raw=requestJson(session,"rpc/student_send_text_chat_beta_v1","POST",args,null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)
+        java.util.UUID.fromString(raw.trim().trim('"')).toString()
+    }
+
     fun messages(session: StudentSession, conversationId: String, limit: Int = 60, before: String? = null, beforeId: String? = null): Result<List<MessageItem>> = runCatching {
         val args = JSONObject().put("p_conversation", conversationId).put("p_before", before ?: JSONObject.NULL).put("p_limit", limit)
         val arr = runCatching { rpcArray(session, "student_get_messages_beta_v2", JSONObject(args.toString()).put("p_before_id",beforeId ?: JSONObject.NULL)) }.getOrElse {
             if (!missingChatBetaRpc(it)) throw it
             rpcArray(session, "student_get_messages", args)
         }
+        val reactions=chatReactionSummaries(session,"direct",conversationId,arr)
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -1287,7 +1305,9 @@ class SupabaseApi {
                         readCount = intFirst(o, "read_count", "reads"),
                         replyTo = nullableFirst(o, "reply_to", "reply_to_id"),
                         fileSize = o.optLong("file_size", -1L).takeIf { it > 0L },
-                        replyBody = nullable(o, "reply_body")
+                        replyBody = nullable(o, "reply_body"),
+                        myReaction = reactions[o.optString("id")]?.first,
+                        reactionCount = reactions[o.optString("id")]?.second ?: 0
                     )
                 )
             }
@@ -1424,8 +1444,14 @@ class SupabaseApi {
     private val betaChatBucket = "student-beta-chat-private-v1"
     private val betaChatPrefix = "beta-chat-private://"
     val betaChatAttachmentMaxBytes:Long get() = 20L*1024L*1024L
-    // Until an authenticated, server-enforced per-conversation client capability handshake proves all members can read private references.
+    @Deprecated("Use thread-scoped privateChatReady")
     val privateChatUploadsEnabled: Boolean get() = false
+    // Register this compatible client for a specific thread; server checks every member.
+    fun privateChatReady(session:StudentSession,kind:String,threadId:String):Result<Boolean> = runCatching {
+        val raw=requestJson(session,"rpc/student_chat_media_ready_beta_v1","POST",JSONObject().put("p_kind",kind).put("p_thread",threadId),null,timeoutSeconds=8L,allowRetryOnConnectionFailure=false).trim()
+        require(raw=="true"||raw=="false"){"تعذر التحقق من توافق المرفقات."}
+        raw=="true"
+    }
     private val betaChatPathPattern = Regex("^(direct|room)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]{1,8}$")
     fun isPrivateBetaChatMedia(reference:String):Boolean=reference.startsWith(betaChatPrefix)
     fun isLegacyChatMedia(reference:String):Boolean = isTrustedChatPublicMedia(reference,setOf("chat-media"))
@@ -1492,7 +1518,7 @@ class SupabaseApi {
 
     /** Stream the file, then commit server-verified object metadata. The reference is stable, never a public URL. */
     fun sendBetaPrivateChatFile(session:StudentSession,kind:String,threadId:String,file:File,displayName:String,type:String,mimeType:String,replyTo:String?=null):Result<Unit> = runCatching {
-        require(privateChatUploadsEnabled) { "إرسال المرفقات الخاصة متوقف مؤقتًا حتى توافق جميع نسخ المحادثة." }
+        require(privateChatReady(session,kind,threadId).getOrDefault(false)) { "إرسال المرفقات الخاصة يتطلب توافق جميع أعضاء المحادثة مع التحديث." }
         require(kind in setOf("direct","room") && type in setOf("image","video","audio","file"))
         val target=java.util.UUID.fromString(threadId).toString()
         val sender=java.util.UUID.fromString(session.userId).toString()
@@ -1500,18 +1526,18 @@ class SupabaseApi {
         val title=displayName.trim().take(255).ifBlank{"مرفق"}
         val (mime,extension)=betaChatUploadMime(type,mimeType,title)
         val path="$kind/$target/$sender/${java.util.UUID.randomUUID()}.$extension"
-        var committed=false
+        var commitAttempted=false
         try {
             // Stream using the existing standard Storage upload. It does NOT produce a public URL in this path.
-            try { uploadObjectFileStandard(session,betaChatBucket,path,file,mime) }
+            try { if(file.length()>TUS_CHUNK_BYTES)uploadObjectFileResumable(session,betaChatBucket,path,file,mime) else uploadObjectFileStandard(session,betaChatBucket,path,file,mime) }
             catch(failure:Throwable){throw IllegalStateException("تعذر الرفع الخاص. تأكد من تفعيل تخزين Beta الخاص وصلاحياتك؛ لم يُرسل الملف إلى التخزين العام.",failure)}
-            val raw=rpcRaw(session,"student_send_private_chat_media_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)
-                .put("p_object",path).put("p_type",type).put("p_file_name",title).put("p_file_size",file.length()).put("p_reply_to",replyTo?:JSONObject.NULL))
+            commitAttempted=true
+            val raw=requestJson(session,"rpc/student_send_private_chat_media_beta_v1","POST",JSONObject().put("p_kind",kind).put("p_thread",target)
+                .put("p_object",path).put("p_type",type).put("p_file_name",title).put("p_file_size",file.length()).put("p_reply_to",replyTo?:JSONObject.NULL),null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)
             require(runCatching{java.util.UUID.fromString(raw.trim().trim('"'))}.isSuccess){"تعذر تأكيد إرسال المرفق الخاص."}
-            committed=true
         } finally {
-            // RLS refuses to delete a referenced file even if the final HTTP response was lost.
-            if(!committed)deleteObject(session,betaChatBucket,path)
+            // Do not delete after a potentially committed POST, even if the response is lost.
+            if(!commitAttempted)deleteObject(session,betaChatBucket,path)
         }
         Unit
     }
@@ -1519,7 +1545,7 @@ class SupabaseApi {
     /** Forwarding private media requires a fresh owned object in the new thread, not sharing its old signed URL. */
     fun forwardBetaChatAttachment(session:StudentSession,sourceKind:String,sourceThread:String,targetKind:String,targetThread:String,
         reference:String,type:String,displayName:String?,expectedSize:Long?,cacheDirectory:File):Result<Unit> = runCatching {
-        require(privateChatUploadsEnabled) { "إعادة توجيه المرفقات متوقفة مؤقتًا حتى توافق نسخ المحادثة." }
+        require(privateChatReady(session,targetKind,targetThread).getOrDefault(false)) { "إعادة توجيه المرفقات يتطلب توافق أعضاء المحادثة المستهدفة." }
         val resolved=resolveChatMedia(session,reference,sourceKind,sourceThread).getOrThrow()
         val temp=File.createTempFile("student_chat_forward_",".tmp",cacheDirectory)
         try {
@@ -1755,6 +1781,22 @@ class SupabaseApi {
         } }
     }
 
+    /** Free beta creation does not depend on legacy price or verification tables. */
+    fun createFreeSocialRoomBeta(session:StudentSession,requestId:String,kind:String,name:String,description:String,isPublic:Boolean):Result<SocialRoomItem> = runCatching {
+        require(kind in setOf("group","channel") && name.trim().length in 2..100){"room_name_required"}
+        val request=java.util.UUID.fromString(requestId).toString()
+        val args=JSONObject().put("p_request",request).put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic)
+        val raw=try{requestJson(session,"rpc/student_create_free_social_room_beta_v4","POST",args,null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)}
+            catch(failure:Exception){if(missingChatBetaRpc(failure))error("room_creation_unavailable") else throw failure}
+        val row=JSONObject(raw)
+        val id=java.util.UUID.fromString(row.getString("id")).toString()
+        require(row.getString("owner_id")==session.userId && row.getString("member_role")=="owner"){"room_creation_failed"}
+        SocialRoomItem(id=id,ownerId=row.getString("owner_id"),kind=row.getString("kind"),name=row.getString("name"),
+            description=row.optString("description"),avatarUrl=nullable(row,"avatar_url"),username=nullable(row,"username"),
+            isPublic=row.getBoolean("is_public"),memberRole="owner",createdAt=row.getString("created_at"),
+            membersCanText=row.getBoolean("members_can_text"),membersCanMedia=row.getBoolean("members_can_media"),membersCanFiles=row.getBoolean("members_can_files"))
+    }
+
     fun createSocialRoom(session: StudentSession, kind: String, name: String, description: String, isPublic: Boolean=true): Result<String> = runCatching {
         val raw=rpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
     }
@@ -1881,18 +1923,19 @@ class SupabaseApi {
             }else ""
             getArray(session,"student_social_room_messages?select=*&room_id=eq.$roomId&order=created_at.desc,id.desc&limit=${limit.coerceIn(1,200)}$cursor")
         }
+        val reactions=chatReactionSummaries(session,"room",roomId,arr)
         val senders=mutableSetOf<String>();for(i in 0 until arr.length())senders+=arr.getJSONObject(i).optString("sender_id")
         val profiles=profileMap(session,senders.filter{it.isNotBlank()})
         buildList { for(i in 0 until arr.length()){ val o=arr.getJSONObject(i);val sid=o.optString("sender_id");val p=profiles[sid]
             add(SocialRoomMessage(o.optString("id"),roomId,sid,p?.fullName?:"مستخدم",p?.role?:"student",p?.avatarUrl,p?.profileFrameUrl,p?.isVerified?:false,p?.verificationColor,
                 o.optString("body"),o.optString("message_type","text"),nullable(o,"media_url"),nullable(o,"file_name"),nullable(o,"reply_to"),o.optString("created_at"),
-                o.optLong("file_size",-1L).takeIf{it>=0L},o.optInt("read_count",-1).takeIf{it>=0},nullable(o,"reply_body")))
+                o.optLong("file_size",-1L).takeIf{it>=0L},o.optInt("read_count",-1).takeIf{it>=0},nullable(o,"reply_body"),reactions[o.optString("id")]?.first,reactions[o.optString("id")]?.second?:0))
         } }
     }
 
     fun sendSocialRoomMessage(session: StudentSession, roomId: String, body: String, type: String="text", mediaUrl: String?=null, fileName: String?=null, replyTo: String?=null,fileSize:Long?=null): Result<String> = runCatching {
         val args=JSONObject().put("p_room",roomId).put("p_body",body).put("p_type",type).put("p_media_url",mediaUrl?:JSONObject.NULL).put("p_file_name",fileName?:JSONObject.NULL).put("p_reply_to",replyTo?:JSONObject.NULL)
-        val raw=runCatching{rpcRaw(session,"student_send_room_message_beta_v2",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL))}.getOrElse{
+        val raw=runCatching{requestJson(session,"rpc/student_send_room_message_beta_v2","POST",JSONObject(args.toString()).put("p_file_size",fileSize?:JSONObject.NULL),null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)}.getOrElse{
             if(!missingChatBetaRpc(it) || replyTo!=null || mediaUrl!=null)throw it
             rpcRaw(session,"student_send_social_room_message",args)
         }
@@ -2646,6 +2689,11 @@ class SupabaseApi {
             response.request.url.resolve(location)?.toString() ?: location
         }
 
+        if(bucket==betaChatBucket){
+            val upload=java.net.URI(uploadUrl)
+            val allowedHosts=setOf(java.net.URI(directStorageBaseUrl()).host,java.net.URI(StudentConfig.SUPABASE_URL).host)
+            require(upload.scheme=="https"&&upload.host in allowedHosts&&upload.userInfo==null&&(upload.port==-1||upload.port==443)&&upload.path.startsWith("/storage/v1/upload/resumable")){"رابط استكمال الرفع غير صالح."}
+        }
         var offset = tusRemoteOffset(session, uploadUrl).coerceIn(0L, file.length())
         var failures = 0
         while (offset < file.length()) {
@@ -3812,8 +3860,20 @@ class SupabaseApi {
         )
     }
 
+    fun studyRoomAudioReady(session:StudentSession):Result<Boolean> = runCatching {
+        val request=Request.Builder().url("${StudentConfig.SUPABASE_URL}/functions/v1/livekit-room-token")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .post(JSONObject().put("action","study_health").toString().toRequestBody(jsonType)).build()
+        val call=client.newCall(request);call.timeout().timeout(10L,TimeUnit.SECONDS)
+        call.execute().use{response->
+            val body=JSONObject(response.body?.string().orEmpty())
+            if(!response.isSuccessful||!body.optBoolean("ready",false))error("study_livekit_not_configured")
+            true
+        }
+    }
+
     fun voiceRooms(session: StudentSession, query: String = ""): Result<List<VoiceRoomItem>> = runCatching {
-        val raw = rpcRaw(session, "student_study_rooms_list_beta", JSONObject().put("p_query", query.trim()).put("p_limit", 80))
+        val raw = try{requestJson(session,"rpc/student_study_rooms_list_beta","POST",JSONObject().put("p_query",query.trim()).put("p_limit",80),null,timeoutSeconds=12L)}catch(failure:Exception){if(missingChatBetaRpc(failure))error("study_backend_unavailable") else throw failure}
         val arr = if (raw.isBlank()) JSONArray() else JSONArray(raw)
         buildList {
             for (i in 0 until arr.length()) {
@@ -3848,8 +3908,8 @@ class SupabaseApi {
 
     /** Study room lifecycle. No fallback to legacy joins after a password failure. */
     fun createStudyRoom(session: StudentSession, title: String, topic: String, password: String?, expectedPrice: Int): Result<String> = runCatching {
-        val raw = rpcRaw(session, "student_study_room_create_beta", JSONObject().put("p_title",title.trim())
-            .put("p_topic",topic.trim()).put("p_password",password ?: JSONObject.NULL).put("p_expected_price",expectedPrice))
+        val raw = try{requestJson(session,"rpc/student_study_room_create_beta","POST",JSONObject().put("p_title",title.trim())
+            .put("p_topic",topic.trim()).put("p_password",password ?: JSONObject.NULL).put("p_expected_price",expectedPrice),null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)}catch(failure:Exception){if(missingChatBetaRpc(failure))error("study_backend_unavailable") else throw failure}
         raw.trim().trim('"').also { java.util.UUID.fromString(it) }
     }
 

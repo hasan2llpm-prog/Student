@@ -19,10 +19,11 @@ internal const val CHAT_PAGE_SIZE = 20
 
 /** API 24-safe instant ordering, including PostgreSQL's fractional seconds and numeric offsets. */
 private val chatTimePattern=Regex("^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}(?::?\\d{2})?)$")
+private val chatTimeFormatter=object:ThreadLocal<SimpleDateFormat>(){override fun initialValue()=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).apply{isLenient=false}}
 internal fun chatTimestampMicros(value:String):Long? = runCatching {
     val parts=chatTimePattern.matchEntire(value) ?: return@runCatching null
     val zone=parts.groupValues[4].let{if(it.length==3)it+":00" else if(it.length==5)it.substring(0,3)+":"+it.substring(3) else it}
-    val formatter=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).apply { isLenient=false }
+    val formatter=chatTimeFormatter.get() ?: error("formatter")
     val millis=formatter.parse(parts.groupValues[1]+"T"+parts.groupValues[2]+zone)?.time ?: return@runCatching null
     val micros=parts.groupValues[3].padEnd(6,'0').take(6).toLongOrNull() ?: 0L
     millis*1000L+micros
@@ -104,32 +105,32 @@ internal class ChatHistoryCache(context: Context, private val userId: String) {
     }.getOrDefault(emptyList())
     private fun JSONObject.str(name: String): String? = if (has(name) && !isNull(name)) optString(name).takeIf { it.isNotBlank() } else null
 
-    fun saveDirect(id: String, rows: List<MessageItem>) = write("direct",id,(if (rows.isEmpty()) emptyList() else direct(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).filterNot { it.id.startsWith("local-") }.distinctBy { it.id }.takeLast(300).map { m ->
+    @Synchronized fun saveDirect(id: String, rows: List<MessageItem>) = write("direct",id,(if (rows.isEmpty()) emptyList() else direct(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).filterNot { it.id.startsWith("local-") }.distinctBy { it.id }.takeLast(300).map { m ->
         JSONObject().put("id",m.id).put("conversation",m.conversationId).put("sender",m.senderId)
             .put("body",m.body).put("type",m.messageType).put("media",m.mediaUrl ?: JSONObject.NULL)
             .put("file",m.fileName ?: JSONObject.NULL).put("created",m.createdAt)
             .put("edited",m.editedAt ?: JSONObject.NULL).put("deleted",m.deletedAt ?: JSONObject.NULL)
             .put("reads",m.readCount).put("reply",m.replyTo ?: JSONObject.NULL)
-            .put("size",m.fileSize ?: JSONObject.NULL).put("reply_body",m.replyBody ?: JSONObject.NULL)
+            .put("size",m.fileSize ?: JSONObject.NULL).put("reply_body",m.replyBody ?: JSONObject.NULL).put("my_reaction",m.myReaction ?: JSONObject.NULL).put("reaction_count",m.reactionCount)
     })
     fun direct(id: String): List<MessageItem> = read("direct",id) { o ->
         MessageItem(o.optString("id"),o.optString("conversation"),o.optString("sender"),o.optString("body"),o.optString("type","text"),
             o.str("media"),o.str("file"),o.optString("created"),o.str("edited"),o.str("deleted"),o.optInt("reads"),o.str("reply"),
-            o.optLong("size",-1L).takeIf { it>=0 },o.str("reply_body"))
+            o.optLong("size",-1L).takeIf { it>=0 },o.str("reply_body"),o.str("my_reaction"),o.optInt("reaction_count"))
     }
 
-    fun saveRoom(id: String, rows: List<SocialRoomMessage>) = write("room",id,(if (rows.isEmpty()) emptyList() else room(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).distinctBy { it.id }.takeLast(300).map { m ->
+    @Synchronized fun saveRoom(id: String, rows: List<SocialRoomMessage>) = write("room",id,(if (rows.isEmpty()) emptyList() else room(id).filter { chatLessThan(it.createdAt,it.id,rows.first().createdAt,rows.first().id) } + rows).filterNot { it.id.startsWith("local-") }.distinctBy { it.id }.takeLast(300).map { m ->
         JSONObject().put("id",m.id).put("room",m.roomId).put("sender",m.senderId).put("name",m.senderName).put("role",m.senderRole)
             .put("avatar",m.senderAvatarUrl ?: JSONObject.NULL).put("frame",m.senderFrameUrl ?: JSONObject.NULL)
             .put("verified",m.senderVerified).put("color",m.senderVerificationColor ?: JSONObject.NULL)
             .put("body",m.body).put("type",m.messageType).put("media",m.mediaUrl ?: JSONObject.NULL)
             .put("file",m.fileName ?: JSONObject.NULL).put("reply",m.replyTo ?: JSONObject.NULL).put("created",m.createdAt)
-            .put("size",m.fileSize ?: JSONObject.NULL).put("reads",m.readCount ?: JSONObject.NULL).put("reply_body",m.replyBody ?: JSONObject.NULL)
+            .put("size",m.fileSize ?: JSONObject.NULL).put("reads",m.readCount ?: JSONObject.NULL).put("reply_body",m.replyBody ?: JSONObject.NULL).put("my_reaction",m.myReaction ?: JSONObject.NULL).put("reaction_count",m.reactionCount)
     })
     fun room(id: String): List<SocialRoomMessage> = read("room",id) { o ->
         SocialRoomMessage(o.optString("id"),o.optString("room"),o.optString("sender"),o.optString("name"),o.optString("role"),
             o.str("avatar"),o.str("frame"),o.optBoolean("verified"),o.str("color"),o.optString("body"),o.optString("type","text"),
-            o.str("media"),o.str("file"),o.str("reply"),o.optString("created"),o.optLong("size",-1L).takeIf{it>=0L},o.optInt("reads",-1).takeIf{it>=0},o.str("reply_body"))
+            o.str("media"),o.str("file"),o.str("reply"),o.optString("created"),o.optLong("size",-1L).takeIf{it>=0L},o.optInt("reads",-1).takeIf{it>=0},o.str("reply_body"),o.str("my_reaction"),o.optInt("reaction_count"))
     }
 
     fun saveConversations(rows: List<ConversationItem>) = write("conversations","",rows.take(300).map { c ->

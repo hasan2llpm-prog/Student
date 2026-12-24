@@ -36,6 +36,16 @@ Deno.serve(async (req) => {
     if (userError || !userData.user) throw new Error("auth_required");
 
     const { room_id, action = "token" } = await req.json();
+    if (action === "study_health") {
+      // Only a dedicated beta backend/provider may return ready; no credentials,
+      // room names or participant data are returned to the client.
+      if (Deno.env.get("STUDY_SUPABASE_PROJECT_URL")?.replace(/\/$/,"") !== supabaseUrl.replace(/\/$/,""))
+        throw new Error("study_livekit_not_configured");
+      const { error: dbError } = await supabase.rpc("student_study_rooms_list_beta",{p_query:"",p_limit:1});
+      if (dbError) throw new Error("study_backend_unavailable");
+      try { await roomService(provider(true)).listRooms(); } catch { throw new Error("study_livekit_not_configured"); }
+      return Response.json({ready:true},{headers:cors});
+    }
     if (!room_id) throw new Error("room_id_required");
 
     if (action === "end_study_room") {

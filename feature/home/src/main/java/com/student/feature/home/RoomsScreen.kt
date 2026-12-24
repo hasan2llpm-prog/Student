@@ -96,19 +96,30 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
     var tab by remember { mutableStateOf("discover") }
     var error by remember { mutableStateOf<String?>(null) }
     var invalidation by remember { mutableIntStateOf(0) }
+    var backendReady by remember { mutableStateOf(false) }
+    var backendMissing by remember { mutableStateOf(false) }
+    var audioReady by remember { mutableStateOf(false) }
+    var audioError by remember { mutableStateOf<String?>(null) }
+    var audioRetry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(session.userId,backendReady,audioRetry){
+        audioReady=false;audioError=null
+        if(backendReady){
+            withContext(Dispatchers.IO){api.studyRoomAudioReady(session)}.onSuccess{audioReady=it}.onFailure{audioError=friendlyRoomError(it.message)}
+        }
+    }
     var lockedRoom by remember { mutableStateOf<VoiceRoomItem?>(null) }
     var password by remember { mutableStateOf("") }
 
-    DisposableEffect(session.userId) {
-        val connection=api.observeStudyRooms(session) { scope.launch { invalidation++ } }
-        onDispose { connection.close() }
+    DisposableEffect(session.userId,backendReady) {
+        val connection=if(backendReady)api.observeStudyRooms(session) { scope.launch { invalidation++ } } else null
+        onDispose { connection?.close() }
     }
-    LaunchedEffect(session.userId) { while(true){delay(8000);invalidation++} }
+    LaunchedEffect(session.userId,backendMissing) { if(!backendMissing)while(true){delay(15000);invalidation++} }
     LaunchedEffect(query,invalidation) {
         delay(250)
         loading=rooms.isEmpty()
         withContext(Dispatchers.IO){api.voiceRooms(session,query)}
-            .onSuccess{rooms=it;error=null}.onFailure{error=friendlyRoomError(it.message)}
+            .onSuccess{rooms=it;error=null;backendReady=true;backendMissing=false}.onFailure{backendReady=false;backendMissing=it.message.orEmpty().contains("study_backend_unavailable");error=friendlyRoomError(it.message)}
         loading=false
     }
 
@@ -116,7 +127,7 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
             Text("غرف الدراسة المباشرة", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.onBackground, modifier=Modifier.weight(1f))
-            FilledTonalIconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "إنشاء غرفة") }
+            FilledTonalIconButton(enabled=backendReady&&audioReady,onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "إنشاء غرفة") }
         }
         OutlinedTextField(
             value = query, onValueChange = { query = it.take(80) },
@@ -130,6 +141,7 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
             FilterChip(selected=tab=="saved",onClick={tab="saved"},label={Text("غرفي")},modifier=Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(14.dp))
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        audioError?.let{Text(it,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error);TextButton(onClick={audioRetry++}){Text("إعادة فحص خدمة الصوت")}}
         error?.let { Surface(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp),color=MaterialTheme.colorScheme.errorContainer,contentColor=MaterialTheme.colorScheme.onErrorContainer,shape=RoundedCornerShape(16.dp)){Column(Modifier.padding(12.dp)){Text(it,style=MaterialTheme.typography.bodyMedium);TextButton(onClick={invalidation++},modifier=Modifier.heightIn(min=48.dp)){Text("إعادة المحاولة",color=MaterialTheme.colorScheme.onErrorContainer)}}} }
         val visibleRooms = when(tab){
             "saved" -> rooms.filter{it.isSaved}
@@ -139,7 +151,7 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
         LazyColumn(contentPadding = PaddingValues(14.dp, 10.dp, 14.dp, 30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(visibleRooms, key = { it.id }) { room ->
                 Card(
-                    Modifier.fillMaxWidth().heightIn(min = 100.dp).clickable {
+                    Modifier.fillMaxWidth().heightIn(min = 100.dp).clickable(enabled=backendReady&&audioReady) {
                         if(room.isLocked && room.ownerId!=session.userId){lockedRoom=room;password=""}
                         else onOpenRoom(room,null)
                     },
@@ -161,7 +173,7 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
                     }
                 }
             }
-            if (!loading && visibleRooms.isEmpty()) item { Text(if(tab=="saved") "لم تحفظ أي غرفة بعد." else "لا توجد غرف.", color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.padding(20.dp)) }
+            if (!loading && error==null && visibleRooms.isEmpty()) item { Text(if(tab=="saved") "لم تحفظ أي غرفة بعد." else "لا توجد غرف.", color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge,modifier=Modifier.padding(20.dp)) }
         }
     }
     lockedRoom?.let { room ->
@@ -170,7 +182,7 @@ private fun VoiceRoomsDiscovery(api: SupabaseApi, session: StudentSession, onBac
             confirmButton={Button(enabled=password.isNotEmpty(),onClick={val secret=password;password="";lockedRoom=null;onOpenRoom(room,secret)}){Text("انضمام")}},
             dismissButton={TextButton(onClick={lockedRoom=null;password=""}){Text("إلغاء")}})
     }
-    if (showCreate) CreateRoomDialog(api, session, onDismiss = { showCreate = false }, onCreated = { id ->
+    if (showCreate && backendReady && audioReady) CreateRoomDialog(api, session, onDismiss = { showCreate = false }, onCreated = { id ->
         showCreate=false
         scope.launch {
             withContext(Dispatchers.IO){api.voiceRooms(session,"")}.onSuccess{
@@ -232,8 +244,8 @@ private fun CreateRoomDialog(api: SupabaseApi, session: StudentSession, onDismis
                 }else if((price ?: 0)>0 && featureManager?.isActive(StudentFeature.DIAMONDS)==false){confirm=false;message="إنشاء غرفة مدفوعة غير متاح حاليًا."}
                 else scope.launch {
                     busy=true
-                    withContext(Dispatchers.IO){api.createStudyRoom(session,title,topic,if(privateRoom)password else null,price ?: error("السعر غير متاح."))}
-                        .onSuccess{password="";onCreated(it)}.onFailure{message=friendlyRoomError(it.message);confirm=false}
+                    withContext(Dispatchers.IO){api.studyRoomAudioReady(session).getOrElse{return@withContext Result.failure<String>(it)};api.createStudyRoom(session,title,topic,if(privateRoom)password else null,price ?: error("السعر غير متاح."))}
+                        .onSuccess{password="";onCreated(it)}.onFailure{message=if(it is java.io.IOException)"تعذر تأكيد نتيجة الإنشاء. راجع قائمة الغرف ورصيدك قبل إعادة المحاولة." else friendlyRoomError(it.message);confirm=false}
                     busy=false
                 }
             },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp)){Text(if(busy)"جارٍ الإنشاء..." else if(confirm)"تأكيد الإنشاء" else "متابعة")}
@@ -274,6 +286,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     var diamonds by remember { mutableIntStateOf(0) }
     var joined by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf(true) }
+    var joinRetry by remember { mutableIntStateOf(0) }
     var leaving by remember { mutableStateOf(false) }
     var ownerId by remember { mutableStateOf(roomInfo.ownerId) }
     var status by remember { mutableStateOf<StudyRoomStatus?>(null) }
@@ -368,8 +381,8 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
     fun requestExit(){if(isOwner&&roomInfo.isStudyRoom)confirmExit=true else leaveRoomImmediately()}
     BackHandler(enabled=reader==null){requestExit()}
 
-    LaunchedEffect(roomInfo.id) {
-        joining=true
+    LaunchedEffect(roomInfo.id,joinRetry) {
+        joining=true;message=null
         val result=withContext(Dispatchers.IO){api.joinStudyRoom(session,roomInfo.id,password)}
         onPasswordUsed()
         joining=false
@@ -496,7 +509,7 @@ private fun VoiceRoomDetailScreen(api: SupabaseApi, session: StudentSession, roo
 
     if(!joined){
         Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-            if(joining)CircularProgressIndicator() else Text(message ?: "تعذر دخول الغرفة.")
+            if(joining)CircularProgressIndicator() else {Text(message ?: "تعذر دخول الغرفة.");if(!roomInfo.isLocked||roomInfo.ownerId==session.userId)TextButton(onClick={joinRetry++}){Text("إعادة المحاولة")}}
             TextButton(onClick=onBack){Text("رجوع إلى الغرف")}
         }
         return
@@ -888,6 +901,8 @@ private fun RoomOwnerSettingsSheet(api:SupabaseApi,session:StudentSession,roomId
 private fun friendlyRoomError(raw:String?):String{
     val s=raw.orEmpty().lowercase()
     return when{
+        "study_backend_unavailable" in s || ("could not find the function" in s && "student_study" in s) -> "خادم غرف الدراسة غير مفعّل لهذا الإصدار. لن يبدأ إنشاء أو خصم رصيد قبل جاهزيته."
+        "study_livekit_not_configured" in s || "study_livekit_must_be_isolated" in s || "study_livekit_insecure_url" in s -> "خدمة الصوت الخاصة بغرف الدراسة غير مربوطة بخادم Beta."
         "duplicate key" in s || "follows_pkey" in s -> "تم تحديث المتابعة."
         "insufficient_diamonds" in s -> "رصيد الألماس غير كافٍ."
         "mic_locked" in s -> "هذا المايك مقفل."
