@@ -5,15 +5,14 @@ const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+// Production uses the project's existing LiveKit credentials, scoped by DB-authorized room names.
+const expectedProject="https://mlcbixsyizsuxxfjwrym.supabase.co";
 function provider(study: boolean) {
-  const prefix = study ? "STUDY_LIVEKIT_" : "LIVEKIT_";
-  const url = Deno.env.get(prefix + "URL") || "";
-  const apiKey = Deno.env.get(prefix + "API_KEY") || "";
-  const apiSecret = Deno.env.get(prefix + "API_SECRET") || "";
+  const url = Deno.env.get("LIVEKIT_URL") || "";
+  const apiKey = Deno.env.get("LIVEKIT_API_KEY") || "";
+  const apiSecret = Deno.env.get("LIVEKIT_API_SECRET") || "";
   if (!url || !apiKey || !apiSecret) throw new Error(study ? "study_livekit_not_configured" : "livekit_not_configured");
-  // Explicit isolated Beta credentials; never fall back to shared/Stable secrets.
-  if (study && !/^wss:\/\/|^https:\/\//i.test(url)) throw new Error("study_livekit_insecure_url");
-  if (study && Deno.env.get("LIVEKIT_URL") === url) throw new Error("study_livekit_must_be_isolated");
+  if (study && (Deno.env.get("SUPABASE_URL")?.replace(/\/$/,"") !== expectedProject || !/^(wss|https):\/\//i.test(url))) throw new Error("study_livekit_not_configured");
   return { url, apiKey, apiSecret };
 }
 function roomService(config: ReturnType<typeof provider>) {
@@ -36,6 +35,13 @@ Deno.serve(async (req) => {
     if (userError || !userData.user) throw new Error("auth_required");
 
     const { room_id, action = "token" } = await req.json();
+    if (action === "study_health") {
+      if (supabaseUrl.replace(/\/$/,"") !== expectedProject) throw new Error("study_livekit_not_configured");
+      const { error: dbError } = await supabase.rpc("student_study_rooms_list_beta",{p_query:"",p_limit:1});
+      if (dbError) throw new Error("study_backend_unavailable");
+      try { await roomService(provider(true)).listRooms(); } catch { throw new Error("study_livekit_not_configured"); }
+      return Response.json({ready:true},{headers:cors});
+    }
     if (!room_id) throw new Error("room_id_required");
 
     if (action === "end_study_room") {
