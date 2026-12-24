@@ -46,6 +46,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Keep historical notification payloads and remote shortcuts from reopening retired stories.
+internal fun isRetiredStoryTarget(value: String): Boolean {
+    val route = value.trim().lowercase()
+        .removePrefix("student://")
+        .removePrefix("screen:")
+        .removePrefix("action:")
+    return route == "story" || route == "stories" ||
+        route.startsWith("story/") || route.startsWith("stories/") ||
+        route.startsWith("story_") || route.startsWith("stories_")
+}
+
 @Composable
 fun FeedScreen(
     api: SupabaseApi,
@@ -53,8 +64,6 @@ fun FeedScreen(
     profile: StudentProfile?,
     onOpenCommunity: (String) -> Unit,
     onCreatePost: () -> Unit,
-    onCreateStory: () -> Unit,
-    onOpenStories: (String?) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenEducation: (String) -> Unit,
     onOpenStudentAi: () -> Unit,
@@ -70,7 +79,6 @@ fun FeedScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val cfg = LocalNativeRemoteConfig.current
-    var stories by remember { mutableStateOf<List<StoryItem>>(emptyList()) }
     var ads by remember { mutableStateOf<List<HomeAd>>(emptyList()) }
     var featureFlags by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var remoteModules by remember { mutableStateOf<List<RemoteModuleItem>>(emptyList()) }
@@ -99,8 +107,7 @@ fun FeedScreen(
             loaded.second.onSuccess { controls ->
                 featureFlags = featureFlags + controls.mapKeys { (key, _) -> "english_${key.lowercase()}" }
             }
-            loaded.third.onSuccess { remoteModules = it }
-            withContext(Dispatchers.IO) { api.stories(session) }.onSuccess { stories = it }
+            loaded.third.onSuccess { modules -> remoteModules = modules.filterNot { isRetiredStoryTarget(it.moduleKey) || isRetiredStoryTarget(it.target) } }
             loading = false
             pullRefreshing = false
         }
@@ -124,7 +131,7 @@ fun FeedScreen(
     LaunchedEffect(session.userId, cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L)) {
         while (true) {
             delay(cfg.long("home.remote_modules_refresh_seconds", 30L, 10L, 600L) * 1000L)
-            withContext(Dispatchers.IO) { api.remoteModules(session) }.onSuccess { remoteModules = it }
+            withContext(Dispatchers.IO) { api.remoteModules(session) }.onSuccess { modules -> remoteModules = modules.filterNot { isRetiredStoryTarget(it.moduleKey) || isRetiredStoryTarget(it.target) } }
         }
     }
 
@@ -135,14 +142,6 @@ fun FeedScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (pullRefreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = StudentTeal) }
-        item {
-            HomeStoriesRow(
-                stories = stories,
-                profile = profile,
-                onOpenStory = { onOpenStories(it) },
-                onCreateStory = onCreateStory
-            )
-        }
         if (cfg.bool("home.show_features", true)) {
             item {
                 Spacer(Modifier.height(cfg.int("home.features_top_space_dp", 4, 0, 24).dp))
@@ -197,56 +196,6 @@ private fun RowScope.HomeQuickAction(icon: ImageVector, label: String, onClick: 
         Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = StudentGold, modifier = Modifier.size(20.dp))
             Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun HomeStoriesRow(
-    stories: List<StoryItem>,
-    profile: StudentProfile?,
-    onOpenStory: (String) -> Unit,
-    onCreateStory: () -> Unit
-) {
-    Column(
-        Modifier.fillMaxWidth().background(Color.White).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("القصص", fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            Text("شاهد الأحدث", color = StudentBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Column(Modifier.width(68.dp).clickable(onClick = onCreateStory), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        Surface(shape = CircleShape, color = Color(0xFFE1F3F0), border = BorderStroke(2.dp, StudentTeal)) {
-                            StudentAvatar(profile?.fullName ?: "أنت", profile?.avatarUrl, profile?.profileFrameUrl, 58.dp)
-                        }
-                        Surface(shape = CircleShape, color = StudentTeal, border = BorderStroke(2.dp, Color.White)) {
-                            Icon(Icons.Rounded.Add, "إضافة قصة", tint = Color.White, modifier = Modifier.size(22.dp).padding(3.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Text("قصتك", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-            items(stories.take(12), key = { it.id }) { story ->
-                Column(Modifier.width(68.dp).clickable { onOpenStory(story.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                        shape = CircleShape,
-                        border = BorderStroke(3.dp, StudentCoral),
-                        color = Color.White
-                    ) {
-                        StudentAvatar(story.authorName, story.authorAvatarUrl, story.authorFrameUrl, 58.dp)
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Text(story.authorName, fontSize = 11.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
-                }
-            }
         }
     }
 }

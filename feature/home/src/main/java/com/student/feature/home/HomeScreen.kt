@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 enum class StudentRoute {
     HOME, SEARCH, CREATE, SAVED, MENU,
-    PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, WALLET, ADMIN, SETTINGS, STORIES,
+    PROFILE, MESSAGES, NOTIFICATIONS, EDUCATION, STORE, WALLET, ADMIN, SETTINGS,
     STUDENT_AI, ASK_AI, LEARN_ENGLISH, ENGLISH_ACADEMY, ACADEMIC_REPORTS, SUGGESTIONS, TEACHER_PORTAL, PUBLIC_PROFILE, SUPPORT, COMMUNITY, ACTIVITY, REELS, ROOMS, REMOTE_ACTION, REMOTE_SCREEN
 }
 
@@ -50,13 +50,10 @@ fun HomeScreen(
     val backStack = remember { mutableStateListOf(StudentRoute.HOME) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableIntStateOf(-1) }
-    var educationStageSlug by remember { mutableStateOf<String?>(null) }
     var selectedProfileId by remember { mutableStateOf<String?>(null) }
     var initialConversationId by remember { mutableStateOf<String?>(null) }
     var initialPostId by remember { mutableStateOf<String?>(null) }
     var initialReelId by remember { mutableStateOf<String?>(null) }
-    var initialStoryId by remember { mutableStateOf<String?>(null) }
-    var openStoryComposer by remember { mutableStateOf(false) }
     var initialCommentId by remember { mutableStateOf<String?>(null) }
     var messagesDetail by remember { mutableStateOf(false) }
     var englishSectionKey by remember { mutableStateOf("hub") }
@@ -87,10 +84,7 @@ fun HomeScreen(
         selectedProfileId = userId
         navigate(StudentRoute.PUBLIC_PROFILE)
     }
-    fun openEducation(slug: String? = null) {
-        educationStageSlug = slug
-        navigate(StudentRoute.EDUCATION)
-    }
+    fun openEducation() = navigate(StudentRoute.EDUCATION)
     fun selectRoot(destination: StudentRoute) {
         backStack.clear(); backStack.add(StudentRoute.HOME)
         if (destination != StudentRoute.HOME) backStack.add(destination)
@@ -136,13 +130,12 @@ fun HomeScreen(
             return raw.substringAfterLast('/').takeIf { it.isNotBlank() && it != raw && !it.contains("http", true) }
         }
         when {
+            // Stories are retired in Beta; old notification links remain safe.
+            isRetiredStoryTarget(lower) -> navigate(StudentRoute.NOTIFICATIONS)
             lower.startsWith("action:") -> { remoteActionKey = raw.substringAfter(":").trim(); navigate(StudentRoute.REMOTE_ACTION) }
             lower.startsWith("screen:") -> { remoteScreenKey = raw.substringAfter(":").trim(); navigate(StudentRoute.REMOTE_SCREEN) }
             lower == "saved" || lower == "saved/" || lower == "bookmarks" || lower == "favorites" || lower.startsWith("saved/") || lower.startsWith("bookmarks/") -> navigate(StudentRoute.SAVED)
             raw.startsWith("http://", true) || raw.startsWith("https://", true) -> runCatching { uriHandler.openUri(raw) }
-            lower.startsWith("story/") || lower.startsWith("student://story/") -> {
-                initialStoryId=idAfter("story");openStoryComposer=false;navigate(StudentRoute.STORIES)
-            }
             "reel" in lower -> { initialReelId = idAfter("reel", "reels"); navigate(StudentRoute.REELS) }
             "post" in lower || "comment" in lower -> {
                 initialPostId = idAfter("post", "posts")
@@ -215,7 +208,6 @@ fun HomeScreen(
         StudentRoute.WALLET -> "محفظة الألماس"
         StudentRoute.ADMIN -> "لوحة الأدمن"
         StudentRoute.SETTINGS -> "الإعدادات"
-        StudentRoute.STORIES -> "Stories"
         StudentRoute.STUDENT_AI -> "الترجمة"
         StudentRoute.ASK_AI -> "Ask AI"
         StudentRoute.LEARN_ENGLISH -> "Learn English"
@@ -312,18 +304,8 @@ fun HomeScreen(
                         api, session, profile,
                         onOpenCommunity = { postId -> initialPostId = postId; initialCommentId = null; navigate(StudentRoute.COMMUNITY) },
                         onCreatePost = { navigate(StudentRoute.CREATE) },
-                        onCreateStory = {
-                            initialStoryId = null
-                            openStoryComposer = true
-                            navigate(StudentRoute.STORIES)
-                        },
-                        onOpenStories = { storyId ->
-                            openStoryComposer = false
-                            initialStoryId = storyId
-                            navigate(StudentRoute.STORIES)
-                        },
                         onOpenProfile = { navigate(StudentRoute.PROFILE) },
-                        onOpenEducation = { slug -> openEducation(slug) },
+                        onOpenEducation = { openEducation() },
                         onOpenStudentAi = { navigate(StudentRoute.STUDENT_AI) },
                         onOpenLearnEnglish = { englishSectionKey = "hub"; navigate(StudentRoute.ENGLISH_ACADEMY) },
                         onOpenEnglishSection = { key -> englishSectionKey = key; navigate(StudentRoute.ENGLISH_ACADEMY) },
@@ -336,24 +318,12 @@ fun HomeScreen(
                     )
                     StudentRoute.SEARCH -> SearchScreen(api, session, onOpenMessages = { conversationId -> initialConversationId = conversationId; navigate(StudentRoute.MESSAGES) }, onOpenProfile = ::openProfile)
                     StudentRoute.CREATE -> CreateScreen(api, session, onDone = { initialPostId = null; initialCommentId = null; selectRoot(StudentRoute.COMMUNITY) })
-                    StudentRoute.STORIES -> StoriesScreen(
-                        api,
-                        session,
-                        profile,
-                        initialStoryId = initialStoryId,
-                        openComposerOnStart = openStoryComposer,
-                        onBack = {
-                            initialStoryId = null
-                            openStoryComposer = false
-                            goBack()
-                        }
-                    )
                     StudentRoute.SAVED -> SavedScreen(api, session, onOpenTarget = { target -> openNotificationTarget(target) })
                     StudentRoute.MENU -> MenuScreen(
                         profile = profile,
                         onProfile = { navigate(StudentRoute.PROFILE) },
                         onMessages = { navigate(StudentRoute.MESSAGES) },
-                        onEducation = { openEducation(null) },
+                        onEducation = { openEducation() },
                         onStudentAi = { navigate(StudentRoute.STUDENT_AI) },
                         onLearnEnglish = { navigate(StudentRoute.LEARN_ENGLISH) },
                         onTeacherPortal = { navigate(StudentRoute.TEACHER_PORTAL) },
@@ -370,7 +340,16 @@ fun HomeScreen(
                     StudentRoute.PROFILE -> ProfileScreen(api, session, profile, loadingProfile, onProfileChanged, onRefreshProfile, onOpenSupport = { navigate(StudentRoute.SUPPORT) }, onCreatePost = { navigate(StudentRoute.CREATE) }, onOpenVerificationPurchase = { initialStoreProductType = "verification"; navigate(StudentRoute.STORE) })
                     StudentRoute.MESSAGES -> MessagesScreen(api, session, initialConversationId = initialConversationId, onOpenProfile = ::openProfile, onOpenReel = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) }, onConversationStateChanged = { messagesDetail = it })
                     StudentRoute.NOTIFICATIONS -> NotificationsScreen(api, session, isAdmin = profile?.role == "admin", onOpenTarget = { target -> openNotificationTarget(target) }, onUnreadChanged = { unreadCount = it })
-                    StudentRoute.EDUCATION -> EducationScreen(api, session, educationStageSlug, managerRole = profile?.role)
+                    StudentRoute.EDUCATION -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Icon(Icons.Rounded.School, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
+                            Text("سيتوفر قريباً", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     StudentRoute.WALLET -> SmartWalletScreen(api,session)
                     StudentRoute.STORE -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
