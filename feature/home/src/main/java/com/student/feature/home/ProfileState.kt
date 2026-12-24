@@ -91,12 +91,13 @@ internal class ProfileEditorState(profile: StudentProfile) {
             avatarUri != null
 
     fun validationError(profile: StudentProfile, shortUsernameAllowed: Boolean): String? = when {
-        fullName.trim().length < 2 -> "الاسم الكامل مطلوب."
-        !cleanUsername.matches(Regex("[A-Za-z0-9_]{3,30}")) -> "اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية."
+        fullName.trim().length !in 2..100 || fullName.trim().lowercase() in setOf("مستخدم","طالب","student") -> "الاسم الكامل مطلوب."
+        !StudentProfileIdentity.validUsername(cleanUsername) -> "اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية."
         changedUsername(profile) && cleanUsername.length == 3 && !shortUsernameAllowed -> "اسم المستخدم يجب أن يكون 4 أحرف على الأقل."
         governorate !in StudentProfileIdentity.governorates -> "اختر المحافظة من القائمة."
         gender !in setOf("male", "female") -> "اختر الجنس."
         requestedRole !in setOf("student", "teacher") -> "اختر نوع الحساب."
+        avatarUri == null && profile.avatarUrl.isNullOrBlank() -> "اختر صورة شخصية لإكمال البيانات الأساسية."
         else -> null
     }
 }

@@ -43,13 +43,14 @@ data class StudentProfile(
     fun identityLockRemainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
         StudentProfileIdentity.remainingMillis(identityLockedUntil, nowMillis)
 
-    val hasRequiredIdentity: Boolean get() =
-        fullName.trim().length >= 2 && fullName.trim().lowercase() !in setOf("مستخدم","طالب","student") &&
-        username.trim().matches(Regex("[A-Za-z0-9_]{3,30}")) && username.lowercase() != "student" &&
-        !avatarUrl.isNullOrBlank() && governorate.isNotBlank() &&
-        (if (requiresIdentityV2) requestedRole in setOf("student","teacher") &&
-            gender in setOf("male","female") && identityLockedUntil != null
-         else requestedRole in setOf("student","teacher") || role.lowercase() in setOf("student","teacher","admin","instructor","professor"))
+    /** Existing accounts are grandfathered; only accounts flagged by the server enter mandatory setup. */
+    val hasRequiredIdentity: Boolean get() = !requiresIdentityV2 || (
+        fullName.trim().length in 2..100 && fullName.trim().lowercase() !in setOf("مستخدم","طالب","student") &&
+        StudentProfileIdentity.validUsername(username.trim().lowercase()) &&
+        !avatarUrl.isNullOrBlank() && governorate in StudentProfileIdentity.governorates &&
+        requestedRole in setOf("student","teacher") && gender in setOf("male","female") &&
+        !identityLockedUntil.isNullOrBlank()
+    )
 }
 
 data class PostItem(

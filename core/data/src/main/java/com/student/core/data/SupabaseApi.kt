@@ -6,6 +6,13 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.Call
+import okhttp3.Callback
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -281,12 +288,11 @@ class SupabaseApi {
                 .put("p_avatar_url", avatarUrl ?: JSONObject.NULL))
             return@runCatching Unit
         }
+        // A non-identity edit must not send fallback/display values (e.g. a legacy null username
+        // displayed as "student") back to the database, nor touch locked basic fields.
         val body = JSONObject()
-            .put("full_name", fullName)
-            .put("username", username)
             .put("bio", bio)
             .put("account_status", accountStatus)
-            .put("governorate", governorate.trim().ifBlank { JSONObject.NULL })
             .put("school_name", schoolName.trim().ifBlank { JSONObject.NULL })
             .put("university_name", universityName.trim().ifBlank { JSONObject.NULL })
         requestJson(session, "profiles?id=eq.${session.userId}", "PATCH", body, "return=minimal")
@@ -1753,24 +1759,61 @@ class SupabaseApi {
         val raw=rpcRaw(session,"student_create_social_room",JSONObject().put("p_kind",kind).put("p_name",name).put("p_description",description).put("p_public",isPublic)); raw.trim().trim('"')
     }
 
-    /** Do not invent prices if the settings row is missing or malformed. */
-    fun socialRoomCreationQuote(session: StudentSession): Result<Pair<StudentProfile, SocialRoomSettings>> = runCatching {
-        val own=profile(session).getOrThrow()
-        val rows=getArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1")
-        check(rows.length()==1) { "تعذر تحميل تكلفة الإنشاء من الخادم." }
-        val row=rows.getJSONObject(0)
-        val group=row.getInt("group_price_diamonds")
-        val channel=row.getInt("channel_price_diamonds")
-        val max=row.getInt("max_members")
-        check(group>=0 && channel>=0 && max>0) { "تكلفة الإنشاء غير صالحة." }
-        own to SocialRoomSettings(group,channel,max)
+    /** Reads only current account eligibility and actual server settings. Cancels HTTP on dialog dismissal. */
+    suspend fun socialRoomCreationQuote(session: StudentSession): Result<Pair<StudentProfile, SocialRoomSettings>> {
+        return try {
+            withTimeout(12000L) {
+                val people=roomQuoteArray(session,"profiles?id=eq.${session.userId}&select=id,role,is_verified&limit=1")
+                check(people.length()==1) { "تعذر التحقق من صلاحية الحساب." }
+                val own=parseProfile(people.getJSONObject(0),session.email)
+                val rows=roomQuoteArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1")
+                check(rows.length()==1) { "تعذر تحميل تكلفة الإنشاء من الخادم." }
+                val row=rows.getJSONObject(0)
+                val group=row.getInt("group_price_diamonds")
+                val channel=row.getInt("channel_price_diamonds")
+                val max=row.getInt("max_members")
+                check(group>=0 && channel>=0 && max>0) { "تكلفة الإنشاء غير صالحة." }
+                Result.success(own to SocialRoomSettings(group,channel,max))
+            }
+        } catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(IllegalStateException("انتهت مهلة تحميل السعر. أعد المحاولة."))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    private suspend fun roomQuoteArray(session:StudentSession,path:String):JSONArray = suspendCancellableCoroutine { continuation ->
+        val request=Request.Builder().url("${StudentConfig.SUPABASE_URL}/rest/v1/$path")
+            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
+            .header("Cache-Control","no-cache").get().build()
+        val call=client.newCall(request)
+        call.timeout().timeout(6L,TimeUnit.SECONDS)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object:Callback {
+            override fun onFailure(call:Call,e:java.io.IOException) {
+                if(continuation.isActive) continuation.resumeWithException(e)
+            }
+            override fun onResponse(call:Call,response:Response) {
+                val parsed=runCatching{response.use {
+                    val raw=it.body?.string().orEmpty()
+                    check(it.isSuccessful){errorMessage(raw,it.code)}
+                    JSONArray(raw)
+                }}
+                if(continuation.isActive) parsed.fold({continuation.resume(it)},{continuation.resumeWithException(it)})
+            }
+        })
     }
 
     // Server must reject an outdated quote before any debit. Never fall back to an unquoted endpoint.
     fun createSocialRoomBeta(session: StudentSession, kind: String, name: String, description: String, expectedPrice: Int, isPublic: Boolean=true): Result<String> = runCatching {
         require(kind in setOf("group", "channel") && name.trim().length in 2..100) { "room_name_required" }
         require(expectedPrice>=0) { "room_price_changed" }
-        val raw=rpcRaw(session,"student_create_social_room_beta_v3",JSONObject().put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic).put("p_expected_price",expectedPrice))
+        val args=JSONObject().put("p_kind",kind).put("p_name",name.trim()).put("p_description",description.trim()).put("p_public",isPublic).put("p_expected_price",expectedPrice)
+        // A dropped POST response might mean the transaction committed; callers must reconcile
+        // instead of automatically retrying a paid creation.
+        val raw=requestJson(session,"rpc/student_create_social_room_beta_v3","POST",args,null,timeoutSeconds=15L,allowRetryOnConnectionFailure=false)
         raw.trim().trim('"').also { require(runCatching { java.util.UUID.fromString(it) }.isSuccess) { "تعذر تأكيد إنشاء المجموعة." } }
     }
 
@@ -3688,7 +3731,8 @@ class SupabaseApi {
             } else null,
         governorate = first(o, "governorate"),
         schoolName = first(o, "school_name"),
-        universityName = first(o, "university_name")
+        universityName = first(o, "university_name"),
+        requiresIdentityV2 = o.optBoolean("requires_identity_v2", false)
     )
 
 
@@ -4059,7 +4103,9 @@ class SupabaseApi {
         path: String,
         method: String,
         body: JSONObject?,
-        prefer: String?
+        prefer: String?,
+        timeoutSeconds: Long? = null,
+        allowRetryOnConnectionFailure: Boolean = true
     ): String {
         val builder = Request.Builder()
             .url("${StudentConfig.SUPABASE_URL}/rest/v1/$path")
@@ -4073,7 +4119,10 @@ class SupabaseApi {
             "DELETE" -> builder.delete()
             else -> error("Unsupported HTTP method")
         }
-        client.newCall(builder.build()).execute().use { response ->
+        val networkClient=if(allowRetryOnConnectionFailure) client else client.newBuilder().retryOnConnectionFailure(false).build()
+        val call=networkClient.newCall(builder.build())
+        timeoutSeconds?.let { call.timeout().timeout(it,TimeUnit.SECONDS) }
+        call.execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException(errorMessage(raw, response.code))
             return raw

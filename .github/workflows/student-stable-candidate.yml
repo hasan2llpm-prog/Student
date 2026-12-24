@@ -139,3 +139,5 @@ jobs:
           retention-days: 14
 
 # Candidate retry: verified price confirmation and expected-price RPC v3.
+
+# Candidate retry: legacy identity compatibility, cancellable group quote, and owner-selected launcher artwork.

@@ -210,24 +210,17 @@ fun ProfileScreen(
             busy = true
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    var uploadedPath: String? = null
-                    var committed = false
-                    try {
-                        val avatarUrl = avatar?.let { uri ->
-                            val file = StudentProfileIdentity.compressAvatar(context, uri)
-                            val path = "${session.userId}/${System.currentTimeMillis()}.jpg"
-                            try {
-                                api.uploadObjectFile(session, "avatars", path, file, "image/jpeg").getOrThrow()
-                                    .also { uploadedPath = path }
-                            } finally { file.delete() }
-                        }
-                        api.updateProfile(session, name, username, bio, status, governorate, school, university,
-                            gender = gender, requestedRole = role, avatarUrl = avatarUrl).getOrThrow()
-                        committed = true
-                        api.profile(session).getOrNull()
-                    } finally {
-                        if (!committed) uploadedPath?.let { api.deleteObject(session, "avatars", it) }
+                    val avatarUrl = avatar?.let { uri ->
+                        val file = StudentProfileIdentity.compressAvatar(context, uri)
+                        val path = "${session.userId}/${java.util.UUID.randomUUID()}.jpg"
+                        try {
+                            api.uploadObjectFile(session, "avatars", path, file, "image/jpeg").getOrThrow()
+                        } finally { file.delete() }
                     }
+                    // The RPC can commit even if its response is lost; do not delete a possibly referenced avatar.
+                    api.updateProfile(session, name, username, bio, status, governorate, school, university,
+                        gender = gender, requestedRole = role, avatarUrl = avatarUrl).getOrThrow()
+                    api.profile(session).getOrNull()
                 }
             }
             busy = false
@@ -269,8 +262,12 @@ fun ProfileScreen(
                             Modifier.size(72.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                     } else StudentAvatar(profile.fullName, profile.avatarUrl, profile.profileFrameUrl, 72.dp)
                     OutlinedButton(enabled = !locked && !busy, onClick = { avatarPicker.launch("image/*") }) {
-                        Text("تغيير الصورة")
+                        Text(if (profile.avatarUrl.isNullOrBlank()) "اختيار صورة" else "تغيير الصورة")
                     }
+                }
+                if (profile.avatarUrl.isNullOrBlank() && editing.avatarUri == null && !locked) {
+                    Text("أضف صورة شخصية عند إكمال البيانات الأساسية؛ يمكنك تعديل النبذة وحدها دون ذلك.",
+                        color=StudentMuted,fontSize=12.sp)
                 }
             }
             item { ProfileField(editing.fullName, { editing.fullName = it.take(100) }, "الاسم الكامل", !locked && !busy) }

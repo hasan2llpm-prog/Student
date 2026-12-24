@@ -652,8 +652,8 @@ fun MessagesScreen(
             createRoomQuote=null
             createRoomQuoteLoading=true
             try {
-                val quote=withContext(Dispatchers.IO){api.socialRoomCreationQuote(session)}
-                quote.onSuccess{createRoomQuote=it}.onFailure{createRoomError="تعذر تحميل السعر. حدّث السعر قبل الإنشاء."}
+                val quote=api.socialRoomCreationQuote(session)
+                quote.onSuccess{createRoomQuote=it}.onFailure{createRoomError="تعذر تحميل السعر. أعد تحميل السعر قبل الإنشاء."}
             } finally { createRoomQuoteLoading=false }
         }
         CreateRoomDialog(createRoomBusy,createRoomError,createRoomQuote,createRoomQuoteLoading,
@@ -673,10 +673,18 @@ fun MessagesScreen(
                         rows.firstOrNull { it.id==id }?.let(::openRoom) ?: run { error="تم إنشاء المجموعة، حدّث القائمة لفتحها." }
                     }.onFailure { error="تم إنشاء المجموعة لكن تعذر تحديث القائمة. حدّث قائمة المجموعات." }
                 }.onFailure {
-                    createRoomError=friendlyRoomError(it.message)
-                    if(it.message.orEmpty().contains("room_price_changed",true)){
+                    if(it is java.io.IOException) {
+                        // No automatic POST retry: the server might have accepted the payment.
+                        createRoomOpen=false
                         createRoomQuote=null
-                        createRoomQuoteRefresh++
+                        error="تعذر تأكيد نتيجة الإنشاء؛ راجع قائمة المجموعات ورصيدك قبل المحاولة مجددًا."
+                        loadRooms(true)
+                    } else {
+                        createRoomError=friendlyRoomError(it.message)
+                        if(it.message.orEmpty().contains("room_price_changed",true)){
+                            createRoomQuote=null
+                            createRoomQuoteRefresh++
+                        }
                     }
                 }
                 createRoomBusy=false

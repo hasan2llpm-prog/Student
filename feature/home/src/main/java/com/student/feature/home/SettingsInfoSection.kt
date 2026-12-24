@@ -110,7 +110,12 @@ internal fun SettingsInfoSection(
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
     }
     val appIcon = remember(context) {
-        runCatching { context.applicationInfo.loadIcon(context.packageManager) }.getOrNull()
+        runCatching {
+            // About shows the complete supplied brand artwork, without a launcher mask.
+            val brand = context.resources.getIdentifier("student_brand_logo", "drawable", context.packageName)
+            (if (brand != 0) context.getDrawable(brand) else null)
+                ?: context.applicationInfo.loadIcon(context.packageManager)
+        }.getOrNull()
     }
     val appLabel = remember(context) {
         context.applicationInfo.loadLabel(context.packageManager).toString()
