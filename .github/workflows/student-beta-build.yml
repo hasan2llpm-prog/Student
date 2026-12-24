@@ -70,3 +70,5 @@ jobs:
 # Authorized retry 3: add game icons and ARM phone APK packaging.
 
 # Authorized retry 4: remove nested inline suspend resource callbacks.
+
+# Authorized retry 5: declare Coil for the application onboarding preview.
