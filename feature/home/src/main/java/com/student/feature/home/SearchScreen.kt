@@ -32,10 +32,12 @@ fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (Str
     var materials by remember { mutableStateOf<List<EducationMaterial>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var blockedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var blockStates by remember(session.userId){mutableStateOf<Map<String,ChatBlockStatus>>(emptyMap())}
     var blockConfirm by remember { mutableStateOf<Pair<ProfileSearchItem, Boolean>?>(null) }
 
-    LaunchedEffect(session.userId) { blockedIds = withContext(Dispatchers.IO) { api.blockedUserIds(session).getOrDefault(emptySet()) } }
+    LaunchedEffect(session.userId) {
+        withContext(Dispatchers.IO){api.blockedUserStates(session)}.onSuccess{blockStates=it}
+    }
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(2600); message = null } }
 
     fun search() {
@@ -55,8 +57,28 @@ fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (Str
         AlertDialog(
             onDismissRequest = { if (!busy) blockConfirm = null },
             title = { Text(if (shouldBlock) "تأكيد حظر المستخدم" else "تأكيد إلغاء الحظر") },
-            text = { Text(if (shouldBlock) "هل تريد حظر ${item.fullName}؟ ستُلغى المتابعة ولن تبدأ محادثة جديدة بينكما." else "هل تريد إلغاء حظر ${item.fullName}؟") },
-            confirmButton = { Button(enabled = !busy, onClick = { scope.launch { busy = true; val r = withContext(Dispatchers.IO) { if (shouldBlock) api.blockUser(session,item.id) else api.unblockUser(session,item.id) }; busy=false; r.onSuccess { blockedIds = if(shouldBlock) blockedIds+item.id else blockedIds-item.id; message=if(shouldBlock)"تم حظر المستخدم." else "تم إلغاء الحظر."; blockConfirm=null }.onFailure { message=it.message } } }) { Text("تأكيد") } },
+            text = { Text(if (shouldBlock) "حظر ${item.fullName}؟ لن تتاح المراسلة بينكما." else "هل تريد إلغاء حظر ${item.fullName}؟") },
+            confirmButton={Button(enabled=!busy,onClick={
+                if(!busy){
+                    busy=true
+                    scope.launch{
+                        try{
+                            val result=withContext(Dispatchers.IO){if(shouldBlock)api.blockUser(session,item.id)else api.unblockUser(session,item.id)}
+                            result.onSuccess{
+                                val previous=blockStates[item.id] ?: ChatBlockStatus(false,false)
+                                val refreshed=withContext(Dispatchers.IO){api.blockedUserStates(session)}
+                                blockStates=refreshed.getOrElse{
+                                    val updated=previous.copy(socialBlocked=shouldBlock)
+                                    if(updated.anyBlocked)blockStates+(item.id to updated)else blockStates-item.id
+                                }
+                                val chatStillBlocked=blockStates[item.id]?.chatBlocked==true
+                                message=if(shouldBlock)"تم حظر الحساب." else if(chatStillBlocked)"أُلغي حظر الحساب؛ حظر المحادثة ما زال قائمًا." else if(refreshed.isFailure)"تم إلغاء حظر الحساب؛ تعذر تحديث حالة المحادثة." else "تم إلغاء حظر الحساب."
+                                blockConfirm=null
+                            }.onFailure{message=it.message}
+                        }finally{busy=false}
+                    }
+                }
+            }){Text("تأكيد")}},
             dismissButton = { TextButton(enabled=!busy,onClick={blockConfirm=null}){Text("إلغاء")} }
         )
     }
@@ -75,13 +97,27 @@ fun SearchScreen(api: SupabaseApi, session: StudentSession, onOpenMessages: (Str
             OutlinedTextField(query,{query=it; if(it.isBlank()){people=emptyList();english=emptyList();materials=emptyList()}},placeholder={Text(when(mode){0->"الاسم أو اسم المستخدم";1->"كلمة إنجليزية أو معناها";else->"ابحث في المواد والشروحات"})},singleLine=true,shape=RoundedCornerShape(15.dp),modifier=Modifier.weight(1f))
             Button(onClick=::search,enabled=!busy&&query.isNotBlank(),shape=RoundedCornerShape(14.dp)){ if(busy) CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp) else Text("بحث") }
         }
-        message?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
+        message?.let { Text(it,color=if(it.startsWith("تم")||it.startsWith("أُلغي"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,fontSize=12.sp) }
         LazyColumn(contentPadding=PaddingValues(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(mode==0) items(people,key={it.id}) { item ->
                 Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface),border=BorderStroke(StudentDimens.Hairline,StudentBorder)) {
                     Row(Modifier.fillMaxWidth().clickable{onOpenProfile(item.id)}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                         StudentAvatar(item.fullName,item.avatarUrl,item.profileFrameUrl,50.dp);Spacer(Modifier.width(9.dp));Column(Modifier.weight(1f)){StudentName(item.fullName,item.isVerified,item.verificationColor);Text("@${item.username} • ${if(item.role.equals("teacher",true))"مدرس" else "طالب"}",color=StudentMuted,fontSize=12.sp)}
-                        if(item.id!=session.userId){ val blocked=item.id in blockedIds; Column(horizontalAlignment=Alignment.End){TextButton(enabled=!blocked&&!busy,onClick={scope.launch{busy=true;val r=withContext(Dispatchers.IO){api.startDirectChat(session,item.id)};busy=false;r.onSuccess(onOpenMessages).onFailure{message=it.message}}}){Text("مراسلة")};TextButton(onClick={blockConfirm=item to !blocked}){Icon(if(blocked)Icons.Rounded.LockOpen else Icons.Rounded.Block,null,Modifier.size(15.dp));Spacer(Modifier.width(3.dp));Text(if(blocked)"إلغاء الحظر" else "حظر",fontSize=11.sp)}} }
+                        if(item.id!=session.userId){
+                            val state=blockStates[item.id] ?: ChatBlockStatus(false,false)
+                            Column(horizontalAlignment=Alignment.End){
+                                TextButton(enabled=!state.anyBlocked&&!busy,onClick={scope.launch{
+                                    busy=true
+                                    try{withContext(Dispatchers.IO){api.startDirectChat(session,item.id)}.onSuccess(onOpenMessages).onFailure{message=it.message}}
+                                    finally{busy=false}
+                                }}){Text("مراسلة")}
+                                if(state.chatBlocked&&!state.socialBlocked)Text("المحادثة محظورة",fontSize=10.sp,color=StudentMuted)
+                                TextButton(enabled=!busy,onClick={blockConfirm=item to !state.socialBlocked}){
+                                    Icon(if(state.socialBlocked)Icons.Rounded.LockOpen else Icons.Rounded.Block,null,Modifier.size(15.dp))
+                                    Spacer(Modifier.width(3.dp));Text(if(state.socialBlocked)"إلغاء حظر الحساب" else "حظر",fontSize=11.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }

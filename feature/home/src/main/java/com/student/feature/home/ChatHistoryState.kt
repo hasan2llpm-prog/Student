@@ -107,7 +107,7 @@ internal class ChatHistory<T>(private val id: (T) -> String, private val time: (
 
 /** User-scoped bounded cache, cleared by the app's existing OfflineStore logout path. */
 internal class ChatHistoryCache(context: Context, private val userId: String) {
-    private val prefs = context.getSharedPreferences("student_native_offline", Context.MODE_PRIVATE)
+    private val prefs by lazy { context.applicationContext.getSharedPreferences("student_native_offline", Context.MODE_PRIVATE) }
     private fun key(type: String, id: String = "") = "chat_v2_${userId}_${type}_$id"
     private fun write(type: String, id: String, rows: List<JSONObject>) {
         val a = JSONArray(); rows.forEach { a.put(it) }

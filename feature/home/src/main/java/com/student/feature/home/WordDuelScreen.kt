@@ -159,7 +159,6 @@ private fun DuelResult(my: Int, opponent: Int, opponentName: String, onAgain: ()
 
 // A deterministic state per local round. The bot's simulated attempts are
 // scheduled at round creation; they are never presented as online activity.
-private data class BotQuestion(val word: GameVocabularyWord, val prompt: String, val choices: List<String>, val correctIndex: Int)
 private data class BotAttempt(val position: Int, val afterMillis: Long, val selectedIndex: Int)
 private data class BotDuelRound(
     val id: String, val startedAt: Long, val questions: List<BotQuestion>, val botAttempts: List<BotAttempt>,
@@ -171,20 +170,6 @@ private data class BotDuelRound(
         attempt.afterMillis <= elapsed(now).coerceAtMost(DUEL_DURATION_MS) &&
             questions[attempt.position].correctIndex == attempt.selectedIndex
     }
-}
-
-private fun botDeck(words: List<GameVocabularyWord>): List<BotQuestion> {
-    val lookup = words.associateBy { it.word.trim().lowercase() }
-    return gameQuestions(words, count = 60).mapNotNull { question ->
-        // Shared engine's choices are genuine Oxford headwords. Use their real
-        // meanings so offline and live duels both show English -> Arabic MCQ.
-        val meanings = question.choices.mapIndexed { i, choice ->
-            if (i == question.correctIndex) question.target.meaningAr.trim()
-            else lookup[choice.trim().lowercase()]?.meaningAr?.trim().orEmpty()
-        }
-        if (meanings.size != 4 || question.correctIndex !in 0..3 || meanings.any(String::isBlank) || meanings.distinct().size != 4) null
-        else BotQuestion(question.target, question.target.word, meanings, question.correctIndex)
-    }.take(40)
 }
 
 private fun makeBotRound(questions: List<BotQuestion>, random: Random = Random.Default): BotDuelRound {
@@ -210,21 +195,33 @@ private fun BotWordDuelScreen(session: StudentSession) {
     val scope = rememberCoroutineScope()
     val review = remember(context, session.userId) { GameReviewStore(context, session.userId) }
     val practice = remember(context, session.userId) { GamePracticeStore(context, session.userId) }
-    var words by remember { mutableStateOf<List<GameVocabularyWord>?>(null) }
+    var preparedDeck by remember { mutableStateOf<List<BotQuestion>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var round by remember { mutableStateOf<BotDuelRound?>(null) }
     var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var loading by remember { mutableStateOf(true) }
+    var loadVersion by remember { mutableIntStateOf(0) }
 
-    fun load() {
-        scope.launch {
-            loading = true; error = null
-            runCatching { withContext(Dispatchers.IO) { loadGameVocabulary(context) } }
-                .onSuccess { words = it }.onFailure { error = "تعذر فتح بنك مفردات Oxford المحلي." }
+    // Build the offline translation deck on the worker dispatcher while the
+    // mode opens. The start button is immediate and the minute is never spent
+    // preparing the dictionary. Leaving the screen cancels this effect.
+    LaunchedEffect(loadVersion) {
+        loading = true
+        error = null
+        preparedDeck = emptyList()
+        try {
+            val bank = withContext(Dispatchers.IO) { loadGameVocabulary(context) }
+            val deck = withContext(Dispatchers.Default) { botDeck(bank) }
+            if (deck.isEmpty()) error = "لا توجد كلمات كافية في القاموس المحلي."
+            else preparedDeck = deck
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "تعذر تجهيز الكلمات."
+        } finally {
             loading = false
         }
     }
-    LaunchedEffect(Unit) { load() }
     LaunchedEffect(round?.id) {
         val active = round ?: return@LaunchedEffect
         tick = SystemClock.elapsedRealtime()
@@ -245,23 +242,17 @@ private fun BotWordDuelScreen(session: StudentSession) {
                 Text("خصم محلي مُحاكى للتدريب.")
                 if (loading) CircularProgressIndicator(Modifier.size(25.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (words.orEmpty().size < 4 && !loading) OutlinedButton(onClick = ::load) { Text("إعادة تحميل الكلمات") }
+                if (preparedDeck.isEmpty() && !loading) {
+                    OutlinedButton(onClick = { loadVersion++ }) { Text("إعادة تحميل الكلمات") }
+                }
                 Button(onClick = {
-                    val bank = words.orEmpty()
-                    if (!loading) scope.launch {
-                        loading = true
-                        error = null
-                        try {
-                            val deck = withContext(Dispatchers.Default) { botDeck(bank) }
-                            if (deck.isEmpty()) error = "لا توجد أسئلة موثوقة كافية لهذه اللعبة."
-                            else { tick = SystemClock.elapsedRealtime(); round = makeBotRound(deck) }
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            error = "تعذر تجهيز الأسئلة."
-                        } finally { loading = false }
+                    if (!loading && round == null && preparedDeck.isNotEmpty()) {
+                        val next = makeBotRound(preparedDeck)
+                        tick = next.startedAt
+                        round = next
+                        preparedDeck = emptyList()
                     }
-                }, enabled = !loading && words.orEmpty().size >= 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                }, enabled = !loading && preparedDeck.isNotEmpty(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Text("ابدأ التحدي لمدة دقيقة")
                 }
             }
@@ -269,7 +260,7 @@ private fun BotWordDuelScreen(session: StudentSession) {
             val left = ((active.remaining(tick) + 999) / 1000).toInt()
             DuelScoreboard("أنت", active.score, "بوت تدريبي", active.botScore(tick), left)
             if (finished) {
-                DuelResult(active.score, active.botScore(tick), "البوت") { round = null }
+                DuelResult(active.score, active.botScore(tick), "البوت") { round = null; loadVersion++ }
             } else {
                 active.feedback?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                 val question = active.questions.getOrNull(active.answered)

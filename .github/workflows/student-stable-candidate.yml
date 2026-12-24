@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: student-stable-candidate-v2111-chat
+  group: student-stable-candidate-v2111-chat-final
   cancel-in-progress: false
 jobs:
   candidate:
@@ -40,7 +40,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace :app:compileStableReleaseKotlin :app:testStableReleaseUnitTest
+          gradle --no-daemon --stacktrace :app:compileStableReleaseKotlin :app:testStableReleaseUnitTest :feature:home:testDebugUnitTest
       - name: Run Stable lint
         run: gradle --no-daemon --stacktrace :app:lintStableRelease
       - name: Build stable APK and AAB with existing release key
@@ -138,4 +138,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Candidate: scoped social chat repair and copy-only cleanup; no release or production changes.
+# Final candidate: chat repair, scoped account blocks, visual guessing and offline Word Duel bot; no release or production changes.

@@ -28,6 +28,9 @@ import okio.BufferedSink
 import java.util.concurrent.TimeUnit
 
 data class ChatReactionSummary(val mine: String?, val count: Int)
+data class ChatBlockStatus(val socialBlocked: Boolean, val chatBlocked: Boolean) {
+    val anyBlocked: Boolean get()=socialBlocked||chatBlocked
+}
 
 /** UI quote check only. The server authorizes every creation and confirms the exact fee. */
 fun canCreateSocialChat(price: Int?, verified: Boolean, admin: Boolean, diamondsAvailable: Boolean): Boolean =
@@ -1159,28 +1162,34 @@ class SupabaseApi {
         Unit
     }
 
-    fun blockedUserIds(session: StudentSession): Result<Set<String>> = runCatching {
-        val arr = getArray(session, "user_blocks?select=blocked_id&blocker_id=eq.${session.userId}&limit=1000")
-        buildSet {
-            for (i in 0 until arr.length()) {
-                arr.getJSONObject(i).optString("blocked_id").takeIf { it.isNotBlank() }?.let(::add)
+    /** Only the authenticated caller's outgoing block entries, retaining independent scopes. */
+    fun blockedUserStates(session: StudentSession): Result<Map<String,ChatBlockStatus>> = runCatching {
+        val rows=chatRpcArray(session,"student_my_blocked_users_v1",JSONObject())
+        buildMap {
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val id=row.optString("blocked_id")
+                if(id.isNotBlank())put(id,ChatBlockStatus(row.optBoolean("social_blocked"),row.optBoolean("chat_blocked")))
             }
         }
     }
 
+    fun blockedUserIds(session: StudentSession): Result<Set<String>> =
+        blockedUserStates(session).map{rows->rows.filterValues{it.anyBlocked}.keys}
+
     fun isBlockedWith(session: StudentSession, otherUserId: String): Result<Boolean> = runCatching {
-        val raw = rpcRaw(session, "student_is_blocked_with", JSONObject().put("p_other_user", otherUserId)).trim()
-        raw == "true" || raw == "1" || parseObjectFromRpc(raw).optBoolean("student_is_blocked_with", false)
+        val raw=chatRpcRaw(session,"student_is_blocked_with",JSONObject().put("p_other_user",otherUserId)).trim()
+        raw=="true" || raw=="1" || parseObjectFromRpc(raw).optBoolean("student_is_blocked_with",false)
     }
 
+    // These UI actions manage account/social blocks. Historical independent chat blocks
+    // are not removed by an account unblock.
     fun blockUser(session: StudentSession, otherUserId: String): Result<Unit> = runCatching {
-        rpcRaw(session, "student_block_user", JSONObject().put("p_user", otherUserId))
-        Unit
+        chatRpcRaw(session,"student_block_user",JSONObject().put("p_user",otherUserId));Unit
     }
 
     fun unblockUser(session: StudentSession, otherUserId: String): Result<Unit> = runCatching {
-        rpcRaw(session, "student_unblock_user", JSONObject().put("p_user", otherUserId))
-        Unit
+        chatRpcRaw(session,"student_unblock_user",JSONObject().put("p_user",otherUserId));Unit
     }
 
     fun conversations(session: StudentSession): Result<List<ConversationItem>> = runCatching {
@@ -1262,11 +1271,15 @@ class SupabaseApi {
     }
 
     fun startDirectChat(session: StudentSession, otherUserId: String): Result<String> = runCatching {
-        val blocked = chatRpcRaw(session, "student_is_blocked_with", JSONObject().put("p_other_user", otherUserId)).trim()
-        if (blocked == "true" || blocked == "1" || parseObjectFromRpc(blocked).optBoolean("student_is_blocked_with", false)) {
-            throw IllegalStateException("لا يمكن بدء محادثة بين حسابين يوجد بينهما حظر.")
+        // Live RPC atomically checks both block tables, account eligibility and existing
+        // membership before reusing or creating a chat; do not duplicate its network read.
+        val raw=try{chatRpcRaw(session,"student_start_direct_chat",JSONObject().put("p_other_user",otherUserId))}
+        catch(failure:Exception){
+            val message=failure.message.orEmpty()
+            if(message.contains("blocked",true))throw IllegalStateException("لا يمكن بدء محادثة بين حسابين يوجد بينهما حظر.",failure)
+            if(message.contains("denied",true)||message.contains("forbidden",true))throw IllegalStateException("لا يمكن بدء هذه المحادثة.",failure)
+            throw failure
         }
-        val raw = chatRpcRaw(session, "student_start_direct_chat", JSONObject().put("p_other_user", otherUserId))
         parseIdFromRpc(raw)
     }
 
@@ -1440,7 +1453,7 @@ class SupabaseApi {
         require(kind in setOf("direct","room"))
         val target=java.util.UUID.fromString(threadId).toString()
         val raw=chatRpcRaw(session,"student_private_chat_media_ready_beta_v1",JSONObject().put("p_kind",kind).put("p_thread",target)).trim()
-        raw == "true"
+        raw=="true" || raw=="1" || parseObjectFromRpc(raw).optBoolean("student_private_chat_media_ready_beta_v1",false)
     }
     private val betaChatPathPattern = Regex("^(direct|room)/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.][a-z0-9]{1,8}$")
     fun isPrivateBetaChatMedia(reference:String):Boolean=reference.startsWith(betaChatPrefix)
@@ -1473,7 +1486,7 @@ class SupabaseApi {
         val request=Request.Builder().url("$base/storage/v1/object/sign/$betaChatBucket/$path")
           .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
           .post(JSONObject().put("expiresIn",120).toString().toRequestBody(jsonType)).build()
-        val signed=client.newCall(request).execute().use{response->
+        val signed=client.newCall(request).apply{timeout().timeout(10L,TimeUnit.SECONDS)}.execute().use{response->
             if(!response.isSuccessful)error("تعذر فتح المرفق الخاص أو لم تعد تملك صلاحية الوصول.")
             val payload=JSONObject(response.body?.string().orEmpty())
             payload.optString("signedURL").ifBlank{payload.optString("signedUrl")}

@@ -237,12 +237,17 @@ internal fun visualGuessQuestions(
     val options = words.filter(::eligibleHeadword).distinctBy { gameWordKey(it.word) }
     val eligible = options.filter { !it.definition.isNullOrBlank() || !it.example.isNullOrBlank() }
     val size = count.coerceIn(1, 10)
-    val preferred = if (visualEnabled) eligible.filter { !it.imageQuery.isNullOrBlank() && it.pos == "noun" }
+    val preferred = if (visualEnabled) eligible.filter(::hasVerifiedGameVisual)
         .shuffled(random).take((size + 1) / 2) else emptyList()
     val preferredKeys = preferred.map { gameWordKey(it.word) }.toSet()
     val rest = eligible.filterNot { gameWordKey(it.word) in preferredKeys }.shuffled(random)
-    return (preferred + rest).asSequence()
-        .mapNotNull { makeQuestion(it, options, false, random) }.take(size).toList().shuffled(random)
+    val questions = (preferred + rest).asSequence()
+        .mapNotNull { makeQuestion(it, options, false, random) }.take(size).toList()
+    // Start with a verified concrete noun so the visual mode is immediately
+    // distinguishable from definition practice. All questions remain unique.
+    val firstVisual = if (visualEnabled) questions.firstOrNull { hasVerifiedGameVisual(it.target) } else null
+    return if (firstVisual == null) questions.shuffled(random)
+        else listOf(firstVisual) + questions.filterNot { it === firstVisual }.shuffled(random)
 }
 
 private fun gameAccountKey(userId: String): String =

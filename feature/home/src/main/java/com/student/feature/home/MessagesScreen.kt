@@ -146,6 +146,8 @@ fun MessagesScreen(
     var createdRoomToOpen by remember(session.userId) { mutableStateOf<String?>(null) }
     var privateCapabilityRegistered by remember(session.userId) { mutableStateOf(false) }
     var privateMediaReady by remember(session.userId) { mutableStateOf<Boolean?>(null) }
+    var privateMediaChecking by remember(session.userId) { mutableStateOf(false) }
+    var privateMediaRefresh by remember(session.userId) { mutableIntStateOf(0) }
     var imagePreview by remember { mutableStateOf<String?>(null) }
     var filePreview by remember { mutableStateOf<ChatAttachment?>(null) }
     var pendingAttachment by remember { mutableStateOf<PendingAttachmentUi?>(null) }
@@ -435,19 +437,22 @@ fun MessagesScreen(
             if(!privateCapabilityRegistered){privateMediaReady=false;delay(30000)}
         }
     }
-    LaunchedEffect(activeKind,activeId,privateCapabilityRegistered) {
+    LaunchedEffect(activeKind,activeId,privateCapabilityRegistered,privateMediaRefresh) {
         privateMediaReady=null
         val kind=activeKind ?: return@LaunchedEffect
         val id=activeId ?: return@LaunchedEffect
         if(!privateCapabilityRegistered){privateMediaReady=false;return@LaunchedEffect}
         while(true){
-            privateMediaReady=withContext(Dispatchers.IO){api.privateChatMediaReady(session,kind,id)}.getOrDefault(false)
+            privateMediaChecking=true
+            try{privateMediaReady=withContext(Dispatchers.IO){api.privateChatMediaReady(session,kind,id)}.getOrDefault(false)}
+            finally{privateMediaChecking=false}
             delay(30000)
         }
     }
     fun privateAttachmentAllowed():Boolean{
         if(privateMediaReady==true)return true
-        error=if(privateMediaReady==null)"جارٍ التحقق من توافق المرفقات الخاصة." else "المرفقات الخاصة تحتاج تحديث التطبيق لدى جميع المشاركين."
+        if(privateCapabilityRegistered&&!privateMediaChecking)privateMediaRefresh++
+        error=if(privateMediaReady==null||privateMediaChecking)"جارٍ التحقق من توافق المرفقات الخاصة." else "المرفقات الخاصة تحتاج تحديث التطبيق لدى جميع المشاركين."
         return false
     }
     var consumedInitialId by remember { mutableStateOf<String?>(null) }
@@ -661,7 +666,7 @@ fun MessagesScreen(
                     }
                 }
             }
-            if (deleteAfter) runCatching { file.delete() }
+            if(deleteAfter)withContext(Dispatchers.IO){runCatching{file.delete()}}
             result.onSuccess {
                 pendingAttachment = pendingAttachment?.copy(status = "تم الإرسال ✓")
                 directTarget?.takeIf{current?.id==it.id}?.let { loadMessages(it,true);replyingMessage=null }
@@ -1230,7 +1235,8 @@ private class ChatReactionController(
             if(messages.isNotEmpty() && canLoadOlder) item(key="older-direct") { OlderMessagesControl(loadingOlder,onLoadOlder) }
             itemsIndexed(messages,key={_, it -> it.id}) { index, m ->
                 val previous = messages.getOrNull(index - 1)
-                if (previous == null || messageDayKey(previous.createdAt) != messageDayKey(m.createdAt)) {
+                val showDay=remember(previous?.createdAt,m.createdAt){previous==null||messageDayKey(previous.createdAt)!=messageDayKey(m.createdAt)}
+                if(showDay){
                     MessageDayDivider(m.createdAt)
                 }
                 val mine=m.senderId==session.userId
@@ -1684,11 +1690,15 @@ private fun presenceText(lastActiveAt: String?): String {
             item{OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2)}
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("ظاهرة للعامة",Modifier.weight(1f));Switch(isPublic,{isPublic=it})}}
             item{Button(onClick={onSave(name.trim(),username.trim(),desc.trim(),isPublic)},enabled=name.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)){Text("حفظ التعديلات")}}
-            item { HorizontalDivider(); Text("صلاحيات النشر للأعضاء",fontWeight=FontWeight.Black) }
-            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الرسائل النصية",Modifier.weight(1f));Switch(canText,{canText=it},enabled=!busy)} }
-            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الصور والفيديو والصوت",Modifier.weight(1f));Switch(canMedia,{canMedia=it},enabled=!busy)} }
-            item { Row(verticalAlignment=Alignment.CenterVertically){Text("إرسال الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)} }
-            item { Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")} }
+            item { HorizontalDivider(); Text("صلاحيات النشر",fontWeight=FontWeight.Bold) }
+            if(room.kind=="channel"){
+                item{Text("النشر للمشرفين فقط.",color=ChatMuted)}
+            }else{
+                item{Row(verticalAlignment=Alignment.CenterVertically){Text("الرسائل النصية",Modifier.weight(1f));Switch(canText,{canText=it},enabled=!busy)}}
+                item{Row(verticalAlignment=Alignment.CenterVertically){Text("الصور والفيديو والصوت",Modifier.weight(1f));Switch(canMedia,{canMedia=it},enabled=!busy)}}
+                item{Row(verticalAlignment=Alignment.CenterVertically){Text("الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)}}
+                item{Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")}}
+            }
             item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=ChatMuted,fontSize=11.sp)}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}

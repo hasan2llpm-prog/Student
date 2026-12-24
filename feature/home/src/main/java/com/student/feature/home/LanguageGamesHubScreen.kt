@@ -44,8 +44,8 @@ private enum class LanguageGameMode(
     val feature: StudentFeature, val title: String, val subtitle: String,
     val icon: ImageVector, val needsSpeech: Boolean = false
 ) {
-    GUESS(StudentFeature.GUESS_GAME, "Smart Guess", "خمّن الكلمة من معانيها وتلميحاتها", Icons.Rounded.Lightbulb),
-    DUEL(StudentFeature.WORD_DUEL, "Word Duel", "تحدّي المفردات مع زميل", Icons.Rounded.EmojiEvents),
+    GUESS(StudentFeature.GUESS_GAME, "Smart Guess", "تخمين من صورة أو تعريف", Icons.Rounded.Lightbulb),
+    DUEL(StudentFeature.WORD_DUEL, "Word Duel", "تحدّي مع بوت أو صديق", Icons.Rounded.EmojiEvents),
     CONTEXT(StudentFeature.CONTEXT_RUN, "Context Speed Run", "أكمل الجملة الصحيحة خلال 15 ثانية", Icons.Rounded.Timer),
     LISTEN(StudentFeature.LISTEN_SPELL, "Listen & Spell", "استمع ورتّب حروف الكلمة", Icons.Rounded.Headphones, true)
 }

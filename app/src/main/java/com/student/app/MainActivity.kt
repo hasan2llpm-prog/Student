@@ -359,6 +359,16 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(session?.accessToken) {
             session?.let { loadProfile(it) }
         }
+        // This signed client can decode private chat references. Register in the
+        // background at session startup so peers need not first open Messages.
+        // Server authorization, participant readiness and object RLS remain authoritative.
+        LaunchedEffect(session?.accessToken) {
+            val active=session ?: return@LaunchedEffect
+            repeat(3){
+                if(withContext(Dispatchers.IO){api.registerPrivateChatMedia(active)}.isSuccess)return@LaunchedEffect
+                if(it<2)kotlinx.coroutines.delay(30000L)
+            }
+        }
         LaunchedEffect(session?.accessToken) {
             val active=session?:return@LaunchedEffect
             while(true){

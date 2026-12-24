@@ -229,26 +229,22 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
         creditPhoto = null
         remainingMillis = 15_000L
         val target = current.current.target
-        if (visualEnabled && target.imageQuery != null) {
-            // The timed wait and request have independent coroutine lifetimes.
-            // A blocked endpoint never delays clue availability beyond 900ms.
-            val pending = async { runCatching { visuals.get(target) }.getOrNull() }
-            val actual = withTimeoutOrNull(900L) { pending.await() }
-            if (actual == null) pending.cancel()
+        if (visualEnabled && hasVerifiedGameVisual(target)) {
+            // Network or image decode can take several seconds. The question's
+            // 15-second answer timer starts only after a real photo or fallback.
+            val actual = withTimeoutOrNull(7_500L) { visuals.get(target) }
             if (game?.id == current.id && game?.index == current.index) photo = actual
         }
         if (game?.id == current.id && game?.index == current.index && game?.phase == GuessPhase.PREPARING) {
             game = game?.copy(phase = GuessPhase.ANSWERING)
         }
 
-        // Preload at most the next concrete visual question; no abstract-word
-        // network request and no full list download.
+        // Preload the next verified photo across any intervening text
+        // questions while the student answers. Cancellation permits a retry.
         if (visualEnabled) {
-            val next = current.questions.getOrNull(current.index + 1)?.target
-            if (next?.imageQuery != null) {
-                delay(150L)
-                runCatching { visuals.get(next) }
-            }
+            val next = current.questions.drop(current.index + 1)
+                .firstOrNull { hasVerifiedGameVisual(it.target) }?.target
+            if (next != null) withTimeoutOrNull(7_500L) { visuals.get(next) }
         }
     }
 
@@ -572,7 +568,7 @@ private fun SmartGuessBody(api: SupabaseApi, session: StudentSession, onBack: ()
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("الكلمات ومعانيها العربية من قاموس Student المبني على قائمة Oxford. التعريفات والأمثلة من Princeton WordNet 3.0 وأمثلة Student التعليمية الحقيقية؛ ليست جميع الكلمات لها مثال إنجليزي.")
-                Text("الصور عبر Openverse بترخيص CC0 أو علامة الملكية العامة، مع رابط المصدر والترخيص. لا تعتمد Openverse هذا التطبيق ولا تؤيده.")
+                Text("الصور المختارة من StockSnap عبر Openverse بترخيص CC0، مع رابط المصدر والترخيص. لا تعتمد Openverse هذا التطبيق ولا تؤيده.")
                 Text("Miller, George A. (1995). WordNet: A Lexical Database for English.")
                 if (license.isNotBlank()) Text(license, style = MaterialTheme.typography.bodySmall)
             }

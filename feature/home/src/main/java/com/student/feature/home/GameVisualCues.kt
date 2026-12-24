@@ -3,19 +3,16 @@ package com.student.feature.home
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URL
-import java.util.Locale
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class GameVisualPhoto(
     val bitmap: Bitmap,
@@ -26,158 +23,108 @@ internal data class GameVisualPhoto(
     val sourceUrl: String
 )
 
-private data class OpenverseCandidate(
-    val thumbnail: String,
+/**
+ * Only photo metadata is bundled. These exact public CC0 StockSnap photographs
+ * were returned by Openverse and each full thumbnail downloaded and visually
+ * checked against its Oxford noun sense. The network still supplies the image.
+ * This avoids guessing from misleading keywords (e.g. Apple computers or
+ * incorrectly tagged produce) and repeated rate-limited anonymous searches.
+ */
+private data class VerifiedVisualCue(
     val title: String,
-    val creator: String?,
-    val license: String,
-    val licenseUrl: String,
-    val sourceUrl: String
+    val creator: String,
+    val slug: String,
+    val stockId: String,
+    val openverseId: String
+) {
+    val sourceUrl get() = "https://stocksnap.io/photo/$slug-$stockId"
+    val directUrl get() = "https://cdn.stocksnap.io/img-thumbs/960w/$stockId.jpg"
+    val thumbnailUrl get() = "https://api.openverse.org/v1/images/$openverseId/thumb/"
+}
+
+private val verifiedVisualCues = mapOf(
+    "apple" to VerifiedVisualCue("Apples Fruits", "Agnieszka Bladzik", "apples-fruits", "91E0HB20F8", "a4384586-e3ab-44b4-9197-59bec456236c"),
+    "cat" to VerifiedVisualCue("House Cat", "Ian Livesey", "house-cat", "7C71QVWOH7", "5c82a377-0f55-4023-92f1-59ae0b5d732e"),
+    "dog" to VerifiedVisualCue("Dog Face", "Joe deSousa", "dog-face", "WOSSKLZCNA", "2bced376-615c-42e2-b36c-122737f98815"),
+    "elephant" to VerifiedVisualCue("Elephant Animals", "Jay Mantri", "elephant-animals", "YN674EJH83", "ca4c2f4d-83f3-4832-83e3-3c464c0d6fa9"),
+    "horse" to VerifiedVisualCue("Horses Animals", "Jay Mantri", "horses-animals", "F7CBF23338", "fadadff5-e612-48ea-a50e-6bcb880b2f7d"),
+    "guitar" to VerifiedVisualCue("Acoustic Guitar", "Negative Space", "acoustic-guitar", "HP2GGWWPIN", "a00d7b22-f5eb-4fcb-9da4-8333753c7852"),
+    "carrot" to VerifiedVisualCue("Carrots Vegetables", "Irina Blok", "carrots-vegetables", "RKHZEX3629", "b8767cf9-80a8-4f36-9e67-dc1ace168779"),
+    "bread" to VerifiedVisualCue("Wholewheat Bread", "Markus Spiske", "wholewheat-bread", "Z6JH460IEP", "95ed036f-e3e8-463d-b24f-65d7f9bedd1c")
 )
 
+internal fun hasVerifiedGameVisual(word: GameVocabularyWord): Boolean =
+    word.pos == "noun" && !word.imageQuery.isNullOrBlank() &&
+        gameWordKey(word.word) in verifiedVisualCues
+
 /**
- * Optional photo cues for pre-curated concrete noun senses only. Anonymous
- * Openverse API; no account credentials, only CC0/Public Domain Mark images,
- * strict mature/sensitivity/relevance checks and a very small traffic budget.
- *
- * A photo becomes a clue ONLY after a real bitmap has decoded. The UI always
- * has an authentic definition/example ready and limits its wait to < 1 second.
+ * Load one verified remote photograph, then its exact Openverse thumbnail as
+ * alternate. No random search result becomes a clue. No bitmap is bundled and
+ * Coil's bounded caches retain successful downloads for future rounds.
  */
 internal class GameVisualCues(context: Context) {
     private val app = context.applicationContext
     private val mutex = Mutex()
-    private val attempted = mutableSetOf<String>()
     private val cache = LinkedHashMap<String, GameVisualPhoto>(4, .75f, true)
-    private var requests = 0
 
     suspend fun get(word: GameVocabularyWord): GameVisualPhoto? {
-        val query = word.imageQuery?.takeIf { word.pos == "noun" &&
-            it.matches(Regex("[A-Za-z0-9 -]{3,100}")) } ?: return null
+        if (!hasVerifiedGameVisual(word)) return null
         val key = gameWordKey(word.word)
+        val cue = verifiedVisualCues[key] ?: return null
         return mutex.withLock {
             cache[key]?.let { return@withLock it }
-            if (requests >= 5 || key in attempted || !runCatching { hasValidatedNetwork(app) }.getOrDefault(false)) {
+            // Try cache even offline. Do not require Android's VALIDATED
+            // capability: some working mobile networks omit it.
+            val connected = canReachNetwork()
+            var bitmap = load(cue.directUrl, connected, 4_500L)
+            if (bitmap == null) {
+                bitmap = load(cue.thumbnailUrl, connected, 2_500L)
+            }
+            if (bitmap == null) {
+                // A cancelled or failed prefetch never blocks the next question.
                 return@withLock null
             }
-            attempted += key
-            requests++
-            val metadata = runInterruptible(Dispatchers.IO) { requestCandidates(word, query) }.firstOrNull()
-                ?: return@withLock null
-
-            val result = app.imageLoader.execute(
-                ImageRequest.Builder(app)
-                    .data(metadata.thumbnail)
-                    .size(540, 540)
-                    .allowHardware(false)
-                    .crossfade(false)
-                    .build()
-            ) as? SuccessResult ?: return@withLock null
-            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@withLock null
-            if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return@withLock null
             val photo = GameVisualPhoto(
-                bitmap, metadata.title, metadata.creator, metadata.license,
-                metadata.licenseUrl, metadata.sourceUrl
+                bitmap = bitmap,
+                title = cue.title,
+                creator = cue.creator,
+                license = "cc0",
+                licenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+                sourceUrl = cue.sourceUrl
             )
             cache[key] = photo
-            // Coil retains its own bounded caches. Never recycle a bitmap that
-            // a composable or Coil might still be displaying.
+            // Never recycle bitmaps that Coil or Compose may display.
             while (cache.size > 2) cache.remove(cache.keys.first())
             photo
         }
     }
 
-    private fun requestCandidates(word: GameVocabularyWord, query: String): List<OpenverseCandidate> {
-        return runCatching {
-            val endpoint = Uri.parse("https://api.openverse.org/v1/images/").buildUpon()
-                .appendQueryParameter("q", query)
-                .appendQueryParameter("mature", "false")
-                .appendQueryParameter("license", "cc0,pdm")
-                .appendQueryParameter("category", "photograph")
-                .appendQueryParameter("page_size", "3")
-                .build().toString()
-            val connection = URL(endpoint).openConnection() as HttpURLConnection
-            val root = try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 650
-                connection.readTimeout = 650
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("Accept", "application/json")
-                connection.setRequestProperty("User-Agent", "Student-Beta educational vocabulary")
-                if (connection.responseCode != 200) return emptyList()
-                val bytes = ByteArrayOutputStream()
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(8192)
-                    var total = 0
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        total += n
-                        require(total <= 256 * 1024) { "Oversized image metadata" }
-                        bytes.write(buffer, 0, n)
-                    }
-                }
-                JSONObject(bytes.toString(Charsets.UTF_8.name()))
-            } finally {
-                connection.disconnect()
+    private suspend fun load(url: String, connected: Boolean, timeout: Long): Bitmap? = try {
+        withTimeoutOrNull(timeout) {
+            val result = app.imageLoader.execute(
+                ImageRequest.Builder(app)
+                    .data(url)
+                    .size(540, 540)
+                    .allowHardware(false)
+                    .crossfade(false)
+                    .networkCachePolicy(if (connected) CachePolicy.ENABLED else CachePolicy.DISABLED)
+                    .build()
+            ) as? SuccessResult ?: return@withTimeoutOrNull null
+            (result.drawable as? BitmapDrawable)?.bitmap?.takeIf {
+                !it.isRecycled && it.width > 0 && it.height > 0
             }
-            val results = root.optJSONArray("results") ?: return emptyList()
-            buildList {
-                for (i in 0 until minOf(3, results.length())) {
-                    val row = results.optJSONObject(i) ?: continue
-                    // Unknown moderation metadata is treated as unsuitable.
-                    if (!row.has("mature") || row.optBoolean("mature", true)) continue
-                    val sensitivity = row.optJSONArray("unstable__sensitivity") ?: continue
-                    if (sensitivity.length() != 0) continue
-                    val license = row.optString("license").lowercase(Locale.ROOT)
-                    if (license !in setOf("cc0", "pdm")) continue
-                    val title = row.optString("title").trim()
-                    if (title.isBlank()) continue
-                    val tags = row.optJSONArray("tags")
-                    val searchable = buildString {
-                        append(title)
-                        if (tags != null) for (j in 0 until minOf(tags.length(), 100)) {
-                            append(' ')
-                            append(tags.optJSONObject(j)?.optString("name").orEmpty())
-                        }
-                    }
-                    if (!relevant(word, searchable)) continue
-                    // Openverse's verified thumbnail endpoint, not arbitrary URLs
-                    // supplied by an image title or unrelated search result.
-                    val thumbnail = safeHttps(row.optString("thumbnail")) ?: continue
-                    val uri = URI(thumbnail)
-                    if (!uri.host.equals("api.openverse.org", true) ||
-                        !uri.path.orEmpty().startsWith("/v1/images/") ||
-                        !uri.path.orEmpty().endsWith("/thumb/")) continue
-                    val source = safeHttps(row.optString("foreign_landing_url")) ?: continue
-                    val licenseUrl = safeHttps(row.optString("license_url")) ?: continue
-                    if (!URI(licenseUrl).host.equals("creativecommons.org", true)) continue
-                    add(OpenverseCandidate(
-                        thumbnail = thumbnail,
-                        title = title.take(200),
-                        creator = row.optString("creator").takeIf { !row.isNull("creator") && it.isNotBlank() }?.take(120),
-                        license = license,
-                        licenseUrl = licenseUrl,
-                        sourceUrl = source
-                    ))
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun relevant(word: GameVocabularyWord, metadata: String): Boolean {
-        val text = metadata.lowercase(Locale.ROOT)
-        val aliases = (listOf(gameWordKey(word.word)) + word.synonyms)
-            .filter { it.matches(Regex("[a-z][a-z -]{1,30}")) }.distinct().take(12)
-        return aliases.any { alias ->
-            Regex("(?<![A-Za-z])" + Regex.escape(alias) + "(?:s|es)?(?![A-Za-z])",
-                RegexOption.IGNORE_CASE).containsMatchIn(text)
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
-    private fun safeHttps(value: String): String? = runCatching {
-        val raw = value.trim()
-        val uri = URI(raw)
-        raw.takeIf { uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
-            uri.rawUserInfo == null && (uri.port == -1 || uri.port == 443) }
-    }.getOrNull()
+    private fun canReachNetwork(): Boolean = runCatching {
+        val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching true
+        val network = manager.activeNetwork ?: return@runCatching false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching false
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
 }
