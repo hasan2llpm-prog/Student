@@ -1,0 +1,68 @@
+-- Student Lab only. Preserve all existing daily/admin notices; add actual event notices and a grouped feed.
+create index if not exists lab_notices_user_recent on public.notifications(user_id,created_at desc,id desc);
+create index if not exists lab_notices_broadcast_recent on public.notifications(created_at desc,id desc) where is_broadcast and user_id is null;
+create or replace function lab_private.notice_kind(n public.notifications) returns text language sql immutable set search_path='' as $$select coalesce(nullif(n.kind,'general'),nullif(n.type,'general'),'general')$$;
+create or replace function lab_private.notice_key(n public.notifications) returns text language sql stable set search_path='' as $$select case when lab_private.notice_kind(n) in ('post_like','reel_like','story_reaction') then lab_private.notice_kind(n)||':'||coalesce(n.reference_id::text,n.metadata->>'reel_id',n.link,n.id::text)||':'||to_char(n.created_at at time zone 'Asia/Baghdad','YYYY-MM-DD') else n.id::text end$$;
+create or replace function lab_private.notice_visible(n public.notifications) returns boolean language sql stable security definer set search_path='' as $$
+ select auth.uid() is not null and (n.user_id=auth.uid() or (n.user_id is null and n.is_broadcast and n.audience in ('all','all_users','everyone'))) and (case when n.reference_type='chat' then n.reference_id is not null and lab_private.is_member(n.reference_id) and (case when lab_private.notice_kind(n)='chat_message' then exists(select 1 from public.chat_messages m where m.conversation_id=n.reference_id and m.id::text=n.metadata->>'message_id' and m.deleted_at is null) else true end) else true end)
+$$;
+create or replace function lab_private.notice_is_read(n public.notifications) returns boolean language sql stable security definer set search_path='' as $$select coalesce(n.user_id=auth.uid() and n.is_read,false) or exists(select 1 from public.notification_reads r where r.notification_id=n.id and r.user_id=auth.uid())$$;
+create or replace function lab_private.notice_feed(before_at timestamptz default null,before_key text default null,page_size integer default 15) returns jsonb language sql stable security definer set search_path='' as $$
+ with eligible as materialized(select n.*,lab_private.notice_kind(n) as event_kind,lab_private.notice_key(n) as group_key,lab_private.notice_is_read(n) as seen from public.notifications n where lab_private.notice_visible(n)),
+ grouped as(select group_key,max(created_at) latest_at,count(distinct actor_id) actor_count,bool_or(not seen) unread from eligible group by group_key),
+ page as(select * from grouped g where before_at is null or (g.latest_at,g.group_key)<(before_at,coalesce(before_key,'')) order by latest_at desc,group_key desc limit greatest(1,least(coalesce(page_size,15),15)))
+ select coalesce(jsonb_agg(jsonb_build_object('key',g.group_key,'notification_id',n.id,'kind',n.event_kind,'title',n.title,'body',n.body,'reference_type',n.reference_type,'reference_id',n.reference_id,'metadata',n.metadata,'created_at',g.latest_at,'unread',g.unread,'actor_count',g.actor_count,'actors',(select coalesce(jsonb_agg(a.obj order by a.happened desc),'[]'::jsonb) from (select jsonb_build_object('id',ar.actor_id,'name',coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم Student'),'username',p.username,'avatar_url',p.avatar_url) obj,ar.happened from(select actor_id,max(created_at) happened from eligible where group_key=g.group_key and actor_id is not null group by actor_id order by happened desc limit 2) ar left join public.profiles p on p.id=ar.actor_id)a),'thumbnail',(case when n.reference_type='post' then (select p.media_url from public.posts p where p.id=n.reference_id and p.deleted_at is null and p.moderation_status='approved' and p.media_type in ('image','photo')) when n.reference_type='story' then (select p.media_url from public.student_stories_v281 p where p.id=n.reference_id and p.expires_at>now() and p.moderation_status='approved' and p.media_type='image') when n.reference_type='reel' then (select r.thumbnail_url from public.reels r where r.id::text=n.metadata->>'reel_id' and r.moderation_status='approved') else null end)) order by g.latest_at desc,g.group_key desc),'[]'::jsonb)
+ from page g join lateral(select e.* from eligible e where e.group_key=g.group_key order by e.created_at desc,e.id desc limit 1)n on true;
+$$;
+create or replace function public.lab_notice_feed(before_at timestamptz default null,before_key text default null,page_size integer default 15) returns jsonb language sql stable set search_path='' as $$select lab_private.notice_feed(before_at,before_key,page_size)$$;
+create or replace function lab_private.notice_unread_count() returns bigint language sql stable security definer set search_path='' as $$select count(distinct lab_private.notice_key(n)) from public.notifications n where lab_private.notice_visible(n) and not lab_private.notice_is_read(n)$$;
+create or replace function public.lab_notice_unread_count() returns bigint language sql stable set search_path='' as $$select lab_private.notice_unread_count()$$;
+create or replace function lab_private.mark_notices(group_key text default null,notice_id uuid default null,all_rows boolean default false) returns void language plpgsql security definer set search_path='' as $$begin
+ if auth.uid() is null or (not all_rows and group_key is null and notice_id is null) then raise exception 'Authentication or selection required';end if;
+ update public.notifications n set is_read=true,read_at=coalesce(n.read_at,now()) where n.user_id=auth.uid() and lab_private.notice_visible(n) and (all_rows or n.id=notice_id or lab_private.notice_key(n)=group_key) and not n.is_read;
+ insert into public.notification_reads(notification_id,user_id,read_at) select n.id,auth.uid(),now() from public.notifications n where n.user_id is null and lab_private.notice_visible(n) and (all_rows or n.id=notice_id or lab_private.notice_key(n)=group_key) on conflict(notification_id,user_id) do nothing;
+end;$$;
+create or replace function public.lab_notice_mark(group_key text default null,notice_id uuid default null,all_rows boolean default false) returns void language sql set search_path='' as $$select lab_private.mark_notices(group_key,notice_id,all_rows)$$;
+revoke all on function lab_private.notice_kind(public.notifications),lab_private.notice_key(public.notifications),lab_private.notice_visible(public.notifications),lab_private.notice_is_read(public.notifications) from public,anon,authenticated;
+revoke all on function lab_private.notice_feed(timestamptz,text,integer),lab_private.notice_unread_count(),lab_private.mark_notices(text,uuid,boolean),public.lab_notice_feed(timestamptz,text,integer),public.lab_notice_unread_count(),public.lab_notice_mark(text,uuid,boolean) from public,anon;
+grant execute on function lab_private.notice_feed(timestamptz,text,integer),lab_private.notice_unread_count(),lab_private.mark_notices(text,uuid,boolean),public.lab_notice_feed(timestamptz,text,integer),public.lab_notice_unread_count(),public.lab_notice_mark(text,uuid,boolean) to authenticated;
+
+create or replace function lab_private.emit_notice(recipient uuid,actor uuid,event_kind text,event_title text,event_body text,ref_type text,ref_id uuid,deep_link text,meta jsonb default '{}'::jsonb) returns void language plpgsql security definer set search_path='' as $$begin
+ if recipient is null or recipient=actor or not exists(select 1 from public.profiles where id=recipient) then return;end if;
+ if event_kind in ('post_like','reel_like','story_reaction','follow') and exists(select 1 from public.notifications n where n.user_id=recipient and n.actor_id=actor and n.kind=event_kind and n.reference_id is not distinct from ref_id and n.link is not distinct from deep_link and n.created_at at time zone 'Asia/Baghdad' >= date_trunc('day',now() at time zone 'Asia/Baghdad')) then return;end if;
+ insert into public.notifications(user_id,actor_id,type,kind,title,body,reference_type,reference_id,link,metadata) values(recipient,actor,event_kind,event_kind,left(event_title,200),left(coalesce(event_body,''),240),ref_type,ref_id,deep_link,coalesce(meta,'{}'::jsonb));
+end;$$;
+revoke all on function lab_private.emit_notice(uuid,uuid,text,text,text,text,uuid,text,jsonb) from public,anon,authenticated;
+create or replace function lab_private.notify_post_interaction() returns trigger language plpgsql security definer set search_path='' as $$declare owner_id uuid;actor_name text;event_kind text;event_body text;begin
+ select p.user_id into owner_id from public.posts p where p.id=new.post_id and p.deleted_at is null and p.moderation_status='approved';
+ select coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم Student') into actor_name from public.profiles p where p.id=new.user_id;
+ if tg_table_name='post_likes' then event_kind:='post_like';event_body:='';else event_kind:='post_comment';event_body:=new.content;end if;
+ perform lab_private.emit_notice(owner_id,new.user_id,event_kind,coalesce(actor_name,'مستخدم Student')||case when event_kind='post_like' then ' أعجب بمنشورك' else ' علّق على منشورك' end,event_body,'post',new.post_id,'post/'||new.post_id::text);return new;
+end;$$;
+create or replace function lab_private.notify_social_event() returns trigger language plpgsql security definer set search_path='' as $$declare owner_id uuid;actor uuid;actor_name text;kind text;ref_type text;ref_id uuid;link text;body text:='';meta jsonb:='{}'::jsonb;verb text;begin
+ if tg_table_name='follows' then owner_id:=new.following_id;actor:=new.follower_id;kind:='follow';ref_type:='profile';ref_id:=actor;link:='profile/'||actor::text;verb:=' بدأ متابعتك';
+ elsif tg_table_name='student_story_reactions_v282' then actor:=new.user_id;select user_id into owner_id from public.student_stories_v281 where id=new.story_id and expires_at>now() and moderation_status='approved';kind:='story_reaction';ref_type:='story';ref_id:=new.story_id;link:='story/'||new.story_id::text;verb:=' تفاعل مع قصتك';meta:=jsonb_build_object('reaction',new.reaction);
+ elsif tg_table_name='reel_likes' or tg_table_name='reel_comments' then actor:=new.user_id;select user_id into owner_id from public.reels where id=new.reel_id and moderation_status='approved';ref_type:='reel';link:='reel/'||new.reel_id::text;meta:=jsonb_build_object('reel_id',new.reel_id::text);if tg_table_name='reel_likes' then kind:='reel_like';verb:=' أعجب بمقطع الريلز الخاص بك';else kind:='reel_comment';verb:=' علّق على الريلز';body:=new.content;end if;
+ else return new;end if;
+ select coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم Student') into actor_name from public.profiles p where p.id=actor;
+ perform lab_private.emit_notice(owner_id,actor,kind,coalesce(actor_name,'مستخدم Student')||verb,body,ref_type,ref_id,link,meta);return new;
+end;$$;
+revoke all on function lab_private.notify_social_event() from public,anon,authenticated;
+create trigger lab_notice_follow after insert on public.follows for each row execute function lab_private.notify_social_event();
+create trigger lab_notice_story_reaction after insert on public.student_story_reactions_v282 for each row execute function lab_private.notify_social_event();
+create trigger lab_notice_reel_like after insert on public.reel_likes for each row execute function lab_private.notify_social_event();
+create trigger lab_notice_reel_comment after insert on public.reel_comments for each row execute function lab_private.notify_social_event();
+create or replace function lab_private.notify_chat_event() returns trigger language plpgsql security definer set search_path='' as $$declare c public.chat_conversations%rowtype;actor_name text;preview text;recipient uuid;begin
+ select * into c from public.chat_conversations where id=new.conversation_id;if c.id is null then return new;end if;
+ if tg_table_name='chat_messages' then
+  select coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم Student') into actor_name from public.profiles p where id=new.sender_id;
+  preview:=coalesce(nullif(btrim(new.body),''),new.file_name,case when new.message_type='audio' then 'تسجيل صوتي' else 'مرفق' end);
+  for recipient in select m.user_id from public.chat_members m join auth.users u on u.id=m.user_id where m.conversation_id=c.id and m.user_id<>new.sender_id and not m.is_banned and coalesce(u.banned_until,'-infinity'::timestamptz)<=now() loop perform lab_private.emit_notice(recipient,new.sender_id,'chat_message',case when c.kind='direct' then actor_name else coalesce(c.title,'محادثة') end,case when c.kind='direct' then preview else actor_name||': '||preview end,'chat',c.id,'chat/'||c.id::text,jsonb_build_object('message_id',new.id,'conversation_kind',c.kind,'conversation_title',c.title));end loop;
+ elsif tg_table_name='chat_members' and c.kind in ('group','channel') and auth.uid() is not null and new.user_id<>auth.uid() then
+  select coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم Student') into actor_name from public.profiles p where p.id=auth.uid();
+  perform lab_private.emit_notice(new.user_id,auth.uid(),'chat_invite',coalesce(actor_name,'مستخدم Student')||' أضافك إلى '||coalesce(c.title,'محادثة'),'', 'chat',c.id,'chat/'||c.id::text,jsonb_build_object('conversation_kind',c.kind,'conversation_title',c.title));
+ end if;return new;
+end;$$;
+revoke all on function lab_private.notify_chat_event() from public,anon,authenticated;
+create trigger lab_notice_chat_message after insert on public.chat_messages for each row execute function lab_private.notify_chat_event();
+create trigger lab_notice_chat_member after insert on public.chat_members for each row execute function lab_private.notify_chat_event();
