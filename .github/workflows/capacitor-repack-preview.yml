@@ -1,0 +1,78 @@
+name: Student ARM64 Compact Preview
+on:
+  push:
+    branches: [capacitor-repack-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  arm64:
+    if: github.ref == 'refs/heads/capacitor-repack-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: student-capacitor-preview
+          run-id: 51843135912
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: original
+      - name: Verify and repack only unneeded CPU libraries
+        env:
+          KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
+          STUDENT_KEYSTORE_PASSWORD: ${{ secrets.STUDENT_KEYSTORE_PASSWORD }}
+          STUDENT_KEY_ALIAS: ${{ secrets.STUDENT_KEY_ALIAS }}
+          STUDENT_KEY_PASSWORD: ${{ secrets.STUDENT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          (cd original; sha256sum -c SHA256SUMS.txt)
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/36.0.0"
+          test -x "$SDK/apksigner" && test -x "$SDK/zipalign"
+          "$SDK/apksigner" verify --print-certs original/Student-Capacitor-Preview.apk | grep -F 'Signer #1 certificate SHA-256 digest: a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115'
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('original/Student-Capacitor-Preview.apk') as src, ZipFile('unsigned-arm64.apk','w') as dst:
+              for entry in src.infolist():
+                  name=entry.filename
+                  if name.startswith('lib/') and not name.startswith('lib/arm64-v8a/'):
+                      continue
+                  if name.startswith('META-INF/') and (name.upper().endswith(('.RSA','.DSA','.EC','.SF')) or name.upper()=='META-INF/MANIFEST.MF'):
+                      continue
+                  dst.writestr(entry,src.read(entry))
+          PY
+          "$SDK/zipalign" -P 16 -f 4 unsigned-arm64.apk aligned-arm64.apk
+          export STUDENT_KEYSTORE_PATH="$RUNNER_TEMP/preview-arm64.jks"
+          trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
+          test -n "$KEYSTORE_B64" && test -n "$STUDENT_KEYSTORE_PASSWORD" && test -n "$STUDENT_KEY_ALIAS" && test -n "$STUDENT_KEY_PASSWORD"
+          (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$STUDENT_KEYSTORE_PATH")
+          unset KEYSTORE_B64
+          mkdir -p out
+          "$SDK/apksigner" sign --ks "$STUDENT_KEYSTORE_PATH" --ks-key-alias "$STUDENT_KEY_ALIAS" --ks-pass env:STUDENT_KEYSTORE_PASSWORD --key-pass env:STUDENT_KEY_PASSWORD --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --out out/Student-Preview-ARM64.apk aligned-arm64.apk
+          "$SDK/apksigner" verify --print-certs out/Student-Preview-ARM64.apk > out/verified-signing.txt
+          grep -F 'Signer #1 certificate SHA-256 digest: a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115' out/verified-signing.txt
+          "$SDK/aapt" dump badging out/Student-Preview-ARM64.apk | grep -F "package: name='com.studentiraq.app.capacitorpreview'"
+          "$SDK/aapt" dump badging out/Student-Preview-ARM64.apk | grep -F "native-code: 'arm64-v8a'"
+          python - <<'PY'
+          from zipfile import ZipFile
+          import hashlib
+          with ZipFile('original/Student-Capacitor-Preview.apk') as a,ZipFile('out/Student-Preview-ARM64.apk') as b:
+              expected={x.filename:hashlib.sha256(a.read(x)).hexdigest() for x in a.infolist() if not (x.filename.startswith('lib/') and not x.filename.startswith('lib/arm64-v8a/')) and not (x.filename.startswith('META-INF/') and (x.filename.upper().endswith(('.RSA','.DSA','.EC','.SF')) or x.filename.upper()=='META-INF/MANIFEST.MF'))}
+              actual={x.filename:hashlib.sha256(b.read(x)).hexdigest() for x in b.infolist() if x.filename!='META-INF/com/android/build/gradle/app-metadata.properties' or x.filename in expected}
+              assert expected==actual,'content changed unexpectedly'
+          print('All retained APK entries match byte-for-byte')
+          PY
+          cd out
+          sha256sum Student-Preview-ARM64.apk > SHA256SUMS.txt
+          zip -9 Student-Preview-ARM64.zip Student-Preview-ARM64.apk SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: student-preview-arm64
+          path: out/
+          retention-days: 14
