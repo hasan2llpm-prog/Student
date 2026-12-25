@@ -40,3 +40,11 @@ input,textarea,select{scroll-margin-block:16px}
 .student-native-shell.sc-chat-open .sc-backdrop{padding-top:max(12px,var(--mobile-safe-top),30px);padding-bottom:max(12px,var(--chat-nav-inset));height:var(--student-visible-height,100dvh);box-sizing:border-box}
 .student-native-shell.sc-chat-open .sc-dialog.sc-dialog-full{top:max(30px,var(--mobile-safe-top));bottom:var(--chat-nav-inset);height:auto}
 @media(max-width:360px){.student-native-shell.sc-chat-open .dm-tool{width:32px;min-width:32px}.student-native-shell.sc-chat-open .dm-round-send{width:40px;height:40px;min-width:40px}.student-native-shell.sc-chat-open .dm-compose-pill{gap:1px}}
+/* One height budget and one flexible stream; prevent mandatory min-height or
+   auto margins from clipping the composer when the IME animates. */
+.student-native-shell.sc-chat-open .nl-main{margin:0;flex:1 1 0;height:auto;min-height:0;padding:0!important;align-items:stretch}
+.student-native-shell.sc-chat-open .sc-chat-active{height:auto;flex:1 1 0;min-height:0}
+.student-native-shell.sc-chat-open .sc-chat-active .sc-stream{flex:1 1 0;min-height:0!important;max-height:none!important;overflow-y:auto}
+.keyboard-open .student-native-shell.sc-chat-open{padding-bottom:0!important}.keyboard-open .student-native-shell.sc-chat-open .sc-compose{min-height:54px;flex-shrink:0}
+/* Same restrained messenger input styling in all installed-app forms. */
+.student-native-shell :is(.sc-form,.ss-content,.mk-form,.pf-form,.ad-form,.nl-tool) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select){background:var(--surface-2,#f1f2f4);border:1px solid var(--line,#e6e8ec);border-radius:14px;color:var(--text,#172435);font:inherit;box-sizing:border-box;min-width:0;max-width:100%;padding:11px 12px;outline:0}.student-native-shell :is(.sc-form,.ss-content,.mk-form,.pf-form,.ad-form,.nl-tool) :is(input,textarea,select):focus{border-color:#5144e9;outline:0}.student-native-shell .sc-picker-search input{border:0!important;background:transparent!important;padding:11px 0!important}
