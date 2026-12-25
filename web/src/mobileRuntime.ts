@@ -7,7 +7,7 @@ type Ota={ready(o:{sequence:number}):Promise<{ok:boolean}>;check():Promise<{stat
 type Translation={translate(o:{text:string;source:string;target:string;allowMobile:boolean}):Promise<{text:string}>}
 const ota=registerPlugin<Ota>('StudentOta'),translation=registerPlugin<Translation>('StudentTranslation')
 export const isNative=Capacitor.isNativePlatform()
-export async function nativeTranslate(text:string,source:'en'|'ar',target:'en'|'ar'){if(!isNative)throw Error('خدمة الترجمة على الهاتف غير متاحة هنا');const r=await translation.translate({text,source,target,allowMobile:false});return r.text}
+export async function nativeTranslate(text:string,source:'en'|'ar',target:'en'|'ar',allowMobile=false){if(!isNative)throw Error('خدمة الترجمة على الهاتف غير متاحة هنا');const r=await translation.translate({text,source,target,allowMobile});return r.text}
 export async function markMobileReady(){if(!isNative)return;for(let attempt=0;attempt<3;attempt++){try{const r=await fetch('/student-ota-meta.json',{cache:'no-store'});const m=await r.json();if(Number.isSafeInteger(m.sequence)&&(await ota.ready({sequence:m.sequence})).ok)return}catch{/* Keep the native rollback armed until the signed bundle is acknowledged. */}await new Promise(resolve=>window.setTimeout(resolve,350*(attempt+1)))}}
 export async function mobileVersion(){if(!isNative)return 0;try{const m=await fetch('/student-ota-meta.json',{cache:'no-store'}).then(r=>r.json());if(Number.isSafeInteger(m.displayRevision))return m.displayRevision;return (await ota.info()).sequence}catch{return 0}}
 let lastCheck=0,checking:Promise<{status:string;sequence:number;pending:number}>|null=null
