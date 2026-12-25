@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './StagingApp'
 import './styles.css'
 import './native-lab.css'
+import './stage-theme.css'
 
 // A rendering failure must never leave a student facing a blank page.
 class StartupBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {

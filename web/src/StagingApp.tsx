@@ -7,6 +7,7 @@ import StageNotifications from './StageNotifications'
 import StageMarket from './StageMarket'
 import StageProfile,{ProfileForm,ProfileAdmin,type Profile} from './StageProfile'
 import StageGameHubs from './StageGameHubs'
+import {StageTranslation,StageVocabulary} from './StageEducation'
 import {unreadCount,markNotice,clearNotices,type NoticeGroup} from './stageNotices'
 import {disableDeviceNotices} from './stageWebPush'
 import './stage-notices.css'
@@ -89,7 +90,9 @@ export default function StagingApp(){
  case 'store':content=flag('store')?<StageMarket me={me!} people={people} admin={admin} notice={setNotice} onMessage={direct}/>:<Wait>سيتوفر قريبًا</Wait>;break
  case 'game_hub':content=<StageGameHubs kind="challenges"/>;break
  case 'entertainment':content=<StageGameHubs kind="entertainment"/>;break
- default:content=<Wait>هذا القسم موجود في واجهة Android، لكن خدمته لم تُربط بخادم الاختبار بعد.</Wait>
+ case 'translation':content=<StageTranslation/>;break
+ case 'vocabulary':content=<StageVocabulary/>;break
+ default:content=<Wait>سيتوفر قريباً</Wait>
  }
  return <div className={'nl-app '+(route==='messages'?(chatOpen?'sc-chat-page sc-chat-open':'sc-chat-page'):route==='notifications'?'sn-app-open':route==='store'?'mk-page':'')} dir="rtl"><header className="nl-top"><button aria-label={route==='home'?'القائمة':'رجوع'} onClick={()=>go(route==='home'?'menu':'home')}>{route==='home'?<Menu/>:<ArrowRight/>}</button><strong>{title}</strong>{route==='home'&&<><button className="sn-home-bell" aria-label="الإشعارات" onClick={()=>go('notifications')}><Bell/>{noticeCount>0&&<span>{noticeCount>99?'99+':noticeCount}</span>}</button><button aria-label="الملف الشخصي" onClick={()=>go('profile')}><Avatar name={profile.full_name??'S'} src={avatar}/></button></>}</header><main className="nl-main">{content}</main><nav className="nl-bottom">{nav.map(i=><button key={i.id} className={route===i.id?'active':''} onClick={()=>go(i.id)}><i.icon size={23}/><span>{i.title}</span></button>)}</nav>{reelPreview&&<div className="sn-reel-overlay"><header><button className="sn-icon" aria-label="إغلاق" onClick={()=>setReelPreview(null)}><X/></button><strong>الريلز</strong></header><video src={reelPreview.video_url} controls playsInline/><p>{reelPreview.caption}</p></div>}{notice&&<div className="nl-toast" role="status">{notice}</div>}{story&&<div className="nl-story-overlay"><header><Avatar name={person(story.user_id)}/><strong>{person(story.user_id)}</strong><button onClick={()=>setStory(null)} aria-label="إغلاق"><X/></button></header><p>{story.caption}</p></div>}{composer&&<div className="native-dialog-backdrop"><form className="native-dialog nl-tool" onSubmit={e=>{e.preventDefault();void addStory()}}><h2>إضافة قصة</h2><textarea required value={storyText} onChange={e=>setStoryText(e.target.value)}/><button className="nl-primary">نشر</button><button type="button" className="nl-outline" onClick={()=>setComposer(false)}>إلغاء</button></form></div>}{commentPost&&<div className="native-dialog-backdrop"><section className="native-dialog nl-tool"><h2>التعليقات</h2>{comments.map(c=><p key={c.id}><strong>{person(c.user_id)}:</strong> {c.content}</p>)}<form className="nl-comment" onSubmit={e=>{e.preventDefault();void addComment()}}><input value={commentText} onChange={e=>setCommentText(e.target.value)} placeholder="تعليق"/><button className="nl-primary" aria-label="إرسال التعليق"><Send size={19}/></button></form><button className="nl-outline" onClick={()=>setCommentPost(null)}>إغلاق</button></section></div>}</div>
 }
