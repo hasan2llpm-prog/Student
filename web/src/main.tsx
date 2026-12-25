@@ -1,6 +1,6 @@
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './NativeLabApp'
+import App from './StagingApp'
 import './styles.css'
 import './native-lab.css'
 
