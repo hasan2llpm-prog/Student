@@ -64,3 +64,4 @@ export function cacheMessages(me:string,thread:string,rows:Message[]){const c=re
 export function clearChatCache(me:string){localStorage.removeItem(cacheKey(me));threadLookup.clear();messageLookup.clear()}
 export const forwardText=(source:string,destination:string)=>rpc(NEW+'forward',{p_message:source,p_destination:destination})
 export const probeAdvanced=()=>rpc<boolean>(NEW+'capabilities')
+export async function sendOptimisticText(_me:string,thread:string,body:string,replyTo:string|null,operation:string){return rpc<string>('student_preview_send_text_v1',{p_conversation:thread,p_body:body.trim(),p_reply_to:replyTo,p_operation:operation})}

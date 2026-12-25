@@ -1,5 +1,5 @@
 import {staging} from './stagingClient'
-export type Item={id:string;seller_id:string;kind:'physical'|'digital';title:string;description:string;price_iqd:number;image_path:string;status:string;demo:boolean;created_at:string}
+export type Item={id:string;seller_id:string;kind:'physical'|'digital';title:string;description:string;price_iqd:number;image_path:string;status:string;demo:boolean;seller_admin?:boolean;created_at:string}
 export type Verification={user_id:string;document_path:string;status:string;reason:string|null;submitted_at:string;live_consent_at?:string|null}
 export type Order={id:string;item_id:string;buyer_id:string;seller_id:string;title:string;price_iqd:number;status:string;receipt_path:string|null;dispute_reason:string|null;resolution:string|null;expires_at:string;created_at:string;updated_at:string}
 export type Delivery={recipient_name:string;test_card_last4?:string;transfer_service?:string;transfer_reference?:string;file_path?:string;file_name?:string}
