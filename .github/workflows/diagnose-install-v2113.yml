@@ -1,0 +1,94 @@
+name: Diagnose published Student APK install only (no build or release)
+on:
+  push:
+    branches: [diagnostic-install-v2113]
+    paths: ['.github/workflows/diagnose-install-v2113.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-and-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download the two actual public APKs and verify hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnosis
+          curl --fail --location --silent --show-error --retry 3 https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.1/Student-v2.11.1.apk -o diagnosis/old.apk
+          curl --fail --location --silent --show-error --retry 3 https://github.com/hasan2llpm-prog/Student/releases/download/v2.11.3/Student-v2.11.3.apk -o diagnosis/new.apk
+          (cd diagnosis && echo 'f1db68083aa2e52c3d26eaddc1312dbc1c4247dce1a4995eac61249871fce58a  old.apk' | sha256sum -c - && echo 'f01e461f611eaf6a7b0004b0f6ce54933363fb97855eb8382c96e2cd6d83428e  new.apk' | sha256sum -c -)
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          for f in old new; do
+            echo "=== $f ==="
+            "$tools/apksigner" verify --verbose --print-certs "diagnosis/$f.apk" | tee "diagnosis/$f-signing.txt"
+            "$tools/aapt2" dump badging "diagnosis/$f.apk" > "diagnosis/$f-badging.txt"
+            grep -E '^package:|^sdkVersion:|^targetSdkVersion:|^native-code:|^launchable-activity:' "diagnosis/$f-badging.txt"
+            unzip -tq "diagnosis/$f.apk"
+            "$tools/zipalign" -c -P 16 4 "diagnosis/$f.apk" || echo "Alignment check reported a difference; see installer logs"
+          done
+          diff -u <(grep 'certificate SHA-256 digest:' diagnosis/old-signing.txt) <(grep 'certificate SHA-256 digest:' diagnosis/new-signing.txt)
+      - name: Prepare Android 15 emulator with ARM native translation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo "SDK: $ANDROID_HOME"
+          sdkmanager --install 'system-images;android-35;google_apis;x86_64' 'platform-tools' 'emulator'
+          echo no | avdmanager create avd -n student-install-diagnostic -k 'system-images;android-35;google_apis;x86_64' --force
+          emulator -avd student-install-diagnostic -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -partition-size 4096 > diagnosis/emulator.log 2>&1 &
+          timeout 360 adb wait-for-device
+          timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]]; do sleep 5; done'
+          adb shell getprop ro.product.cpu.abilist
+          adb shell getprop ro.dalvik.vm.native.bridge
+          adb shell getprop ro.build.version.release
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Test upgrade and fresh install on Android PackageManager
+        shell: bash
+        run: |
+          set -u
+          package=com.studentiraq.app
+          adb logcat -c
+          adb install --abi arm64-v8a diagnosis/old.apk 2>&1 | tee diagnosis/old-install.txt
+          old_status=${PIPESTATUS[0]}
+          echo "OLD_INSTALL_EXIT=$old_status"
+          if [[ "$old_status" == 0 ]]; then
+            adb shell dumpsys package "$package" | grep -m 2 -E 'versionCode=|versionName='
+            adb install -r --abi arm64-v8a diagnosis/new.apk 2>&1 | tee diagnosis/upgrade-install.txt
+            upgrade_status=${PIPESTATUS[0]}
+            echo "UPGRADE_INSTALL_EXIT=$upgrade_status"
+            if [[ "$upgrade_status" == 0 ]]; then
+              adb shell dumpsys package "$package" | grep -m 2 -E 'versionCode=|versionName='
+            fi
+          else
+            upgrade_status=125
+            echo "Old APK could not be installed; upgrade test not valid"
+          fi
+          adb uninstall "$package" || true
+          adb install --abi arm64-v8a diagnosis/new.apk 2>&1 | tee diagnosis/fresh-install.txt
+          fresh_status=${PIPESTATUS[0]}
+          echo "FRESH_INSTALL_EXIT=$fresh_status"
+          if [[ "$fresh_status" == 0 ]]; then
+            adb shell dumpsys package "$package" | grep -m 2 -E 'versionCode=|versionName='
+            # Do not sign in or create any user in production.
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" | tee diagnosis/launch.txt
+            sleep 8
+            adb shell pidof "$package" || true
+          fi
+          adb logcat -d -v brief | grep -E 'PackageManager|PackageInstaller|INSTALL_FAILED|INSTALL_PARSE|FATAL EXCEPTION|com.studentiraq.app' | tail -250 > diagnosis/installer-log.txt || true
+          cat diagnosis/installer-log.txt
+          printf 'previous=%s\nupgrade=%s\nfresh=%s\n' "$old_status" "$upgrade_status" "$fresh_status" | tee diagnosis/result.txt
+          test "$old_status" == 0 && test "$upgrade_status" == 0 && test "$fresh_status" == 0
+      - name: Archive diagnostics only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Student-v2.11.3-install-diagnosis
+          path: |
+            diagnosis/*.txt
+            diagnosis/emulator.log
+          retention-days: 7
