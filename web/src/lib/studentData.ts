@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js'
 import { posts as previewPosts, stories as previewStories, type Post, type Story } from '../data'
 import { supabase } from './supabase'
+import { lab, labMode } from './labData'
 
 export type StudentProfile = {
   id: string
@@ -92,6 +93,7 @@ function profileHandle(profile: StudentProfile | undefined): string {
 }
 
 export async function loadStudentHome(user: User): Promise<StudentHomeData> {
+  if (labMode) return lab.home()
   const { data: profileRow, error: profileError } = await supabase
     .from('profiles')
     .select('id,username,full_name,display_name,avatar_url,bio,role,is_verified,verification_color,profile_frame_url')
@@ -181,6 +183,7 @@ export function previewHomeData(): StudentHomeData {
 }
 
 export async function loadStudentConversations(): Promise<StudentConversation[]> {
+  if (labMode) return lab.conversations()
   const { data, error } = await supabase.rpc('student_get_conversations')
   if (error) throw error
   const rows = (data ?? []) as Record<string, unknown>[]
@@ -205,6 +208,7 @@ export async function loadStudentConversations(): Promise<StudentConversation[]>
 }
 
 export async function loadStudentMessages(conversationId: string): Promise<StudentMessage[]> {
+  if (labMode) return lab.messages(conversationId)
   const { data, error } = await supabase.rpc('student_get_messages', { p_conversation: conversationId, p_before: null, p_limit: 60 })
   if (error) throw error
   return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
@@ -217,11 +221,13 @@ export async function loadStudentMessages(conversationId: string): Promise<Stude
 }
 
 export async function sendStudentMessage(conversationId: string, body: string): Promise<void> {
+  if (labMode) return lab.send(conversationId, body)
   const { error } = await supabase.rpc('student_send_message', { p_conversation: conversationId, p_body: body.trim(), p_reply_to: null, p_message_type: 'text', p_media_url: null, p_file_name: null, p_file_size: null })
   if (error) throw error
 }
 
 export async function loadStudentStore(): Promise<{ products: StudentStoreProduct[]; tasks: StudentStoreTask[]; wallet: StudentWalletSummary }> {
+  if (labMode) return lab.store()
   const [{ data: products, error: productError }, { data: tasks, error: taskError }, walletResult] = await Promise.all([
     supabase.from('store_products').select('id,name,description,product_type,price_money,currency,price_diamonds,allow_money,allow_diamonds,image_url').eq('is_active', true).order('sort_order', { ascending: true }).limit(100),
     supabase.from('store_tasks').select('id,title,description,reward_diamonds,repeat_kind,verification_type').eq('is_active', true).order('sort_order', { ascending: true }).limit(100),
@@ -248,6 +254,7 @@ export async function loadStudentStore(): Promise<{ products: StudentStoreProduc
 }
 
 export async function claimStudentStoreTask(taskId: string): Promise<number> {
+  if (labMode) return lab.claim(taskId)
   const { data, error } = await supabase.rpc('claim_store_task', { p_task_id: taskId })
   if (error) throw error
   const row = (data ?? {}) as Record<string, unknown>
@@ -265,6 +272,7 @@ export type StudentVocabularyWord = {
 }
 
 export async function translateWithStudentAi(text: string): Promise<string> {
+  if (labMode) return lab.translate(text)
   const { data, error } = await supabase.functions.invoke('student-ai', { body: { mode: 'translate', prompt: text, text } })
   if (error) throw error
   const answer = String((data as Record<string, unknown> | null)?.answer ?? '').trim()
@@ -273,6 +281,7 @@ export async function translateWithStudentAi(text: string): Promise<string> {
 }
 
 export async function loadStudentVocabulary(): Promise<{ words: StudentVocabularyWord[]; sequence: number; progressPercent: number }> {
+  if (labMode) return lab.vocabulary()
   const { data: progress, error: progressError } = await supabase.rpc('student_learning_progress_get_v210', { p_section_key: 'vocabulary' })
   if (progressError) throw progressError
   const progressRow = (progress ?? {}) as Record<string, unknown>
@@ -290,6 +299,7 @@ export async function loadStudentVocabulary(): Promise<{ words: StudentVocabular
 }
 
 export async function completeStudentVocabulary(sequence: number): Promise<void> {
+  if (labMode) return lab.complete(sequence)
   const { error } = await supabase.rpc('student_learning_progress_complete_v210', { p_section_key: 'vocabulary', p_expected_sequence: sequence })
   if (error) throw error
 }
@@ -297,6 +307,7 @@ export async function completeStudentVocabulary(sequence: number): Promise<void>
 export type StudentComment = { id: string; author: string; avatar: string; content: string; createdAt: string }
 
 export async function setStudentPostLiked(postId: string, liked: boolean): Promise<void> {
+  if (labMode) return lab.like(postId, liked)
   const { data: userData } = await supabase.auth.getUser()
   if (!userData.user) throw new Error('انتهت جلسة الحساب.')
   if (liked) {
@@ -309,6 +320,7 @@ export async function setStudentPostLiked(postId: string, liked: boolean): Promi
 }
 
 export async function loadStudentComments(postId: string): Promise<StudentComment[]> {
+  if (labMode) return lab.comments(postId)
   const { data, error } = await supabase.from('comments').select('id,user_id,content,created_at').eq('post_id', postId).is('deleted_at', null).order('created_at', { ascending: true }).limit(200)
   if (error) throw error
   const ids = [...new Set((data ?? []).map((row) => row.user_id))]
@@ -318,6 +330,7 @@ export async function loadStudentComments(postId: string): Promise<StudentCommen
 }
 
 export async function addStudentComment(postId: string, content: string): Promise<void> {
+  if (labMode) return lab.comment(postId, content)
   const { data: userData } = await supabase.auth.getUser()
   if (!userData.user) throw new Error('انتهت جلسة الحساب.')
   const { error } = await supabase.from('comments').insert({ post_id: postId, user_id: userData.user.id, content: content.trim() })

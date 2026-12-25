@@ -6,8 +6,11 @@
   "packageManager": "pnpm@11.25.0",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "build": "tsc -b && vite build --mode lab",
+    "preview": "vite preview --host 0.0.0.0",
+    "build:lab": "tsc -b && vite build --mode lab",
+    "dev:lab": "vite --mode lab --host 0.0.0.0",
+    "test:lab": "node scripts/test-lab.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.8",

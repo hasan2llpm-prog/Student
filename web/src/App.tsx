@@ -9,6 +9,9 @@ import { posts as previewPosts, stories as previewStories, vocabulary, type Post
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { addStudentComment, claimStudentStoreTask, completeStudentVocabulary, loadStudentComments, loadStudentConversations, loadStudentHome, loadStudentMessages, loadStudentStore, loadStudentVocabulary, previewHomeData, sendStudentMessage, setStudentPostLiked, translateWithStudentAi, type StudentComment, type StudentConversation, type StudentHomeData, type StudentMessage, type StudentStoreProduct, type StudentStoreTask, type StudentVocabularyWord, type StudentWalletSummary } from './lib/studentData'
 import { AuthLoadingScreen, AuthView } from './AuthView'
+import { lab, labMode, labUser } from './lib/labData'
+import LabStoreView from './LabStoreView'
+import { labStore } from './lib/labStore'
 
 type Tab = 'home' | 'learn' | 'store' | 'messages' | 'admin'
 
@@ -22,12 +25,14 @@ const posts = previewPosts
 
 function App() {
   const [tab, setTab] = useState<Tab>('home')
+  const [labBalance, setLabBalance] = useState(()=>labMode?labStore.snapshot().wallet.diamonds:0)
+  const [storeEntry,setStoreEntry]=useState<'home'|'wallet'>('home')
   const [dark, setDark] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
-  const [authLoading, setAuthLoading] = useState(true)
+  const [authLoading, setAuthLoading] = useState(!labMode)
   const [homeLoading, setHomeLoading] = useState(false)
   const [authError, setAuthError] = useState('')
-  const [homeData, setHomeData] = useState<StudentHomeData>(() => previewHomeData())
+  const [homeData, setHomeData] = useState<StudentHomeData>(() => labMode ? lab.home() : previewHomeData())
   const [story, setStory] = useState<StoryState | null>(null)
   const [storyProgress, setStoryProgress] = useState(0)
   const [storyPaused, setStoryPaused] = useState(false)
@@ -38,21 +43,19 @@ function App() {
   const [accent, setAccent] = useState<'us' | 'uk'>('us')
   const [notice, setNotice] = useState('')
 
+  const user = labMode ? labUser : session?.user
   const stories = homeData.stories
   const posts = homeData.posts
   const currentStory = story ? stories[story.person] : null
   const currentFrame = currentStory?.frames[story?.frame ?? 0]
 
   useEffect(() => {
+    if (labMode) return
     let active = true
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
       if (error) setAuthError(error.message)
       setSession(data.session)
-      setAuthLoading(false)
-    }).catch(() => {
-      if (!active) return
-      setAuthError('تعذر استعادة الجلسة. تحقق من الاتصال وحاول تسجيل الدخول مجددًا.')
       setAuthLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -65,10 +68,10 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!session?.user) return
+    if (!user) return
     let active = true
     setHomeLoading(true)
-    loadStudentHome(session.user)
+    loadStudentHome(user)
       .then((data) => {
         if (!active) return
         setHomeData(data)
@@ -81,7 +84,7 @@ function App() {
         if (active) setHomeLoading(false)
       })
     return () => { active = false }
-  }, [session?.user.id])
+  }, [user?.id])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -152,15 +155,16 @@ function App() {
       else next.add(postId)
       return next
     })
-    if (!session?.user) return
+    if (!user) return
     void setStudentPostLiked(postId, !alreadyLiked).catch(() => setNotice('تعذر تحديث الإعجاب، حاول مرة أخرى.'))
   }
 
   if (authLoading) return <AuthLoadingScreen />
-  if (!session) return <AuthView error={authError} onError={setAuthError} />
+  if (!user) return <AuthView error={authError} onError={setAuthError} />
 
   return (
-    <div className="app-shell">
+    <div className={labMode && tab === 'store' ? 'app-shell lab-native-store-mode' : 'app-shell'}>
+      {labMode && <div className="lab-banner" role="status">Student Lab — بيئة تجريبية معزولة • بيانات محلية فقط، لا تغييرات على حسابات المستخدمين</div>}
       <header className="topbar">
         <div className="brand-lockup">
           <div className="brand-mark"><span /></div>
@@ -174,7 +178,7 @@ function App() {
           <button className="icon-button mobile-only" aria-label="القائمة"><Menu size={20} /></button>
           <button className="icon-button" aria-label="تبديل الوضع" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           <button className="icon-button notification-button" aria-label="الإشعارات"><Bell size={19} /><i /></button>
-          <button className="mini-profile" title="تسجيل الخروج" onClick={() => void supabase.auth.signOut()}><img src={session.user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" /><span>{homeData.profile?.full_name || session.user.email?.split('@')[0] || 'Student'}</span></button>
+          <button className="mini-profile" title="تسجيل الخروج" onClick={() => labMode ? setNotice('هذا حساب محلي للتجربة. أعد تحميل الصفحة لتصفير البيانات.') : void supabase.auth.signOut()}>{labMode && tab === 'store' ? <span className="native-lab-avatar" aria-label="حساب التجربة"><UserRound size={19}/></span> : <img src={user.user_metadata.avatar_url || previewStories[0].avatar} alt="صورتك" />}<span>{homeData.profile?.full_name || user.email?.split('@')[0] || 'Student'}</span></button>
         </div>
       </header>
 
@@ -184,12 +188,12 @@ function App() {
             <NavItem active={tab === 'home'} icon={<Home size={19} />} label="الرئيسية" onClick={() => setTab('home')} />
             <NavItem active={tab === 'learn'} icon={<BookOpen size={19} />} label="أكاديمية Student" onClick={() => setTab('learn')} />
             <NavItem active={tab === 'messages'} icon={<MessageCircle size={19} />} label="الرسائل" onClick={() => setTab('messages')} badge="3" />
-            <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر والمهام" onClick={() => setTab('store')} />
+            <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر والمهام" onClick={() => {setStoreEntry('home');setTab('store')}} />
             {homeData.profile?.role === 'admin' && <NavItem active={tab === 'admin'} icon={<LayoutGrid size={19} />} label="لوحة الإدارة" onClick={() => setTab('admin')} />}
           </div>
           <div className="sidebar-divider" />
           <div className="sidebar-label">مساحتك</div>
-          <NavItem icon={<Wallet size={19} />} label="المحفظة" onClick={() => setTab('store')} />
+          <NavItem icon={<Wallet size={19} />} label="المحفظة" onClick={() => {setStoreEntry('wallet');setTab('store')}} />
           <NavItem icon={<Languages size={19} />} label="الترجمة السريعة" onClick={() => setTab('learn')} />
           <NavItem icon={<LayoutGrid size={19} />} label="المحفوظات" onClick={() => setNotice('المحفوظات جاهزة للربط مع Supabase')} />
           <div className="sidebar-footer"><div className="connection-dot" /> {isSupabaseConfigured ? (homeLoading ? 'جاري مزامنة Student' : 'متصل بـ Supabase') : 'وضع المعاينة'}</div>
@@ -198,8 +202,8 @@ function App() {
         <main className="main-content">
           {tab === 'home' && <HomeView storyItems={stories} postItems={posts} onOpenStory={openStory} liked={liked} onLike={toggleLike} onComments={setCommentsPost} onNotice={setNotice} />}
           {tab === 'learn' && <LearningView accent={accent} setAccent={setAccent} showSuggestions={showSuggestions} setShowSuggestions={setShowSuggestions} onNotice={setNotice} />}
-          {tab === 'store' && <StoreView onNotice={setNotice} />}
-          {tab === 'messages' && <MessagesView userId={session.user.id} onNotice={setNotice} />}
+          {tab === 'store' && (labMode ? <LabStoreView key={storeEntry} initialSection={storeEntry} onNotice={setNotice} onBalanceChange={setLabBalance}/> : <StoreView onNotice={setNotice} />)}
+          {tab === 'messages' && <MessagesView userId={user.id} onNotice={setNotice} />}
           {tab === 'admin' && homeData.profile?.role === 'admin' && <AdminView onNotice={setNotice} />}
         </main>
 
@@ -213,14 +217,14 @@ function App() {
           </div>
           <div className="rail-card wallet-card">
             <div className="wallet-orb"><Zap size={21} /></div>
-            <div><span>رصيد المحفظة</span><strong>2,480 <small>♦</small></strong></div>
-            <button className="icon-button small" onClick={() => setTab('store')}><ChevronLeft size={16} /></button>
+            <div><span>رصيد المحفظة</span><strong>{labMode?labBalance.toLocaleString('en-US'):'2,480'} <small>♦</small></strong></div>
+            <button className="icon-button small" onClick={() => {setStoreEntry('home');setTab('store')}}><ChevronLeft size={16} /></button>
           </div>
           <div className="rail-card people-card">
             <div className="rail-card-head"><span>نشاط مجتمعك</span><MoreHorizontal size={17} /></div>
-            <ActivityRow image={stories[3]?.avatar || previewStories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
-            <ActivityRow image={stories[4]?.avatar || previewStories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
-            <ActivityRow image={stories[2]?.avatar || previewStories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
+            <ActivityRow image={stories[3]?.avatar ?? previewStories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
+            <ActivityRow image={stories[4]?.avatar ?? previewStories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
+            <ActivityRow image={stories[2]?.avatar ?? previewStories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
           </div>
         </aside>
       </div>
@@ -230,7 +234,7 @@ function App() {
         <NavItem active={tab === 'learn'} icon={<BookOpen size={19} />} label="تعلم" onClick={() => setTab('learn')} />
         <button className="create-button" aria-label="إنشاء"><Plus size={22} /></button>
         <NavItem active={tab === 'messages'} icon={<MessageCircle size={19} />} label="الرسائل" onClick={() => setTab('messages')} />
-        <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر" onClick={() => setTab('store')} />
+        <NavItem active={tab === 'store'} icon={<ShoppingBag size={19} />} label="المتجر" onClick={() => {setStoreEntry('home');setTab('store')}} />
       </nav>
 
       {story && currentStory && currentFrame && <StoryViewer story={story} active={currentStory} frame={currentFrame} progress={storyProgress} paused={storyPaused} uiHidden={storyUiHidden} onClose={closeStory} onAdvance={advanceStory} onPause={(value) => setStoryPaused(value)} onUiHidden={setStoryUiHidden} />}
@@ -300,6 +304,7 @@ function AdminView({ onNotice }: { onNotice: (message: string) => void }) {
   useEffect(() => { void refresh() }, [])
   async function toggleFlag(flag: Record<string, unknown>) {
     const next = !Boolean(flag.enabled)
+    if (!window.confirm('تأكيد تغيير حالة هذه الميزة؟')) return
     const { error } = await supabase.from('feature_flags').update({ enabled: next }).eq('id', flag.id)
     if (error) { onNotice(error.message); return }
     setFlags((current) => current.map((item) => item.id === flag.id ? { ...item, enabled: next } : item))
@@ -375,10 +380,12 @@ function StoreView({ onNotice }: { onNotice: (message: string) => void }) {
 
   async function claim(task: StudentStoreTask) {
     if (busyTask) return
+    if (!window.confirm('تأكيد المطالبة بالمكافأة؟')) return
     setBusyTask(task.id)
     try {
       const balance = await claimStudentStoreTask(task.id)
       setWallet((current) => ({ ...current, diamonds: balance }))
+      if (labMode) await refresh()
       onNotice(`تمت المطالبة بالمكافأة. رصيدك الآن ${balance} ♦`)
     } catch (error) { onNotice((error as Error).message || 'المهمة غير جاهزة للمطالبة بعد.') }
     finally { setBusyTask(null) }
@@ -386,6 +393,8 @@ function StoreView({ onNotice }: { onNotice: (message: string) => void }) {
 
   async function buyWithDiamonds(product: StudentStoreProduct) {
     if (busyProduct) return
+    if (!window.confirm('تأكيد شراء ' + product.name + '؟')) return
+    if (labMode) { try { lab.buy(product.id); await refresh(); onNotice('تم الشراء التجريبي محليًا.') } catch(error) { onNotice((error as Error).message) }; return }
     setBusyProduct(product.id)
     try {
       const { data: order, error: orderError } = await supabase.rpc('create_store_order', { p_product_id: product.id, p_payment_method: 'diamonds' })
@@ -503,4 +512,3 @@ function CommentsSheet({ post, onClose, onNotice }: { post: Post; onClose: () =>
 }
 
 export default App
-

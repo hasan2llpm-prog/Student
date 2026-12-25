@@ -1,7 +1,8 @@
 import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+import App from './NativeLabApp'
 import './styles.css'
+import './native-lab.css'
 
 // A rendering failure must never leave a student facing a blank page.
 class StartupBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
