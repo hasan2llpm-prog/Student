@@ -1,0 +1,26 @@
+/* Native-first authentication, without the desktop card or large blank margins. */
+.student-mobile-auth{min-height:100vh;min-height:100dvh;background:#fff;color:#16202e;direction:rtl;display:flex;justify-content:center;align-items:flex-start;overflow-y:auto;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));font-family:system-ui,sans-serif}
+.student-auth-content{width:100%;max-width:390px;display:grid;gap:20px;padding:24px 0 20px}
+.student-auth-brand{display:grid;justify-items:center;gap:8px;padding:5px 0 8px}
+.student-auth-brand img{width:72px;height:72px;border-radius:19px;object-fit:contain}
+.student-auth-brand h1{font-size:27px;margin:4px 0 0;line-height:1.3;font-weight:750;letter-spacing:-.6px}
+.student-auth-brand>span{font-size:11px;background:#eaf4ff;color:#1976d2;border-radius:14px;padding:5px 10px;font-weight:600}
+.student-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;background:#f1f4f7;border-radius:13px}
+.student-auth-tabs button{font:inherit;font-size:13px;font-weight:650;min-height:42px;border:0;border-radius:10px;background:transparent;color:#66788c}
+.student-auth-tabs button[aria-selected=true]{background:#1976d2;color:white}
+.student-auth-form{display:grid;gap:15px}
+.student-auth-form label{display:grid;gap:6px;font-size:13px;font-weight:650;color:#426071}
+.student-auth-form input{width:100%;min-width:0;padding:12px;border:1px solid #e3e9ef;border-radius:13px;min-height:48px;background:#f7f9fb;color:#16202e;outline:0;font:inherit;font-weight:500;font-size:15px}
+.student-auth-form input:focus,.student-secret:focus-within{border-color:#1976d2;box-shadow:0 0 0 2px #1976d218}
+.student-secret{position:relative;border:1px solid #e3e9ef;border-radius:13px;background:#f7f9fb;display:flex;align-items:center}
+.student-secret input{border:0;box-shadow:none!important;padding-inline-end:42px;background:transparent}
+.student-secret button{position:absolute;inset-inline-end:4px;display:grid;place-items:center;width:40px;height:40px;color:#72849a;background:transparent;border:0;border-radius:50%}
+.student-auth-form small,.student-auth-preview{font-size:11px;font-weight:400;color:#8492a2}
+.student-auth-submit{min-height:49px;border:0;border-radius:13px;font:inherit;font-size:15px;font-weight:700;color:white;background:#1976d2;margin-top:4px}
+.student-auth-submit:disabled{opacity:.55}
+.student-auth-status{margin:0;background:#edf5ff;border-radius:11px;padding:10px;font-size:12px;line-height:1.65;color:#2764a0}
+.student-auth-switch{background:none;color:#1976d2;border:0;font:inherit;font-size:13px;justify-self:center;padding:7px}
+.student-auth-preview{text-align:center;margin-top:-12px}
+.keyboard-open .student-auth-content{padding-top:5px;gap:12px}.keyboard-open .student-auth-brand img{width:50px;height:50px}.keyboard-open .student-auth-brand h1{font-size:21px}
+@media(max-height:650px){.student-auth-content{padding-top:5px;gap:14px}.student-auth-brand img{width:58px;height:58px}}
+[data-theme=dark] .student-mobile-auth{background:#101923;color:#e2e8f0}[data-theme=dark] .student-auth-tabs,[data-theme=dark] .student-auth-form input,[data-theme=dark] .student-secret{background:#22324a;color:#e2e8f0;border-color:#304158}[data-theme=dark] .student-auth-form label{color:#aabbd0}
