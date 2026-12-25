@@ -1,0 +1,10 @@
+:root{--keyboard-height:0px;--mobile-safe-top:env(safe-area-inset-top,0px);--mobile-safe-bottom:env(safe-area-inset-bottom,0px)}
+html,body,#root{min-height:100%;width:100%;overscroll-behavior-y:none}
+body{margin:0;overflow-x:hidden;-webkit-text-size-adjust:100%}
+input,textarea,select{scroll-margin-block:16px}
+.keyboard-open .nl-bottom{display:none!important}
+.keyboard-open .nl-main{padding-bottom:10px}
+.keyboard-open .sc-compose{padding-bottom:5px}
+.pf-form,.mk-body,.sn-scroll,.sc-stream{overflow-y:auto;overscroll-behavior:contain}
+.nl-bottom{padding-bottom:max(5px,var(--mobile-safe-bottom))}
+.nl-toast{overflow-wrap:anywhere;max-width:calc(100vw - 26px)}

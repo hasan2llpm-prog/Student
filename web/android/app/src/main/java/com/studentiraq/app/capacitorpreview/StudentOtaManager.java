@@ -1,0 +1,215 @@
+package com.studentiraq.app.capacitorpreview;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.util.Base64;
+import android.util.Log;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.cert.CertificateFactory;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Only signed, content-addressed web assets; never APKs, external scripts, or account data.
+ * The preview channel is deliberately independent of the legacy Android updater. */
+final class StudentOtaManager {
+    private static final String TAG = "StudentOTA";
+    private static final String CHANNEL = "preview";
+    private static final String HOST = "https://raw.githubusercontent.com/hasan2llpm-prog/Student/student-ota-preview/";
+    private static final byte[] DOMAIN = ("StudentOTA-v1"+Character.toString((char)0)).getBytes(StandardCharsets.UTF_8);
+    private static final int MAX_FILES = 3000, MAX_MANIFEST = 768 * 1024;
+    private static final long MAX_FILE = 24L * 1024 * 1024, MAX_TOTAL = 80L * 1024 * 1024;
+    private static StudentOtaManager INSTANCE;
+    static synchronized StudentOtaManager get(Context ctx) {
+        if (INSTANCE == null) INSTANCE = new StudentOtaManager(ctx.getApplicationContext());
+        return INSTANCE;
+    }
+    private final Context context;
+    private final File root, bundles, objects;
+    private final SharedPreferences prefs;
+    final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private long launchSequence = -1;
+    private File launchPath;
+    private long lastCheck;
+    private StudentOtaManager(Context c) {
+        context=c;
+        root=new File(c.getFilesDir(),"student-ota-v1");
+        bundles=new File(root,"bundles"); objects=new File(root,"objects");
+        prefs=c.getSharedPreferences("student_ota_pointer_v1", Context.MODE_PRIVATE);
+        bundles.mkdirs(); objects.mkdirs();
+    }
+    private long nativeCode() {
+        try { PackageInfo info=context.getPackageManager().getPackageInfo(context.getPackageName(),0);
+            return Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+        } catch(Exception e){return -1;}
+    }
+    private long builtinSequence(){
+        try(InputStream in=context.getAssets().open("public/student-ota-meta.json")){
+            return new JSONObject(new String(readBounded(in,8192),StandardCharsets.UTF_8)).getLong("sequence");
+        }catch(Exception e){return 1;}
+    }
+    private File dir(long seq){return new File(bundles,Long.toString(seq));}
+    private boolean validBundle(long seq){
+        if(seq<=0)return false;
+        try{
+            File d=dir(seq); if(!new File(d,"index.html").isFile())return false;
+            JSONObject m=new JSONObject(new String(readFile(new File(d,"student-ota-meta.json"),8192),StandardCharsets.UTF_8));
+            return m.getLong("sequence")==seq && CHANNEL.equals(m.getString("channel")) && context.getPackageName().equals(m.getString("appId"));
+        }catch(Exception e){return false;}
+    }
+    /** Called before Capacitor creates the bridge, never reloads a live page on update. */
+    synchronized File prepareLaunch(){
+        if(launchSequence>=0)return launchPath;
+        long nativeVersion=nativeCode(), base=builtinSequence();
+        if(prefs.getLong("native", -1)!=nativeVersion){
+            prefs.edit().putLong("native",nativeVersion).remove("active").remove("pending").remove("attempt").remove("rejected").commit();
+        }
+        long attempt=prefs.getLong("attempt",0);
+        if(attempt>0){
+            // Previous launch did not render and acknowledge, so preserve the last known-good bundle.
+            prefs.edit().putLong("rejected",Math.max(attempt,prefs.getLong("rejected",0))).remove("attempt").remove("pending").commit();
+        }
+        long active=prefs.getLong("active",0);
+        if(!validBundle(active)){active=0;prefs.edit().remove("active").commit();}
+        long pending=prefs.getLong("pending",0);
+        if(pending>Math.max(base,active) && pending>prefs.getLong("rejected",0) && validBundle(pending)){
+            if(prefs.edit().putLong("attempt",pending).commit()){launchSequence=pending;launchPath=dir(pending);return launchPath;}
+        }
+        launchSequence=active>0?active:base;
+        launchPath=active>0?dir(active):null;
+        return launchPath;
+    }
+    synchronized long sequence(){if(launchSequence<0)prepareLaunch();return launchSequence;}
+    synchronized long pending(){return prefs.getLong("pending",0);}
+    synchronized boolean ready(long sequence){
+        if(sequence()!=sequence)return false;
+        long attempt=prefs.getLong("attempt",0);
+        if(attempt!=0 && attempt==sequence){
+            long old=prefs.getLong("active",0);
+            if(!prefs.edit().putLong("active",sequence).putLong("previous",old).remove("attempt").remove("pending").commit())return false;
+            executor.execute(()->pruneBundles());
+        }
+        return true;
+    }
+    private void pruneBundles(){
+        long active=prefs.getLong("active",0), pending=prefs.getLong("pending",0), prev=prefs.getLong("previous",0);
+        File[] children=bundles.listFiles();
+        if(children!=null)for(File f:children)if(!f.getName().equals(Long.toString(active))&&!f.getName().equals(Long.toString(pending))&&!f.getName().equals(Long.toString(prev)))deleteTree(f);
+        File[] cache=objects.listFiles();if(cache==null)return;
+        Arrays.sort(cache,(a,b)->Long.compare(a.lastModified(),b.lastModified()));
+        long size=0;for(File f:cache)size+=f.length();
+        for(File f:cache)if(size>96L*1024*1024){long len=f.length();if(f.delete())size-=len;}
+    }
+    private static void deleteTree(File file){if(file==null||!file.exists())return; if(file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File c:children)deleteTree(c);}file.delete();}
+    private static byte[] readBounded(InputStream in,int max)throws Exception{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[8192];int n,total=0;
+        while((n=in.read(block))!=-1){total+=n;if(total>max)throw new IOException("size limit");out.write(block,0,n);}return out.toByteArray();
+    }
+    private static byte[] readFile(File f,int max)throws Exception{try(InputStream in=new FileInputStream(f)){return readBounded(in,max);}}
+    private static HttpsURLConnection connect(String suffix)throws Exception{
+        HttpsURLConnection http=(HttpsURLConnection)new URL(HOST+suffix).openConnection();
+        http.setConnectTimeout(9000);http.setReadTimeout(15000);http.setInstanceFollowRedirects(false);
+        http.setUseCaches(false);http.setRequestProperty("Accept-Encoding","identity");return http;
+    }
+    private byte[] manifest()throws Exception{
+        HttpsURLConnection http=connect("version.json");
+        try{int code=http.getResponseCode();if(code==404)return null;if(code!=200)throw new IOException("HTTP "+code);try(InputStream stream=http.getInputStream()){return readBounded(stream,MAX_MANIFEST);}}finally{http.disconnect();}
+    }
+    private PublicKey signingPublicKey()throws Exception{
+        PackageManager pm=context.getPackageManager();
+        android.content.pm.Signature[] signers;
+        if(Build.VERSION.SDK_INT>=28){
+            PackageInfo pi=pm.getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+            signers=pi.signingInfo.getApkContentsSigners();
+        }else signers=pm.getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNATURES).signatures;
+        if(signers==null||signers.length!=1)throw new SecurityException("Expected one APK signer");
+        return CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(signers[0].toByteArray())).getPublicKey();
+    }
+    private JSONObject verifiedManifest(byte[] envelope)throws Exception{
+        JSONObject wrapper=new JSONObject(new String(envelope,StandardCharsets.UTF_8));
+        byte[] payload=Base64.decode(wrapper.getString("payload"),Base64.DEFAULT),signature=Base64.decode(wrapper.getString("signature"),Base64.DEFAULT);
+        PublicKey key=signingPublicKey();
+        String alg="EC".equalsIgnoreCase(key.getAlgorithm())?"SHA256withECDSA":"SHA256withRSA";
+        Signature check=Signature.getInstance(alg);check.initVerify(key);check.update(DOMAIN);check.update(payload);
+        if(!check.verify(signature))throw new SecurityException("Invalid OTA signature");
+        JSONObject m=new JSONObject(new String(payload,StandardCharsets.UTF_8));
+        if(m.getInt("schema")!=1||!context.getPackageName().equals(m.getString("appId"))||!CHANNEL.equals(m.getString("channel"))||nativeCode()<m.getLong("nativeMin")||nativeCode()>m.getLong("nativeMax"))throw new SecurityException("Wrong update channel or shell");
+        return m;
+    }
+    private static String hex(byte[] v){StringBuilder b=new StringBuilder(v.length*2);for(byte x:v)b.append(String.format(java.util.Locale.US,"%02x",x&255));return b.toString();}
+    private static boolean safePath(String p){if(p.length()<1||p.length()>200||!p.matches("[A-Za-z0-9_.@/+-]+")||p.startsWith("/")||p.endsWith("/"))return false;for(String part:p.split("/"))if(part.isEmpty()||part.equals(".")||part.equals(".."))return false;return true;}
+    private static boolean writeVerified(InputStream input,File dest,String expected,long size)throws Exception{
+        MessageDigest md=MessageDigest.getInstance("SHA-256");long total=0;byte[] buffer=new byte[32768];
+        dest.getParentFile().mkdirs();
+        try(InputStream in=input;FileOutputStream out=new FileOutputStream(dest)){
+            int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);}out.getFD().sync();
+        }
+        return total==size&&hex(md.digest()).equals(expected);
+    }
+    private boolean copyVerified(File source,File target,String hash,long size){
+        if(source==null||!source.isFile()||source.length()!=size)return false;
+        try{return writeVerified(new FileInputStream(source),target,hash,size);}catch(Exception e){return false;}
+    }
+    private boolean reuseAsset(String path,File target,String hash,long size){
+        try{return writeVerified(context.getAssets().open("public/"+path),target,hash,size);}catch(Exception e){return false;}
+    }
+    private void download(String hash,long size,File target)throws Exception{
+        File cache=new File(objects,hash);
+        if(copyVerified(cache,target,hash,size)){cache.setLastModified(System.currentTimeMillis());return;}
+        HttpsURLConnection http=connect("objects/"+hash);
+        File temporary=new File(objects,hash+".tmp");
+        try{
+            if(http.getResponseCode()!=200)throw new IOException("asset HTTP "+http.getResponseCode());
+            if(!writeVerified(http.getInputStream(),temporary,hash,size))throw new SecurityException("Update file checksum does not match");
+            if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
+            if(!temporary.renameTo(cache))throw new IOException("cache install failed");
+            if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
+        }finally{http.disconnect();temporary.delete();}
+    }
+    /** Runs on a single worker; all changed files are staged and verified before pointer commit. */
+    String check(){ 
+        synchronized(this){if(System.currentTimeMillis()-lastCheck<60000)return "wait";lastCheck=System.currentTimeMillis();}
+        File stage=null;
+        try{
+            byte[] raw=manifest();if(raw==null)return "no-update";
+            JSONObject m=verifiedManifest(raw);
+            long seq=m.getLong("sequence");
+            long min=Math.max(sequence(),Math.max(pending(),prefs.getLong("rejected",0)));
+            if(seq<=min)return "current";
+            JSONArray files=m.getJSONArray("files");if(files.length()<2||files.length()>MAX_FILES)throw new SecurityException("file count");
+            Set<String> paths=new HashSet<>();long total=0;
+            for(int i=0;i<files.length();i++){
+                JSONObject f=files.getJSONObject(i);String path=f.getString("path"),hash=f.getString("sha256");long bytes=f.getLong("bytes");
+                if(!safePath(path)||!paths.add(path)||!hash.matches("[0-9a-f]{64}")||bytes<0||bytes>MAX_FILE)throw new SecurityException("invalid asset manifest");
+                total+=bytes;if(total>MAX_TOTAL)throw new SecurityException("update too large");
+            }
+            if(!paths.contains("index.html")||!paths.contains("student-ota-meta.json"))throw new SecurityException("missing update entry");
+            stage=new File(bundles,seq+".staging");deleteTree(stage);if(!stage.mkdirs())throw new IOException("cannot create staging");
+            for(int i=0;i<files.length();i++){
+                JSONObject f=files.getJSONObject(i);String path=f.getString("path"),hash=f.getString("sha256");long bytes=f.getLong("bytes");File target=new File(stage,path);
+                File old=launchPath==null?null:new File(launchPath,path);
+                if(copyVerified(old,target,hash,bytes)||reuseAsset(path,target,hash,bytes))continue;
+                if(target.exists())target.delete();download(hash,bytes,target);
+            }
+            JSONObject meta=new JSONObject(new String(readFile(new File(stage,"student-ota-meta.json"),8192),StandardCharsets.UTF_8));
+            if(meta.getLong("sequence")!=seq||!CHANNEL.equals(meta.getString("channel"))||!context.getPackageName().equals(meta.getString("appId")))throw new SecurityException("bundle identity mismatch");
+            File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
+            synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
+            return "staged";
+        }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
+        finally{if(stage!=null)deleteTree(stage);}
+    }
+}

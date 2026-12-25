@@ -1,0 +1,66 @@
+name: Student Capacitor Preview
+on:
+  push:
+    branches: [capacitor-clean-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-preview:
+    if: github.ref == 'refs/heads/capacitor-clean-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build verified local web bundle
+        working-directory: web
+        run: |
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+          pnpm build:mobile
+          pnpm exec cap sync android
+          test -f android/app/src/main/assets/public/student-ota-meta.json
+      - name: Sign only the separate preview APK
+        working-directory: web/android
+        env:
+          KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
+          STUDENT_KEYSTORE_PASSWORD: ${{ secrets.STUDENT_KEYSTORE_PASSWORD }}
+          STUDENT_KEY_ALIAS: ${{ secrets.STUDENT_KEY_ALIAS }}
+          STUDENT_KEY_PASSWORD: ${{ secrets.STUDENT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in KEYSTORE_B64 STUDENT_KEYSTORE_PASSWORD STUDENT_KEY_ALIAS STUDENT_KEY_PASSWORD; do
+            test -n "${!v:-}" || { echo "Signing secret missing: $v" >&2; exit 1; }
+          done
+          export STUDENT_KEYSTORE_PATH="$RUNNER_TEMP/student-preview.jks"
+          trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$STUDENT_KEYSTORE_PATH")
+          unset KEYSTORE_B64
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0"
+          "$SDK/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/certs.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest: a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115' "$RUNNER_TEMP/certs.txt"
+          "$SDK/aapt" dump badging "$APK" | grep -F "package: name='com.studentiraq.app.capacitorpreview'"
+          cp "$APK" "$GITHUB_WORKSPACE/out/Student-Capacitor-Preview.apk"
+          cp "$RUNNER_TEMP/certs.txt" "$GITHUB_WORKSPACE/out/verified-signing.txt"
+          cd "$GITHUB_WORKSPACE/out"
+          sha256sum Student-Capacitor-Preview.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: student-capacitor-preview
+          path: out/
+          retention-days: 14

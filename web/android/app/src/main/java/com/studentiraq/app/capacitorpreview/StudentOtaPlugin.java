@@ -1,0 +1,21 @@
+package com.studentiraq.app.capacitorpreview;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+@CapacitorPlugin(name="StudentOta")
+public class StudentOtaPlugin extends Plugin {
+    @PluginMethod public void ready(PluginCall call){
+        Long sequence=call.getLong("sequence");
+        if(sequence==null){call.reject("إصدار غير صالح");return;}
+        JSObject out=new JSObject();out.put("ok",StudentOtaManager.get(getContext()).ready(sequence));call.resolve(out);
+    }
+    @PluginMethod public void info(PluginCall call){
+        StudentOtaManager m=StudentOtaManager.get(getContext());JSObject out=new JSObject();out.put("sequence",m.sequence());out.put("pending",m.pending());call.resolve(out);
+    }
+    @PluginMethod public void check(PluginCall call){
+        StudentOtaManager m=StudentOtaManager.get(getContext());
+        m.executor.execute(()->{JSObject out=new JSObject();out.put("status",m.check());call.resolve(out);});
+    }
+}
