@@ -2,7 +2,8 @@ import {useEffect,useRef,useState,type FormEvent} from 'react'
 import type {Session} from '@supabase/supabase-js'
 import {ArrowRight,Eye,EyeOff,ShieldCheck,UserRound,MapPin,AtSign,Bell,BookOpen,Send,LogOut,Home,Languages,CheckCheck,Search,Volume2,Plus,X,Pencil,MessageCircle,GraduationCap,School,Layers} from 'lucide-react'
 import * as api from './productionClient'
-import {StageTranslation,StageVocabulary} from './StageEducation'
+import {StageVocabulary} from './StageEducation'
+import OriginalTranslationScreen from './OriginalTranslationScreen'
 import StudentChrome,{StudentHome,StudentMenu,ChromeAvatar,features,nav,menuItems,type Route,type Nav} from './StudentChrome'
 import StageNotifications from './StageNotifications'
 import StageMessages from './StageMessages'
@@ -61,7 +62,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'search':content=<OriginalSearch uid={uid} onMessage={p=>void direct(p)}/>;break
  case 'profile':content=<OriginalProfile profile={profile} admin={admin} onEdit={()=>setNotice('تعديل بيانات الملف قيد الربط')}/>;break
  case 'admin':content=admin?<OriginalAdmin/>:unavailable;break
- case 'translation':content=<StageTranslation productionMode/>;break
+ case 'translation':content=<OriginalTranslationScreen me={uid}/>;break
  case 'vocabulary':content=<StageVocabulary productionMode me={uid}/>;break
  case 'game_hub':content=<StageGameHubs kind="challenges"/>;break
  case 'entertainment':content=<StageGameHubs kind="entertainment"/>;break
