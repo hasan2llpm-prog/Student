@@ -1903,25 +1903,29 @@ class SupabaseApi {
     }
 
     /** Reads only current account eligibility and actual server settings. Cancels HTTP on dialog dismissal. */
+    // A separate dispatcher keeps creation requests from waiting behind media and chat polling.
+    private val roomCreationClient by lazy {
+        client.newBuilder()
+            .dispatcher(okhttp3.Dispatcher())
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
     suspend fun socialRoomCreationQuote(session: StudentSession): Result<Pair<StudentProfile, SocialRoomSettings>> {
         return try {
-            withTimeout(12000L) {
-                val (people, rows) = kotlinx.coroutines.coroutineScope {
-                    val account = async { roomQuoteArray(session,"profiles?id=eq.${session.userId}&select=id,role,is_verified&limit=1") }
-                    val prices = async { roomQuoteArray(session,"student_social_room_settings?select=group_price_diamonds,channel_price_diamonds,max_members&id=eq.1&limit=1") }
-                    account.await() to prices.await()
-                }
-                check(people.length()==1 && people.getJSONObject(0).optString("id")==session.userId) { "تعذر التحقق من صلاحية الحساب." }
-                val own=parseProfile(people.getJSONObject(0),session.email)
-                check(rows.length()==1) { "تعذر تحميل تكلفة الإنشاء من الخادم." }
-                val row=rows.getJSONObject(0)
-                val group=row.getInt("group_price_diamonds")
-                val channel=row.getInt("channel_price_diamonds")
-                val max=row.getInt("max_members")
-                check(group>=0 && channel>=0 && max>0) { "تكلفة الإنشاء غير صالحة." }
-                Result.success(own to SocialRoomSettings(group,channel,max))
+            withTimeout(9000L) {
+                val row = roomCreationRequest(session, "student_social_room_creation_quote_v1", JSONObject(), 7L)
+                check(row.optString("id") == session.userId) { "تعذر التحقق من صلاحية الحساب." }
+                val group = row.getInt("group_price_diamonds")
+                val channel = row.getInt("channel_price_diamonds")
+                val max = row.getInt("max_members")
+                check(group >= 0 && channel >= 0 && max > 0) { "تكلفة الإنشاء غير صالحة." }
+                Result.success(parseProfile(row, session.email) to SocialRoomSettings(group, channel, max))
             }
-        } catch (timeout:kotlinx.coroutines.TimeoutCancellationException) {
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
             Result.failure(IllegalStateException("انتهت مهلة تحميل السعر. أعد المحاولة."))
         } catch (cancel: CancellationException) {
             throw cancel
@@ -1930,27 +1934,66 @@ class SupabaseApi {
         }
     }
 
-    private suspend fun roomQuoteArray(session:StudentSession,path:String):JSONArray = suspendCancellableCoroutine { continuation ->
-        val request=Request.Builder().url("${StudentConfig.SUPABASE_URL}/rest/v1/$path")
-            .header("apikey",StudentConfig.SUPABASE_KEY).header("Authorization","Bearer ${session.accessToken}")
-            .header("Cache-Control","no-cache").get().build()
-        val call=client.newCall(request)
-        call.timeout().timeout(6L,TimeUnit.SECONDS)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object:Callback {
-            override fun onFailure(call:Call,e:java.io.IOException) {
-                if(continuation.isActive) continuation.resumeWithException(e)
+    /** Returns the real server-created row, not an optimistic room or an unconfirmed ID. */
+    suspend fun createSocialRoomConfirmed(session: StudentSession, kind: String, name: String, description: String, expectedPrice: Int): Result<SocialRoomItem> {
+        return try {
+            require(kind in setOf("group", "channel") && name.trim().length in 2..100) { "room_name_required" }
+            require(expectedPrice >= 0) { "room_price_changed" }
+            val args = JSONObject().put("p_kind", kind).put("p_name", name.trim())
+                .put("p_description", description.trim()).put("p_public", true).put("p_expected_price", expectedPrice)
+            val row = withTimeout(17000L) {
+                roomCreationRequest(session, "student_create_social_room_v4", args, 15L)
             }
-            override fun onResponse(call:Call,response:Response) {
-                val parsed=runCatching{response.use {
-                    val raw=it.body?.string().orEmpty()
-                    check(it.isSuccessful){errorMessage(raw,it.code)}
-                    JSONArray(raw)
-                }}
-                if(continuation.isActive) parsed.fold({continuation.resume(it)},{continuation.resumeWithException(it)})
+            val room = try {
+                val id = row.getString("id")
+                java.util.UUID.fromString(id)
+                check(row.getString("owner_id") == session.userId && row.getString("member_role") == "owner" && row.getString("kind") == kind)
+                SocialRoomItem(id = id, ownerId = session.userId, kind = kind,
+                    name = row.getString("name"), description = row.optString("description"),
+                    avatarUrl = nullable(row, "avatar_url"), username = nullable(row, "username"),
+                    isPublic = row.getBoolean("is_public"), memberRole = "owner", createdAt = row.getString("created_at"),
+                    membersCanText = row.getBoolean("members_can_text"), membersCanMedia = row.getBoolean("members_can_media"),
+                    membersCanFiles = row.getBoolean("members_can_files"))
+            } catch (error: Exception) {
+                throw java.io.IOException("room_creation_unconfirmed", error)
             }
-        })
+            Result.success(room)
+        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(java.io.IOException("room_creation_unconfirmed", timeout))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
     }
+
+    private suspend fun roomCreationRequest(session: StudentSession, rpc: String, args: JSONObject, timeoutSeconds: Long): JSONObject =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            suspendCancellableCoroutine { continuation ->
+                val request = Request.Builder().url("${StudentConfig.SUPABASE_URL}/rest/v1/rpc/$rpc")
+                    .header("apikey", StudentConfig.SUPABASE_KEY).header("Authorization", "Bearer ${session.accessToken}")
+                    .header("Cache-Control", "no-cache").post(args.toString().toRequestBody(jsonType)).build()
+                val call = roomCreationClient.newCall(request)
+                call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: java.io.IOException) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                    override fun onResponse(call: Call, response: Response) {
+                        val parsed = runCatching { response.use {
+                            val raw = it.body?.string().orEmpty()
+                            if (it.code >= 500) throw java.io.IOException("room_creation_unconfirmed")
+                            check(it.isSuccessful) { errorMessage(raw, it.code) }
+                            try { JSONObject(raw) } catch (e: Exception) {
+                                throw java.io.IOException("room_creation_unconfirmed", e)
+                            }
+                        }}
+                        if (continuation.isActive) parsed.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
+                    }
+                })
+            }
+        }
 
     // Server must reject an outdated quote before any debit. Never fall back to an unquoted endpoint.
     fun createSocialRoomBeta(session: StudentSession, kind: String, name: String, description: String, expectedPrice: Int, isPublic: Boolean=true): Result<String> = runCatching {

@@ -143,7 +143,6 @@ fun MessagesScreen(
     var roomsError by remember(session.userId) { mutableStateOf<String?>(null) }
     var directLoadError by remember(session.userId) { mutableStateOf<String?>(null) }
     var roomLoadError by remember(session.userId) { mutableStateOf<String?>(null) }
-    var createdRoomToOpen by remember(session.userId) { mutableStateOf<String?>(null) }
     var privateCapabilityRegistered by remember(session.userId) { mutableStateOf(false) }
     var privateMediaReady by remember(session.userId) { mutableStateOf<Boolean?>(null) }
     var privateMediaChecking by remember(session.userId) { mutableStateOf(false) }
@@ -240,7 +239,12 @@ fun MessagesScreen(
                     roomsRefreshPending=false
                     withContext(Dispatchers.IO) { api.socialRooms(session) }.onSuccess { rows ->
                         // Social chat only; never access or change voice/study rooms.
-                        val fresh=rows.filter { it.id.isNotBlank() }.distinctBy { it.id }
+                        val incoming=rows.filter { it.id.isNotBlank() }.distinctBy { it.id }
+                        // A list request started before creation may omit the confirmed new room.
+                        // Keep the active row only until the explicitly queued fresh request completes.
+                        val activeBeforeRefresh=currentRoom
+                        val fresh=if(roomsRefreshPending && activeBeforeRefresh!=null && incoming.none{it.id==activeBeforeRefresh.id})
+                            listOf(activeBeforeRefresh)+incoming else incoming
                         val changed=rooms!=fresh
                         rooms=fresh; roomsError=null
                         val active=currentRoom
@@ -254,7 +258,7 @@ fun MessagesScreen(
                             }
                         }
                         if(changed) withContext(Dispatchers.IO) { runCatching { cache.saveRooms(fresh) } }
-                    }.onFailure { if(!quiet || rooms.isEmpty() || createdRoomToOpen!=null) roomsError=chatLoadError(it) }
+                    }.onFailure { if(!quiet || rooms.isEmpty()) roomsError=chatLoadError(it) }
                 } while(roomsRefreshPending)
             } finally { roomsLoading=false }
         }
@@ -423,13 +427,6 @@ fun MessagesScreen(
         cacheHydrating=false
         loadConversations();loadFollowers();loadRooms()
     }
-    LaunchedEffect(createdRoomToOpen,roomsLoading,rooms) {
-        val id=createdRoomToOpen ?: return@LaunchedEffect
-        if(roomsLoading)return@LaunchedEffect
-        createdRoomToOpen=null
-        rooms.firstOrNull{it.id==id}?.let(::openRoom)
-            ?: run { error="تم الإنشاء لكن تعذر فتح المحادثة. حدّث القائمة." }
-    }
     LaunchedEffect(session.userId,session.accessToken) {
         privateCapabilityRegistered=false
         while(!privateCapabilityRegistered){
@@ -460,7 +457,7 @@ fun MessagesScreen(
         val id = initialConversationId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         if (consumedInitialId != id) conversations.firstOrNull { it.id == id }?.let { conv -> consumedInitialId=id;openDirect(conv) }
     }
-    LaunchedEffect(current?.id, currentRoom?.id) { onConversationStateChanged(current != null || currentRoom != null) }
+    LaunchedEffect(current?.id, currentRoom?.id, createRoomOpen) { onConversationStateChanged(current != null || currentRoom != null || createRoomOpen) }
     DisposableEffect(Unit) {
         onDispose {
             onConversationStateChanged(false)
@@ -527,8 +524,8 @@ fun MessagesScreen(
         val obs = room?.let { api.observeSocialRoomMessages(session,it.id) { scope.launch { loadRoomMessages(it,true) } } }
         onDispose { obs?.close() }
     }
-    LaunchedEffect(activeId,tab){
-        if(activeId==null){
+    LaunchedEffect(activeId,tab,createRoomOpen){
+        if(activeId==null && !createRoomOpen){
             while(true){delay(30000);if(tab==0)loadConversations(true)else loadRooms(true)}
         }
     }
@@ -814,45 +811,48 @@ fun MessagesScreen(
         }
     }
 
-    if (createRoomOpen) {
-        LaunchedEffect(session.userId, createRoomQuoteRefresh) {
-            createRoomQuote=null
-            createRoomQuoteLoading=true
-            try {
-                val quote=api.socialRoomCreationQuote(session)
-                quote.onSuccess{createRoomQuote=it;createRoomError=null}.onFailure{createRoomError=chatLoadError(it)}
-            } finally { createRoomQuoteLoading=false }
+    LaunchedEffect(session.userId, session.accessToken, createRoomOpen, createRoomQuoteRefresh) {
+        if(!createRoomOpen) return@LaunchedEffect
+        createRoomQuote=null
+        createRoomQuoteLoading=true
+        try {
+            val quote=withContext(Dispatchers.IO){api.socialRoomCreationQuote(session)}
+            quote.onSuccess{createRoomQuote=it;createRoomError=null}
+                .onFailure{createRoomError=if(it.message.orEmpty().contains("مهلة"))it.message else chatLoadError(it)}
+        } finally {createRoomQuoteLoading=false}
+    }
+    fun closeCreateRoom() {
+        if(!createRoomBusy){
+            createRoomOpen=false;createRoomError=null;createRoomQuote=null;createRoomQuoteLoading=false
         }
-        CreateRoomDialog(createRoomBusy,createRoomError,createRoomQuote,createRoomQuoteLoading,
-            diamondsAvailable=roomFeatureManager?.isActive(StudentFeature.DIAMONDS)!=false,
-            onRefreshQuote={createRoomError=null;createRoomQuote=null;createRoomQuoteRefresh++},
-            onDismiss={if(!createRoomBusy){createRoomOpen=false;createRoomError=null;createRoomQuote=null}},
-            onCreate={kind,name,desc,price->
-                // Claim synchronously before launching, so double-taps cannot create twice.
-                if(!createRoomBusy){
-                    createRoomBusy=true;createRoomError=null
-                    scope.launch {
-                        try{
-                            withContext(Dispatchers.IO){api.createSocialRoomBeta(session,kind,name,desc,price,true)}
-                                .onSuccess{id->
-                                    createRoomOpen=false;createRoomQuote=null;tab=1;createdRoomToOpen=id
-                                    loadRooms(requireFresh=true)
-                                }.onFailure{
-                                    if(it is java.io.IOException){
-                                        createRoomOpen=false;createRoomQuote=null;tab=1
-                                        error="تعذر تأكيد نتيجة الإنشاء. تحقّق من قائمة القنوات والمجموعات قبل المحاولة مجددًا."
-                                        loadRooms(requireFresh=true)
-                                    }else{
-                                        createRoomError=friendlyRoomError(it.message)
-                                        if(it.message.orEmpty().contains("room_price_changed",true)){
-                                            createRoomQuote=null;createRoomQuoteRefresh++
-                                        }
-                                    }
-                                }
-                        }finally{createRoomBusy=false}
+    }
+    fun submitCreateRoom(kind:String,name:String,desc:String,price:Int) {
+        if(createRoomBusy || !createRoomOpen) return
+        createRoomBusy=true;createRoomError=null
+        scope.launch {
+            try {
+                val result=withContext(Dispatchers.IO){api.createSocialRoomConfirmed(session,kind,name,desc,price)}
+                result.onSuccess{room->
+                    // The RPC atomically returned the real row and owner membership.
+                    // Open immediately; list/network refresh is not required to navigate.
+                    createRoomOpen=false;createRoomQuote=null;tab=1
+                    rooms=listOf(room)+rooms.filterNot{it.id==room.id}
+                    openRoom(room)
+                    loadRooms(requireFresh=true)
+                }.onFailure{
+                    if(it is java.io.IOException){
+                        createRoomOpen=false;createRoomQuote=null;tab=1
+                        error="تعذر تأكيد نتيجة الإنشاء. حدّث القائمة للتحقق قبل المحاولة مجددًا."
+                        loadRooms(requireFresh=true)
+                    }else{
+                        createRoomError=friendlyRoomError(it.message)
+                        if(it.message.orEmpty().contains("room_price_changed",true)){
+                            createRoomQuote=null;createRoomQuoteRefresh++
+                        }
                     }
                 }
-            })
+            } finally {createRoomBusy=false}
+        }
     }
 
     if (addMemberOpen && currentRoom != null) {
@@ -972,11 +972,17 @@ fun MessagesScreen(
         )
     }
 
-    BackHandler(enabled = current != null || currentRoom != null) {
-        closeActiveChat()
+    BackHandler(enabled = createRoomOpen || current != null || currentRoom != null) {
+        if(createRoomOpen) closeCreateRoom() else closeActiveChat()
     }
 
     when {
+        createRoomOpen -> CreateRoomScreen(
+            busy=createRoomBusy,error=createRoomError,quote=createRoomQuote,quoteLoading=createRoomQuoteLoading,
+            diamondsAvailable=roomFeatureManager?.isActive(StudentFeature.DIAMONDS)!=false,
+            onRefreshQuote={createRoomError=null;createRoomQuote=null;createRoomQuoteRefresh++},
+            onDismiss=::closeCreateRoom,onCreate=::submitCreateRoom
+        )
         current != null -> DirectConversationView(
             api = api, conv = current!!, messages = messages, session = session, input = input, onInput = ::updateDraft, busy = busy||directFlight!=null, error = error, loadError=directLoadError, onRetry={current?.let{loadMessages(it)}},typing=activeTypers.isNotEmpty(),
             listState = listState, loadingOlder=directHistory.loadingOlder, canLoadOlder=directHistory.canLoadOlder, onLoadOlder=::loadOlderDirect, replying = replyingMessage, editing = editingMessage, recording = recording, pendingAttachment = pendingAttachment,
@@ -1585,49 +1591,69 @@ private fun presenceText(lastActiveAt: String?): String {
 
 @Composable private fun EmptyMessageState(title:String,sub:String){Box(Modifier.fillMaxWidth().padding(vertical=70.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Rounded.ChatBubbleOutline,null,tint=ChatAccent,modifier=Modifier.size(38.dp));Spacer(Modifier.height(7.dp));Text(title,fontWeight=FontWeight.Bold);Text(sub,color=ChatMuted,fontSize=11.sp)}}}
 
-@Composable private fun CreateRoomDialog(
+/** A normal page, not a dialog/window: avoids competing IME and dialog measurement on mobile. */
+@Composable private fun CreateRoomScreen(
     busy:Boolean,error:String?,quote:Pair<StudentProfile,SocialRoomSettings>?,quoteLoading:Boolean,
     diamondsAvailable:Boolean,onRefreshQuote:()->Unit,onDismiss:()->Unit,onCreate:(String,String,String,Int)->Unit
 ) {
     var kind by remember { mutableStateOf("group") }
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
-    var confirming by remember { mutableStateOf(false) }
+    var confirmedPrice by remember { mutableStateOf<Int?>(null) }
     val own=quote?.first
     val settings=quote?.second
     val admin=own?.role?.equals("admin",ignoreCase=true)==true
-    fun quotedPrice(k:String):Int?=settings?.let{if(admin)0 else if(k=="group")it.groupPriceDiamonds else it.channelPriceDiamonds}
-    val price=quotedPrice(kind)
+    val price=settings?.let{if(admin)0 else if(kind=="group")it.groupPriceDiamonds else it.channelPriceDiamonds}
     val eligible=own!=null&&canCreateSocialChat(price,own.isVerified,admin,diamondsAvailable)
     val label=if(kind=="group")"المجموعة" else "القناة"
-    val canConfirm=!busy&&!quoteLoading&&eligible&&price!=null&&name.trim().length in 2..100
-    if(confirming && canConfirm && price!=null){
-        AlertDialog(onDismissRequest={confirming=false},title={Text("تأكيد إنشاء $label")},
-            text={Text(if(price==0)"سيتم إنشاء $label مجانًا." else "سيُخصم $price ألماسة من رصيدك لإنشاء $label. هل تؤكد؟")},
-            confirmButton={Button(onClick={confirming=false;onCreate(kind,name.trim(),desc.trim(),price)}){
-                Text(if(price==0)"تأكيد الإنشاء" else "تأكيد خصم $price ألماسة")
-            }},dismissButton={TextButton(onClick={confirming=false}){Text("مراجعة")}})
-    }else{
-        AlertDialog(onDismissRequest={if(!busy)onDismiss()},modifier=Modifier.imePadding().navigationBarsPadding(),title={Text("إنشاء مجموعة أو قناة")},
-            text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    FilterChip(kind=="group",{kind="group"},{Text("مجموعة"+(quotedPrice("group")?.let{" • $it 💎"}?:""))},enabled=!busy)
-                    FilterChip(kind=="channel",{kind="channel"},{Text("قناة"+(quotedPrice("channel")?.let{" • $it 💎"}?:""))},enabled=!busy)
+    val canSubmit=!busy&&!quoteLoading&&eligible&&price!=null&&name.trim().length in 2..100
+    val confirming=price!=null&&price>0&&confirmedPrice==price
+    LaunchedEffect(quoteLoading,price) { if(quoteLoading||confirmedPrice!=price)confirmedPrice=null }
+    Column(Modifier.fillMaxSize().background(ChatBg).imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onDismiss,enabled=!busy){Icon(Icons.Rounded.ArrowBack,"رجوع")}
+            Text("إنشاء مجموعة أو قناة",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        }
+        HorizontalDivider(color=ChatBorder)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(selected=kind=="group",onClick={kind="group";confirmedPrice=null},label={Text("مجموعة")},enabled=!busy,modifier=Modifier.weight(1f))
+                    FilterChip(selected=kind=="channel",onClick={kind="channel";confirmedPrice=null},label={Text("قناة")},enabled=!busy,modifier=Modifier.weight(1f))
                 }
-                when{
-                    quoteLoading->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("جارٍ تحميل السعر…")}
-                    quote==null->TextButton(onClick=onRefreshQuote,enabled=!busy){Text("إعادة تحميل السعر")}
-                    price==0->Text("الإنشاء مجاني.",color=ChatMuted)
-                    own?.isVerified!=true&&!admin->Text("التوثيق مطلوب للإنشاء المدفوع.",color=MaterialTheme.colorScheme.error)
-                    !diamondsAvailable->Text("الإنشاء المدفوع غير متاح حاليًا.",color=ChatMuted)
-                    !eligible->Text("تعذر التحقق من صلاحية الإنشاء.",color=MaterialTheme.colorScheme.error)
-                    else->Text("السعر الحالي: $price ألماسة. يُخصم الرصيد بعد تأكيدك فقط.",color=ChatMuted)
+            }
+            item { OutlinedTextField(name,{name=it.take(100);confirmedPrice=null},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),enabled=!busy,singleLine=true) }
+            item { OutlinedTextField(desc,{desc=it.take(1000);confirmedPrice=null},label={Text("الوصف (اختياري)")},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5,enabled=!busy) }
+            item {
+                when {
+                    quoteLoading -> Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp);Text("جارٍ التحقق من السعر…")}
+                    quote==null -> TextButton(onClick=onRefreshQuote,enabled=!busy){Text("إعادة تحميل السعر")}
+                    price==0 -> Text("الإنشاء مجاني.",color=ChatMuted)
+                    own?.isVerified!=true&&!admin -> Text("التوثيق مطلوب للإنشاء المدفوع.",color=MaterialTheme.colorScheme.error)
+                    !diamondsAvailable -> Text("الإنشاء المدفوع غير متاح حاليًا.",color=ChatMuted)
+                    !eligible -> Text("تعذر التحقق من صلاحية الإنشاء.",color=MaterialTheme.colorScheme.error)
+                    else -> Text("السعر: $price ألماسة.",color=ChatMuted)
                 }
-                error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp) }
-                OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                OutlinedTextField(desc,{desc=it.take(1000)},label={Text("الوصف")},modifier=Modifier.fillMaxWidth(),minLines=2,enabled=!busy)
-            }},confirmButton={Button(onClick={confirming=true},enabled=canConfirm){if(busy) CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp) else Text("متابعة")}},
-            dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("إلغاء")}})
+            }
+            error?.let { reason -> item { Text(reason,color=MaterialTheme.colorScheme.error,fontSize=13.sp) } }
+            if(confirming) item {
+                Text("سيُخصم $price ألماسة لإنشاء $label. أكّد فقط إذا وافقت على السعر.",color=MaterialTheme.colorScheme.error)
+                TextButton(onClick={confirmedPrice=null},enabled=!busy){Text("مراجعة")}
+            }
+            item {
+                Button(
+                    onClick={
+                        if(canSubmit && price!=null){
+                            if(price>0&&!confirming)confirmedPrice=price
+                            else {confirmedPrice=null;onCreate(kind,name.trim(),desc.trim(),price)}
+                        }
+                    },enabled=canSubmit,modifier=Modifier.fillMaxWidth()
+                ){
+                    if(busy){CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp);Spacer(Modifier.width(8.dp));Text("جارٍ الإنشاء…")}
+                    else Text(if(confirming)"تأكيد خصم $price ألماسة" else if(price!=null&&price>0)"متابعة" else "إنشاء $label")
+                }
+            }
+        }
     }
 }
 @Composable private fun RoomManageDialog(

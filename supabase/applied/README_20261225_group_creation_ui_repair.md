@@ -1,0 +1,7 @@
+# Group/channel creation UI repair (2026-12-25)
+Reported: tapping create group freezes the phone. Edge logs recorded quote GETs but no create RPC in the sampled period; device ANR stack is unavailable, so the precise frame-level cause is not proven.
+- Replaces the creation AlertDialog / second confirmation dialog with one bounded, scrollable inline page; name and description remain editable while price is loading. Paid confirmation still requires explicit action; free creation is one tap after a valid server quote.
+- Dedicated cancellable request dispatcher, one caller-scoped quote RPC (9-second total deadline), one non-retried confirmed create RPC (17-second total deadline). On ambiguous result the user must refresh before retrying. Pauses list polling during the form.
+- Opens the authoritative returned row immediately; list refresh is independent, and stale pre-creation refresh cannot remove the active confirmed room before the queued fresh refresh.
+- Live Supabase migration 20261225102628 student_social_room_creation_fast_quote_and_confirmed_row installed: existing v3 unchanged. Rollback tests verified real group and channel, correct owner row, rejected stale quote, anonymous denial; live quote verified both prices zero. No test rooms persisted.
+- Personal source only. No APK build, public release, update settings, storage, admin, or voice room change. Kotlin compilation and physical phone UI test still required.
