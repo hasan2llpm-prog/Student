@@ -1,15 +1,14 @@
-# Student Native
+# Student
 
-This repository contains only the Android Native Student application and its native backend support files.
+Student for Android uses Kotlin and Jetpack Compose. The `web/` directory is a separate web client, not the Android runtime.
 
-- Android: Kotlin + Jetpack Compose
-- Backend: Supabase
-- Push: Firebase FCM through Supabase functions
-- Build: GitHub Actions
+- `app/`, `core/`, `feature/`: Android application source
+- `supabase/`: database migrations, functions and backend records
+- `services/`: auxiliary services
+- `web/`: web client
+- `docs/`: project documentation; `docs/archive/` contains historical release notes, not current installation instructions.
 
-Web/PWA legacy files and old packaged releases were intentionally removed.
+Android Stable: `com.studentiraq.app`; Beta: `com.studentiraq.app.beta`. Builds and publication are separate approval steps. Validate installation and in-place upgrades on a device before promoting a release or enabling a forced update. Do not unpack old source archives over current code. Historical APKs are kept in GitHub Releases for recovery; Git history retains removed files.
 
-## Student v2.1.0 Beta (2026-09-06)
-Beta-only test cycle. versionCode 22 / versionName 2.1.0-beta.
-Includes Stories V2 editor/grouped viewer, Advanced Translation image-to-text, and 250-item corpora for Reading, Listening, Writing and Speaking.
-Do not force-update production users to this beta. Production 2.1.0 will use a higher versionCode after beta validation.
+## بالعربي
+المستودع يحتوي على تطبيق Student للأندرويد وكود الويب والخادم. اختبر النسخة التجريبية أولاً، ولا تنشر للمستخدمين أو تفعّل تحديثاً إجبارياً قبل موافقة المالك والتحقق من التثبيت. الوثائق القديمة للأرشيف فقط وليست خطوات نشر حالية.
