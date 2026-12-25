@@ -11,8 +11,8 @@ android {
         applicationId 'com.studentiraq.app'
         minSdk 24
         targetSdk 36
-        versionCode 53
-        versionName '2.11.2'
+        versionCode 54
+        versionName '2.11.3'
     }
 
     flavorDimensions "channel"
@@ -27,8 +27,8 @@ android {
             dimension "channel"
             // Beta must be installable beside Stable for safe testing.
             applicationIdSuffix ".beta"
-            versionCode 53
-            versionName '2.11.2'
+            versionCode 54
+            versionName '2.11.3'
             versionNameSuffix "-beta"
             // Physical Android phones: retain ARM 32/64 native libraries, omit emulator ABIs.
             ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }

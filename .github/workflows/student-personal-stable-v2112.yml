@@ -1,4 +1,4 @@
-name: Build personal signed Student Stable 2.11.2 (artifact only)
+name: Verify signed Student Stable 2.11.3 candidate (artifact only)
 on:
   workflow_dispatch:
   push:
@@ -34,7 +34,7 @@ jobs:
         run: gradle --no-daemon --stacktrace :app:compileStableReleaseKotlin :app:testStableReleaseUnitTest :feature:home:testDebugUnitTest
       - name: Stable lint
         run: gradle --no-daemon --stacktrace :app:lintStableRelease
-      - name: Build signed personal Stable APK
+      - name: Build signed Stable APK
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
@@ -72,21 +72,21 @@ jobs:
           import re, pathlib
           s=pathlib.Path("dist/apk-badging.txt").read_text()
           line=s.splitlines()[0]
-          assert "versionCode='53'" in line and "versionName='2.11.2'" in line, line
+          assert "versionCode='54'" in line and "versionName='2.11.3'" in line, line
           assert re.search(r"(?m)^(?:sdkVersion|minSdkVersion):'24'$", s) and "targetSdkVersion:'36'" in s, s
           abi=next(x for x in s.splitlines() if x.startswith("native-code:"))
           assert "'armeabi-v7a'" in abi and "'arm64-v8a'" in abi, abi
           assert "'x86'" not in abi and "'x86_64'" not in abi, abi
           print(line); print(abi)
           PY
-          cp "$APK" dist/Student-v2.11.2-personal.apk
-          (cd dist && sha256sum Student-v2.11.2-personal.apk > SHA256SUMS.txt)
+          cp "$APK" dist/Student-v2.11.3.apk
+          (cd dist && sha256sum Student-v2.11.3.apk > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
-          stat -c '%s bytes' dist/Student-v2.11.2-personal.apk
-      - name: Save verified personal package as workflow artifact (no release)
+          stat -c '%s bytes' dist/Student-v2.11.3.apk
+      - name: Save verified candidate artifact (no release)
         uses: actions/upload-artifact@v4
         with:
-          name: Student-v2.11.2-personal-stable
+          name: Student-v2.11.3-stable-signed-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 14
