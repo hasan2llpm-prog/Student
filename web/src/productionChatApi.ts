@@ -65,3 +65,5 @@ export function clearChatCache(me:string){localStorage.removeItem(cacheKey(me));
 export const forwardText=(source:string,destination:string)=>rpc(NEW+'forward',{p_message:source,p_destination:destination})
 export const probeAdvanced=()=>rpc<boolean>(NEW+'capabilities')
 export async function sendOptimisticText(_me:string,thread:string,body:string,replyTo:string|null,operation:string){return rpc<string>('student_preview_send_text_v1',{p_conversation:thread,p_body:body.trim(),p_reply_to:replyTo,p_operation:operation})}
+// Explicit desired reaction avoids an extra getUser/SELECT and is safe to retry.
+export async function setReaction(id:string,emoji:string,previous?:string){await rpc('student_set_message_reaction_v181',{p_message:id,p_emoji:emoji})}

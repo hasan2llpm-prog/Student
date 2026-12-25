@@ -1,0 +1,7 @@
+.verified-badge{display:inline-block;vertical-align:-.18em;margin-inline-start:.25em;flex:none;min-width:1em;max-width:1.4em}
+.va-users{display:grid;gap:.65rem;min-width:0}
+.va-row{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-width:0;flex-wrap:wrap;padding:.7rem;border-radius:14px;border:1px solid var(--line,#d6dbe5)}
+.va-row span{min-width:0;overflow-wrap:anywhere}
+.va-row small{display:block;opacity:.75}
+.va-search{width:100%;min-width:0}
+.va-pagination{display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap}

@@ -1,5 +1,6 @@
 import {staging} from './stagingClient'
-export type Person={id:string;username:string|null;full_name:string|null;avatar_url:string|null;profile_completed_at:string|null}
+import type {VerificationFields} from './VerifiedBadge'
+export type Person=VerificationFields&{id:string;username:string|null;full_name:string|null;avatar_url:string|null;profile_completed_at:string|null}
 export type ChatKind='direct'|'group'|'channel'
 export type Thread={id:string;kind:ChatKind;title:string|null;created_by:string;avatar_url:string|null;pinned_message_id:string|null;last_body:string|null;last_type:string|null;last_file_name:string|null;last_at:string;last_sender_id:string|null;unread_count:number;other_user_id:string|null;my_role:string;member_count:number;read_by_other:boolean;can_send:boolean}
 export type Message={id:string;conversation_id:string;sender_id:string;body:string;message_type:string;media_url:string|null;file_name:string|null;file_size:number|null;reply_to:string|null;forwarded_from:string|null;edited_at:string|null;deleted_at:string|null;created_at:string}
@@ -55,3 +56,4 @@ export type AuditEntry={id:number;actor_id:string|null;target_id:string|null;act
 export async function chatAudit(thread:string){const {data,error}=await staging.from('lab_chat_audit').select('id,actor_id,target_id,action,created_at').eq('conversation_id',thread).order('created_at',{ascending:false}).limit(60);if(error)throw error;return (data??[]) as AuditEntry[]}
 export async function sharedFiles(thread:string){const {data,error}=await staging.from('chat_messages').select(fields).eq('conversation_id',thread).is('deleted_at',null).not('media_url','is',null).order('created_at',{ascending:false}).limit(50);if(error)throw error;return (data??[]) as Message[]}
 export async function sendOptimisticText(me:string,thread:string,body:string,replyTo:string|null,operation:string){const r=await staging.from('chat_messages').insert({id:operation,conversation_id:thread,sender_id:me,body:body.trim(),message_type:'text',reply_to:replyTo}).select('id').single();if(r.error){if(r.error.code==='23505'){const existing=await staging.from('chat_messages').select('id').eq('id',operation).eq('conversation_id',thread).eq('sender_id',me).single();if(!existing.error&&existing.data?.id)return existing.data.id as string}throw r.error}return r.data.id as string}
+export async function setReaction(id:string,emoji:string,previous?:string){if(emoji)await react(id,emoji);else if(previous)await react(id,previous)}
