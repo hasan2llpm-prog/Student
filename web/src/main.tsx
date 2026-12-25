@@ -5,8 +5,7 @@ import './styles.css'
 import './native-lab.css'
 import './stage-theme.css'
 import './mobile-shell.css'
-import {initializeMobile,markMobileReady,isNative} from './mobileRuntime'
-import {initNativePush} from './stageNativePush'
+import {initializeMobile,markMobileReady} from './mobileRuntime'
 
 // A rendering failure must never leave a student facing a blank page.
 class StartupBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -32,9 +31,9 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
 
 function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return <App/>}
 void initializeMobile()
-if(isNative)initNativePush()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <StartupBoundary><HealthyApp/></StartupBoundary>
   </StrictMode>,
 )
+
