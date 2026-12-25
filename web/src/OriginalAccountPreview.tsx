@@ -17,6 +17,7 @@ import {clearChatCache} from './productionChatApi'
 import StageGameHubs from './StageGameHubs'
 import ReaderLauncher from './ReaderLauncher'
 import {HomeAds} from './HomeAds'
+import HomeSuggestions from './HomeSuggestions'
 import VerifiedBadge,{VerificationBadgeProvider,type VerificationFields} from './VerifiedBadge'
 import {mobileVersion,checkMobileUpdate,isNative} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
@@ -73,7 +74,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  const title=route==='home'?'Student':([...features,...nav,...menu].find(i=>i.id===route)?.title??'القائمة')
  let content=unavailable
  switch(route){
- case 'home':content=<StudentHome {...selection} ads={actualState(flag('home_ads'),now)==='active'?<HomeAds/>:null} stories={actualState(flag('stories'),now)==='active'?<OriginalStories profile={profile} uid={uid} onNotice={setNotice}/>:null}/>;break
+ case 'home':content=<StudentHome {...selection} ads={actualState(flag('home_ads'),now)==='active'?<HomeAds/>:null} suggestions={actualState(flag('follow_suggestions'),now)==='active'?<HomeSuggestions uid={uid} notice={setNotice} onMessage={direct}/>:null} stories={actualState(flag('stories'),now)==='active'?<OriginalStories profile={profile} uid={uid} onNotice={setNotice}/>:null}/>;break
  case 'menu':content=<StudentMenu {...selection} menu={menu} name={name} username={profile?.username??null} avatar={avatar} onLogout={()=>void logout()}/>;break
  case 'messages':content=<Messages uid={uid} startThread={startThread} onConsumed={()=>setStartThread(null)} onActive={setChatOpen} onNotice={setNotice} readerEnabled={actualState(flag('file_reader'),now)==='active'} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'notifications':content=noticeTarget?<OriginalNoticeTarget key={noticeTarget.key} event={noticeTarget} me={uid} close={()=>setNoticeTarget(null)} message={direct}/>:<StageNotifications productionMode focusId={noticeFocus} me={uid} onBack={()=>go('home')} onNavigate={navigateNotice} onMessage={direct} onBadge={()=>void badge()} notice={setNotice}/>;break
@@ -85,8 +86,8 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'vocabulary':content=<OriginalVocabulary uid={uid} notice={setNotice} initialDaily={learningDaily} speechEnabled={actualState(flag('speech'),now)==='active'} reviewEnabled={actualState(flag('daily_review'),now)==='active'}/>;break
  case 'verbs':content=<OriginalVerbs uid={uid} notice={setNotice} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'file_reader':content=<ReaderLauncher uid={uid} notice={setNotice} onClose={()=>go('home')} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
- case 'game_hub':content=<StageGameHubs kind="challenges"/>;break
- case 'entertainment':content=<StageGameHubs kind="entertainment"/>;break
+ case 'game_hub':content=<StageGameHubs kind="challenges" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
+ case 'entertainment':content=<StageGameHubs kind="entertainment" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'about':content=<OriginalAbout/>;break
  }
  const selectedFlag=flag(route);if(selectedFlag&&actualState(selectedFlag,now)!=='active'){content=<section className="nl-tool"><h2>{selectedFlag.name}</h2><p>{selectedFlag.message||'سيتوفر قريباً'}</p>{selectedFlag.state==='scheduled'&&selectedFlag.launch_at&&<strong>{countdown(selectedFlag,now)}</strong>}</section>}

@@ -1,0 +1,3 @@
+.sn-follow-back{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:32px;min-width:81px;max-width:110px;padding:4px 7px;font-size:10px;font-weight:650;white-space:nowrap;flex-shrink:0;border:1px solid var(--student-accent,#2477da);border-radius:9px;background:var(--student-accent,#2477da);color:white;cursor:pointer}
+.sn-follow-back.following,.sn-follow-back.requested{border-color:var(--student-line,#e2e8f0);background:var(--student-soft,#eaf3ff);color:var(--student-accent,#2477da)}
+.sn-follow-back:disabled{opacity:.65;cursor:default}

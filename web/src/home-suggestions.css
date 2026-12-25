@@ -1,0 +1,19 @@
+.home-suggestions{margin:0 12px 12px;min-width:0;color:var(--student-text);background:var(--student-surface);border-radius:var(--student-radius);border:1px solid var(--student-line);padding-block:10px}
+.home-suggestions>header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 8px}
+.home-suggestions h2{display:flex;align-items:center;gap:6px;font-size:14px;line-height:1.4;margin:0;color:var(--student-text);font-weight:700}
+.home-suggestions h2 svg{color:var(--student-accent)}
+.home-suggestions>header button{height:31px;width:31px;display:grid;place-items:center;border-radius:50%;border:0;background:var(--student-soft);color:var(--student-accent);padding:0;cursor:pointer}
+.home-suggestion-list{display:flex;gap:8px;padding:0 12px 2px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scrollbar-width:none;overscroll-behavior-x:contain}
+.home-suggestion-list::-webkit-scrollbar{display:none}
+.home-suggestion-card{display:flex;align-items:center;flex-direction:column;gap:4px;min-width:126px;max-width:142px;width:calc((100vw - 54px)/2.6);flex-shrink:0;padding:10px 8px 8px;border:1px solid var(--student-line);border-radius:14px;background:var(--student-surface);scroll-snap-align:start;box-sizing:border-box}
+.home-suggestion-avatar{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;overflow:hidden;background:var(--student-soft);color:var(--student-accent);font-size:23px;line-height:1;font-weight:650;margin-bottom:3px}
+.home-suggestion-avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.home-suggestion-name{display:flex;align-items:center;justify-content:center;gap:3px;max-width:100%;min-width:0;font-size:12px;line-height:1.4}
+.home-suggestion-name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-suggestion-name svg{flex-shrink:0}
+.home-suggestion-username,.home-suggestion-reason{color:var(--student-muted);font-size:10px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.home-suggestion-reason{margin-bottom:3px}
+.home-follow{display:flex;justify-content:center;align-items:center;gap:4px;width:100%;min-height:30px;border:1px solid var(--student-accent);border-radius:9px;background:var(--student-accent);color:white;font-size:11px;font-weight:650;white-space:nowrap;cursor:pointer}
+.home-follow.following,.home-follow.requested{color:var(--student-accent);background:var(--student-soft);border-color:var(--student-line)}
+.home-follow:disabled{opacity:.65;cursor:default}
+.home-suggestion-message{min-height:27px;width:100%;display:flex;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;color:var(--student-accent);font-size:11px;font-weight:600;cursor:pointer}
