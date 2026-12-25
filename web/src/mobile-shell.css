@@ -8,3 +8,9 @@ input,textarea,select{scroll-margin-block:16px}
 .pf-form,.mk-body,.sn-scroll,.sc-stream{overflow-y:auto;overscroll-behavior:contain}
 .nl-bottom{padding-bottom:max(5px,var(--mobile-safe-bottom))}
 .nl-toast{overflow-wrap:anywhere;max-width:calc(100vw - 26px)}
+
+/* Android edge-to-edge may report zero CSS inset even when the system bar is visible. */
+.student-native-shell{box-sizing:border-box;padding-top:max(30px,var(--mobile-safe-top))}
+.student-native-shell .nl-top{top:max(30px,var(--mobile-safe-top))}
+.student-native-shell.sn-app-open .sn-page{height:calc(100dvh - max(30px,var(--mobile-safe-top)))}
+.student-native-shell.sc-chat-open .nl-main{min-height:0}
