@@ -1,0 +1,12 @@
+.gh-page{width:100%;max-width:620px;margin:auto;background:var(--surface,#fff);color:var(--text,#192737);font-family:system-ui,sans-serif;padding:8px 12px 22px;min-width:0}
+.gh-title{display:flex;justify-content:flex-start;padding:6px 3px 10px}
+.gh-title span{font-size:11px;font-weight:650;color:#1976d2;background:#eaf4ff;border-radius:20px;padding:5px 11px}
+.gh-list{display:grid;gap:0}
+.gh-row{display:flex;align-items:center;gap:12px;min-height:78px;padding:11px 5px;border-bottom:1px solid var(--line,#edf1f5)}
+.gh-row:last-child{border-bottom:0}
+.gh-icon{display:grid;place-items:center;width:51px;height:51px;flex-shrink:0;border-radius:16px}
+.gh-row>div{flex:1;min-width:0;display:grid;gap:5px}
+.gh-row strong{font-size:14px;font-weight:700;line-height:1.45}
+.gh-row small{font-size:12px;color:var(--muted,#758397);line-height:1.4}
+.gh-lock{flex-shrink:0;color:#92a1b1;margin-left:4px}
+[data-theme=dark] .gh-title span{background:#203750;color:#79b6f4}
