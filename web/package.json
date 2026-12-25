@@ -5,16 +5,18 @@
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build --mode lab",
+    "dev": "node scripts/prepare-reader-assets.mjs && vite --host 0.0.0.0",
+    "build": "node scripts/prepare-reader-assets.mjs && tsc -b && vite build --mode lab",
     "preview": "vite preview --host 0.0.0.0",
-    "build:lab": "tsc -b && vite build --mode lab",
-    "dev:lab": "vite --mode lab --host 0.0.0.0",
+    "build:lab": "node scripts/prepare-reader-assets.mjs && tsc -b && vite build --mode lab",
+    "dev:lab": "node scripts/prepare-reader-assets.mjs && vite --mode lab --host 0.0.0.0",
     "test:lab": "node scripts/test-lab.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.8",
+    "jszip": "3.10.2",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
