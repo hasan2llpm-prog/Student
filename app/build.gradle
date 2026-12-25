@@ -11,24 +11,24 @@ android {
         applicationId 'com.studentiraq.app'
         minSdk 24
         targetSdk 36
-        versionCode 54
-        versionName '2.11.3'
+        versionCode 55
+        versionName '2.11.4'
     }
 
     flavorDimensions "channel"
     productFlavors {
         stable {
             dimension "channel"
-            // Personal ARM phone build; keep the original Stable application identity.
-            ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+            // Recovery candidate: retain the original stable package and all supported ABIs.
+            // Do not restrict stable to ARM; keep the universal APK layout.
             manifestPlaceholders = [appLabel: "Student"]
         }
         beta {
             dimension "channel"
             // Beta must be installable beside Stable for safe testing.
             applicationIdSuffix ".beta"
-            versionCode 54
-            versionName '2.11.3'
+            versionCode 55
+            versionName '2.11.4'
             versionNameSuffix "-beta"
             // Physical Android phones: retain ARM 32/64 native libraries, omit emulator ABIs.
             ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
