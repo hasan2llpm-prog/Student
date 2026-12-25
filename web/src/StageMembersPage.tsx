@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {ArrowLeft,Search,MoreVertical,UserPlus,Shield,UserMinus,VolumeX,Volume2,UserX,UserCheck,Check,X} from 'lucide-react'
 import {useChatBackend,originalChatError} from './ChatBackend'
+import {registerMobileBack} from './mobileBack'
 import type {Member,Person,Thread} from './stageChatApi'
 export type MemberMode='members'|'admins'|'banned'|'invite'
 type Props={thread:Thread;me:string;members:Member[];people:Person[];initial:MemberMode;notice:(s:string)=>void;refresh:()=>Promise<void>;onBack:()=>void}
@@ -11,6 +12,7 @@ export default function StageMembersPage({thread,me,members,people,initial,notic
  function avatar(id:string){const display=name(id);return <span className="ss-member-avatar" style={{background:colors[display.charCodeAt(0)%colors.length]}}>{urls[id]?<img src={urls[id]} alt=""/>:display.slice(0,1)}</span>}
  function openInvite(){setMode('invite');setSearch(true);setQuery('');setLimit(60)}
  function back(){if(mode==='invite'&&initial!=='invite'){setMode(initial);setQuery('');setSearch(false);return}onBack()}
+ useEffect(()=>registerMobileBack(()=>{if(menu)setMenu(null);else back();return true},300),[menu,mode,initial,onBack]);
  async function add(id:string){if(busy)return;setBusy(true);try{await api.invite(thread.id,id);await refresh();notice('تمت إضافة العضو');if(initial==='invite')onBack();else{setMode(initial);setQuery('');setSearch(false)}}catch(e){notice(errorText(e))}finally{setBusy(false)}}
  async function act(m:Member,op:'promote'|'demote'|'mute'|'unmute'|'ban'|'unban'|'remove'){if(busy)return;if(['remove','ban','promote','demote'].includes(op)&&!confirm('تأكيد الإجراء على '+name(m.user_id)+'؟'))return;setBusy(true);try{if(op==='remove')await api.manageThread(thread.id,'remove',undefined,m.user_id);else await api.moderateMember(thread.id,m.user_id,op);await refresh();setMenu(null);notice('تم تحديث العضو')}catch(e){notice(errorText(e))}finally{setBusy(false)}}
  const title=mode==='admins'?'المشرفون':mode==='banned'?'المحظورون':mode==='invite'?'إضافة عضو':thread.kind==='channel'?'المشتركون':'الأعضاء';const shown=filtered.slice(0,limit),admins=shown.filter(m=>m.role==='owner'||m.role==='admin'),others=shown.filter(m=>m.role!=='owner'&&m.role!=='admin');const ordinary=(m:Member)=>canManage&&m.user_id!==me&&m.role!=='owner'&&(m.role!=='admin'||thread.my_role==='owner');

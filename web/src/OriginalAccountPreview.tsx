@@ -11,6 +11,7 @@ import type {Person as ChatPerson} from './stageChatApi'
 import {clearChatCache} from './productionChatApi'
 import StageGameHubs from './StageGameHubs'
 import {mobileVersion,checkMobileUpdate,isNative} from './mobileRuntime'
+import {registerMobileBack} from './mobileBack'
 import {baselineVocabulary,type Word} from './vocabularyCache'
 import type {NoticeGroup} from './stageNotices'
 import './stage-mobile-auth.css'
@@ -44,6 +45,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  useEffect(()=>{if(!uid)return;void badge();const c=api.production.channel('original-badge-'+uid).on('postgres_changes',{event:'*',schema:'public',table:'notifications',filter:'user_id=eq.'+uid},()=>void badge()).subscribe();return()=>{void api.production.removeChannel(c)}},[uid])
  async function logout(){if(uid)clearChatCache(uid);await api.production.auth.signOut({scope:'local'});setRoute('home')}
  function go(r:Route){setRoute(r);if(r!=='messages'){setStartThread(null);setChatOpen(false)}}
+ useEffect(()=>registerMobileBack(()=>{if(!uid||route==='home')return false;go('home');return true},10),[uid,route]);
  async function direct(peer:string){try{const id=await api.rpc<string>('student_start_direct_chat',{p_other_user:peer});if(id){setStartThread(id);go('messages')}}catch{setNotice('تعذر فتح المحادثة.')}}
  async function navigateNotice(n:NoticeGroup){if(n.reference_type==='chat'&&n.reference_id){setStartThread(n.reference_id);go('messages')}else if(/vocab|daily/.test(n.kind))go('vocabulary');else if(n.kind==='follow'&&n.actors[0])await direct(n.actors[0].id);else setNotice(n.body||n.title)}
  if(loading)return <main className="student-mobile-auth"><p>جاري التحميل…</p></main>

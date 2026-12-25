@@ -9,6 +9,7 @@ import StageProfile,{ProfileForm,type Profile} from './StageProfile'
 import StageAdmin from './StageAdmin'
 import './stage-mobile-auth.css'
 import OriginalAccountPreview from './OriginalAccountPreview'
+import {registerMobileBack} from './mobileBack'
 import StudentChrome,{StudentHome,StudentMenu,features,nav,menuItems,type Route,type Nav} from './StudentChrome'
 import {AboutStudent,featureState,type Access,type Flag} from './StageAdminTools'
 import StageGameHubs from './StageGameHubs'
@@ -68,6 +69,7 @@ export default function StagingApp(){
  async function logoutLab(){if(me){try{await disableDeviceNotices()}catch{}clearNotices(me)}await staging.auth.signOut()}
  async function navigateNotice(n:NoticeGroup){const ref=n.reference_id;if(n.reference_type==='chat'&&ref){setStartThread(ref);go('messages');return}if(n.reference_type==='post'&&ref){const found=await staging.from('posts').select('id,user_id,content,created_at').eq('id',ref).maybeSingle();if(!found.data||found.error){setNotice('المنشور لم يعد متاحاً');return}setPosts(old=>old.some(p=>p.id===ref)?old:[found.data!,...old]);go('community');setTimeout(()=>document.getElementById('post-'+ref)?.scrollIntoView({block:'center'}),100);if(n.kind==='post_comment')void openComments(ref);return}if(n.reference_type==='story'&&ref){const r=await staging.from('student_stories_v281').select('id,user_id,caption,created_at').eq('id',ref).maybeSingle();if(r.data){go('home');setStory(r.data)}else setNotice('القصة لم تعد متاحة');return}if(n.reference_type==='reel'&&n.metadata?.reel_id){const r=await staging.from('reels').select('video_url,caption').eq('id',String(n.metadata.reel_id)).maybeSingle();if(r.data)setReelPreview(r.data);else setNotice('الريلز غير متاح حالياً');return}if(n.kind==='follow'&&n.actors?.[0]){await direct(n.actors[0].id);return}if(/diamond|wallet|recharge/.test(n.kind)){setNotice('إشعار سابق');return}if(/vocab|daily/.test(n.kind)){go('vocabulary');return}setNotice(n.body||n.title)}
  function go(r:Route){setRoute(r);setQuery('')}
+ useEffect(()=>registerMobileBack(()=>{if(!me||route==='home')return false;go('home');return true},10),[me,route]);
  async function publish(){if(!me||!draft.trim())return;const r=await staging.from('posts').insert({user_id:me,content:draft.trim(),post_type:'text'});if(r.error)setNotice(r.error.message);else{setDraft('');void loadAll()}}
  async function addStory(){if(!me||!storyText.trim())return;let r=await staging.from('student_stories_v281').insert({user_id:me,caption:storyText.trim(),media_type:'text'});if(r.error)setNotice(r.error.message);else{setComposer(false);setStoryText('');void loadAll()}}
  async function like(p:Post){if(!me)return;const has=likes[p.id]?.includes(me);const r=has?await staging.from('post_likes').delete().eq('post_id',p.id).eq('user_id',me):await staging.from('post_likes').insert({post_id:p.id,user_id:me});if(r.error)setNotice(r.error.message);else void loadAll()}

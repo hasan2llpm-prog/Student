@@ -1,6 +1,7 @@
 import {useEffect,useState,type ReactNode} from 'react'
 import {ArrowLeft,Camera,Shield,Users,Send,Image,FileText,ImagePlus,Trash2,ArrowLeftRight,Megaphone,Lock,Heart,UserX,ChartNoAxesCombined,ClipboardList,ChevronLeft,UserPlus} from 'lucide-react'
 import {useChatBackend,originalChatError} from './ChatBackend'
+import {registerMobileBack} from './mobileBack'
 import type {ChatOptions,Member,Person,Thread,AuditEntry} from './stageChatApi'
 import StageMembersPage,{type MemberMode} from './StageMembersPage'
 type Props={thread:Thread;me:string;members:Member[];people:Person[];notice:(s:string)=>void;refresh:()=>Promise<void>;destructiveReady:boolean;onDeleted:()=>void;onClose:()=>void}
@@ -14,6 +15,7 @@ export function OwnerSettings({thread,me,members,people,notice,refresh,destructi
  useEffect(()=>{if(page!=='stats'&&page!=='audit')return;let active=true;setDataLoading(true);setDataError('');const req=page==='stats'?api.conversationStats(thread.id).then(s=>{if(active)setStats(s)}):api.chatAudit(thread.id).then(s=>{if(active)setAudit(s)});void req.catch(e=>{if(active)setDataError(errorText(e))}).finally(()=>{if(active)setDataLoading(false)});return()=>{active=false}},[page,thread.id]);
  async function save(){if(!ready||busy)return;setBusy(true);try{await api.saveGroupSettings(me,thread.id,title,description,photo,options,isPublic);setPhoto(null);await refresh();notice('تم حفظ إعدادات '+noun);onClose()}catch(e){notice(errorText(e))}finally{setBusy(false)}}
  async function finish(operation:'delete'|'transfer'){if(!destructiveReady||busy)return;if(operation==='transfer'&&!newOwner)return;if(!confirm(operation==='delete'?'حذف '+noun+' وجميع رسائلها وأعضائها للجميع؟ لا يمكن التراجع.':'تأكيد نقل الملكية إلى العضو المحدد؟'))return;setBusy(true);try{await api.finishThread(thread.id,operation,newOwner||undefined);notice(operation==='delete'?'تم حذف '+noun+' للجميع':'تم نقل الملكية');onDeleted()}catch(e){notice(errorText(e))}finally{setBusy(false)}}
+ useEffect(()=>registerMobileBack(()=>{if(page==='root')onClose();else setPage('root');return true},200),[page,onClose]);
  if(page==='members'||page==='admins'||page==='banned'||page==='invite')return <StageMembersPage thread={thread} me={me} members={members} people={people} initial={page} notice={notice} refresh={refresh} onBack={()=>setPage('root')}/>;
  const heading=page==='root'?'تعديل':page==='permissions'?'الصلاحيات':page==='type'?'نوع '+noun:page==='reactions'?'التفاعلات':page==='stats'?'الإحصائيات':page==='audit'?'آخر الإجراءات':'نقل الملكية';const editable=page==='root'||page==='permissions'||page==='type'||page==='reactions';
  return <section className="ss-page"><header className="ss-header"><button type="button" className="ss-circle-button" aria-label="رجوع" onClick={()=>page==='root'?onClose():setPage('root')}><ArrowLeft/></button><strong>{heading}</strong>{editable?<button className="ss-save" disabled={!ready||busy} onClick={()=>void save()}>{busy?'جاري الحفظ':'حفظ'}</button>:<span className="ss-header-empty"/>}</header><main className="ss-content">
