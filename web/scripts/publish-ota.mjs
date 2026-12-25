@@ -6,10 +6,12 @@ const out=path.resolve(process.argv[2]||'')
 if(!process.argv[2]||!out.includes('ota-preview'))throw Error('Use isolated preview update worktree')
 const dist=path.resolve('dist'),objects=path.join(out,'objects')
 await mkdir(objects,{recursive:true})
-let seq=2
-try{const old=JSON.parse(await readFile(path.join(out,'version.json'),'utf8'));const payload=JSON.parse(Buffer.from(old.payload,'base64').toString('utf8'));if(payload.channel!=='preview'||payload.appId!=='com.studentiraq.app.capacitorpreview')throw Error('Incorrect OTA branch');seq=payload.sequence+1}catch(e){if(e.code!=='ENOENT')throw e}
-if(!Number.isSafeInteger(seq)||seq<2)throw Error('Invalid update sequence')
-const meta={schema:1,sequence:seq,channel:'preview',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
+let seq=2,displayRevision=2
+try{const old=JSON.parse(await readFile(path.join(out,'version.json'),'utf8'));const payload=JSON.parse(Buffer.from(old.payload,'base64').toString('utf8'));if(payload.channel!=='preview'||payload.appId!=='com.studentiraq.app.capacitorpreview')throw Error('Incorrect OTA branch');seq=payload.sequence+1;displayRevision=(payload.displayRevision??payload.sequence)+1}catch(e){if(e.code!=='ENOENT')throw e}
+// Capacitor Android PluginCall.getLong rejects JSON numbers parsed as Integer. Keep the signed monotonic preview sequence above int32, so installed v1 shells receive a Long. This preserves rollback protection.
+seq=Math.max(seq,2147483648)
+if(!Number.isSafeInteger(seq)||seq<2||!Number.isSafeInteger(displayRevision))throw Error('Invalid update sequence')
+const meta={schema:1,sequence:seq,displayRevision,channel:'preview',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
 await writeFile(path.join(dist,'student-ota-meta.json'),JSON.stringify(meta)+'\n')
 const files=[]
 let total=0,newObjects=0
@@ -17,7 +19,7 @@ async function walk(dir){for(const entry of await readdir(dir,{withFileTypes:tru
 await walk(dist)
 files.sort((a,b)=>a.path.localeCompare(b.path,'en'))
 if(files.length>3000||!files.some(f=>f.path==='index.html')||!files.some(f=>f.path==='student-ota-meta.json'))throw Error('Incomplete release')
-const payload=JSON.stringify({schema:1,appId:meta.appId,channel:'preview',nativeMin:1,nativeMax:1,sequence:seq,files})
+const payload=JSON.stringify({schema:1,appId:meta.appId,channel:'preview',nativeMin:1,nativeMax:1,sequence:seq,displayRevision,files})
 const tmp=process.env.RUNNER_TEMP||'/tmp'
 const payloadPath=path.join(tmp,'student-ota-payload.json'),signaturePath=path.join(tmp,'student-ota-signature.txt')
 await writeFile(payloadPath,payload)
