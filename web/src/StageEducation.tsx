@@ -3,8 +3,9 @@ import {ArrowLeftRight,BookOpen,CalendarDays,Bookmark,Search,Layers,Volume2,Copy
 import {isNative,nativeTranslate} from './mobileRuntime'
 import {staging} from './stagingClient'
 import './stage-education.css'
+import {previewVocabulary,subscribeAdmin} from './previewAdminApi'
 import {loadVocabulary as words,baselineVocabulary,getStored as dbGet,putStored as dbPut,type Word} from './vocabularyCache'
-function useWords(productionMode=false){const [rows,setRows]=useState<Word[]>([]),[error,setError]=useState('');useEffect(()=>{let live=true;const refresh=()=>void (productionMode?baselineVocabulary():words(true)).then(rows=>{if(live)setRows(rows)}).catch(()=>{if(live)setError('تعذر فتح القاموس')});refresh();if(productionMode)return()=>{live=false};const c=staging.channel('vocabulary-local-view').on('postgres_changes',{event:'*',schema:'public',table:'lab_vocabulary_overrides'},refresh).subscribe();return()=>{live=false;void staging.removeChannel(c)}},[productionMode]);return {rows,error}}
+function useWords(productionMode=false){const [rows,setRows]=useState<Word[]>([]),[error,setError]=useState('');useEffect(()=>{let live=true;const refresh=()=>void (productionMode?previewVocabulary():words(true)).then(rows=>{if(live)setRows(rows)}).catch(()=>{if(live)setError('تعذر فتح القاموس')});refresh();if(productionMode){const stop=subscribeAdmin(refresh,'student_preview_dictionary_v1');return()=>{live=false;stop()}};const c=staging.channel('vocabulary-local-view').on('postgres_changes',{event:'*',schema:'public',table:'lab_vocabulary_overrides'},refresh).subscribe();return()=>{live=false;void staging.removeChannel(c)}},[productionMode]);return {rows,error}}
 function say(text:string,lang:'en'|'ar'){if('speechSynthesis'in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=lang==='en'?'en-US':'ar';speechSynthesis.speak(u)}}
 export function StageTranslation({productionMode=false}:{productionMode?:boolean}={}){
  const [from,setFrom]=useState<'en'|'ar'>('en'),[text,setText]=useState(''),[result,setResult]=useState(''),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
