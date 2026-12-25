@@ -1,0 +1,5 @@
+meSpeak core 2.0.7 — Norbert Landsteiner / mass:werk, eSpeak and speak.js contributors. GPL version 3; see License.txt.
+Original source: https://www.masswerk.at/mespeak/mespeak.zip
+An exact copy is in the repository third-party/mespeak/mespeak-2.0.7-source.part-00 through part-05. Concatenate in order to recover the ZIP.
+SHA-256: 0f64d9659cff8551d16473b65fae6e02439292c249e0c2c76f602b16838e5156
+This standalone local worker generates WAV audio without network requests.
