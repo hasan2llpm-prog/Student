@@ -2,3 +2,16 @@
 
 .ad-extra .ad-form{display:grid;gap:11px;padding:13px;border-bottom:1px solid var(--ad-line)}.ad-form label{display:grid;gap:6px;font-size:12px;font-weight:650;color:var(--ad-text)}.ad-form input,.ad-form select,.ad-form textarea{font:inherit;width:100%;min-width:0;background:var(--ad-soft);border:1px solid var(--ad-line);border-radius:12px;color:var(--ad-text);padding:10px;outline:0}.ad-form input:focus,.ad-form select:focus,.ad-form textarea:focus{border-color:var(--ad-blue)}.ad-form-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.ad-form-head strong{font-size:14px}.ad-extra .ad-form:last-child{border-bottom:0}.ad-extra .ad-flag-form{margin:8px 10px;border:1px solid var(--ad-line);border-radius:12px}.ad-heading .ad-heading-actions{display:flex;align-items:center;gap:6px}.ad-sidebar nav{overflow-y:auto;scrollbar-width:thin}.ad-stats .ad-stat{min-height:100px}@media(max-width:700px){.ad-sidebar nav{overflow-x:auto;overflow-y:hidden}.ad-heading .ad-heading-actions .ad-text{font-size:10px}.ad-form input,.ad-form select,.ad-form textarea{font-size:13px}}
 .ad-account-form{padding:13px;display:grid;gap:9px;background:var(--ad-soft);border-top:1px solid var(--ad-line)}.ad-account-form label{display:grid;gap:5px;font-size:12px}.ad-account-form select,.ad-account-form textarea{font:inherit;min-width:0;padding:9px;border:1px solid var(--ad-line);border-radius:10px;background:var(--ad-card);color:var(--ad-text);width:100%}.nl-account-banner{background:#fff4df;color:#9d6819;padding:9px 12px;text-align:center;font-size:12px;flex-shrink:0}
+/* Phone: no horizontal tab strip or overflowing admin columns. */
+@media(max-width:700px){
+ .ad-shell{width:100%;max-width:100%;grid-template-columns:minmax(0,1fr);overflow-x:clip}
+ .ad-sidebar{position:relative;top:auto;width:100%;max-width:100%;padding:5px 8px;box-sizing:border-box}
+ .ad-sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;overflow:visible;width:100%;min-width:0}
+ .ad-sidebar nav button{min-width:0;width:100%;min-height:34px;padding:5px 4px;font-size:10.5px;gap:4px;white-space:normal;line-height:1.25;justify-content:center;text-align:center}
+ .ad-sidebar nav button span{min-width:0;overflow-wrap:anywhere}
+ .ad-sidebar nav button svg{width:14px;height:14px;flex-shrink:0}
+ .ad-content,.ad-card,.ad-heading,.ad-stats,.ad-form,.ad-flag-form,.ad-toolbar,.ad-person{min-width:0;max-width:100%;box-sizing:border-box}
+ .ad-heading h1{font-size:18px;overflow-wrap:anywhere}.ad-toolbar{flex-wrap:wrap}.ad-search{min-width:0}.ad-form input,.ad-form textarea,.ad-form select{box-sizing:border-box;max-width:100%}
+ .ad-person{flex-wrap:wrap}.ad-person>div{min-width:80px;flex:1}.ad-report>div{flex-wrap:wrap}.ad-stat{min-width:0;overflow:hidden}.ad-stat small{overflow-wrap:anywhere}
+}
+@media(min-width:425px) and (max-width:700px){.ad-sidebar nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
