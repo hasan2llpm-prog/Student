@@ -50,6 +50,10 @@ function App() {
       if (error) setAuthError(error.message)
       setSession(data.session)
       setAuthLoading(false)
+    }).catch(() => {
+      if (!active) return
+      setAuthError('تعذر استعادة الجلسة. تحقق من الاتصال وحاول تسجيل الدخول مجددًا.')
+      setAuthLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (active) setSession(nextSession)
@@ -214,9 +218,9 @@ function App() {
           </div>
           <div className="rail-card people-card">
             <div className="rail-card-head"><span>نشاط مجتمعك</span><MoreHorizontal size={17} /></div>
-            <ActivityRow image={stories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
-            <ActivityRow image={stories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
-            <ActivityRow image={stories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
+            <ActivityRow image={stories[3]?.avatar || previewStories[3].avatar} text="Rasha حفظت كلمة improve" time="منذ 8 د" />
+            <ActivityRow image={stories[4]?.avatar || previewStories[4].avatar} text="Zainab علّقت على منشورك" time="منذ 21 د" />
+            <ActivityRow image={stories[2]?.avatar || previewStories[2].avatar} text="Omar بدأ تحدي النطق" time="منذ ساعة" />
           </div>
         </aside>
       </div>
@@ -499,3 +503,4 @@ function CommentsSheet({ post, onClose, onNotice }: { post: Post; onClose: () =>
 }
 
 export default App
+

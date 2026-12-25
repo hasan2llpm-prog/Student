@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Eye, EyeOff, LoaderCircle, Mail, LockKeyhole, UserRound } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
@@ -13,7 +13,12 @@ function arabicAuthError(message: string): string {
 }
 
 export function AuthLoadingScreen() {
-  return <main className="auth-shell"><div className="auth-loading"><LoaderCircle size={24} className="spin" /><span>جاري استعادة جلسة Student...</span></div></main>
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 12000)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return <main className="auth-shell"><div className="auth-loading" role="status"><LoaderCircle size={24} className="spin" /><span>{slow ? 'الاتصال بطيء. يمكنك إعادة المحاولة.' : 'جاري استعادة جلسة Student...'}</span>{slow && <button className="primary-button" onClick={() => window.location.reload()}>إعادة المحاولة</button>}</div></main>
 }
 
 export function AuthView({ error, onError }: Props) {
@@ -80,3 +85,4 @@ export function AuthView({ error, onError }: Props) {
     </section>
   </main>
 }
+

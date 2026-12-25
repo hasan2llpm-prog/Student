@@ -1,10 +1,32 @@
-import { StrictMode } from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './styles.css'
 
+// A rendering failure must never leave a student facing a blank page.
+class StartupBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="auth-shell" dir="rtl">
+        <section className="auth-card" role="alert">
+          <h1>تعذر فتح Student</h1>
+          <p>حدث خطأ في تحميل الواجهة. أعد المحاولة أو افتح الموقع مباشرة في متصفحك.</p>
+          <button className="primary-button" onClick={() => window.location.reload()}>إعادة المحاولة</button>
+        </section>
+      </main>
+    )
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <StartupBoundary><App /></StartupBoundary>
   </StrictMode>,
 )
