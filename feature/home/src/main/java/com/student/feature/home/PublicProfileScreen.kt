@@ -90,8 +90,9 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
             if (visibleTab == 1 && reelsActive && media.reels.isEmpty()) media.loadReels()
         }
     }
-    BackHandler(enabled = selectedReel != null || selectedPost != null) {
-        if (selectedReel != null) selectedReel = null else selectedPost = null
+    BackHandler(enabled = selectedReel != null || selectedPost != null || blockConfirm || reportOpen) {
+        if(busy)return@BackHandler
+        when { blockConfirm -> blockConfirm=false;reportOpen -> reportOpen=false;selectedReel!=null -> selectedReel=null;else -> selectedPost=null }
     }
 
     LaunchedEffect(userId, session) {
@@ -135,6 +136,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
             confirmButton = { Button(enabled = !busy, onClick = { scope.launch { busy = true; withContext(Dispatchers.IO) { api.blockUser(session, userId) }.onSuccess { message = "تم حظر الحساب."; blockConfirm = false }.onFailure { message = it.message }; busy = false } }) { Text("تأكيد الحظر") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { blockConfirm = false }) { Text("إلغاء") } }
         )
+        return
     }
     if (reportOpen) {
         AlertDialog(
@@ -145,6 +147,7 @@ fun PublicProfileScreen(api: SupabaseApi, session: StudentSession, userId: Strin
             confirmButton = { Button(enabled = !busy && reportReason.trim().length >= 3, onClick = { scope.launch { busy = true; withContext(Dispatchers.IO) { api.reportUser(session, userId, reportReason) }.onSuccess { message = "تم إرسال البلاغ للإدارة."; reportReason = ""; reportOpen = false }.onFailure { message = it.message }; busy = false } }) { Text("إرسال البلاغ") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { reportOpen = false }) { Text("إلغاء") } }
         )
+        return
     }
 
     LazyColumn(

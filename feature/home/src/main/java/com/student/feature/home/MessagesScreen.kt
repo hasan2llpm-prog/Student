@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -160,6 +162,9 @@ fun MessagesScreen(
     var menuMessageId by remember { mutableStateOf<String?>(null) }
     var stickerOpen by remember { mutableStateOf(false) }
     var createRoomOpen by remember { mutableStateOf(false) }
+    var newDirectOpen by remember { mutableStateOf(false) }
+    var newDirectBusy by remember { mutableStateOf(false) }
+    var newDirectError by remember { mutableStateOf<String?>(null) }
     var createRoomBusy by remember { mutableStateOf(false) }
     var createRoomError by remember { mutableStateOf<String?>(null) }
     var createRoomQuote by remember(session.userId) { mutableStateOf<Pair<StudentProfile, SocialRoomSettings>?>(null) }
@@ -356,7 +361,7 @@ fun MessagesScreen(
                         val snapshot=roomMessages
                         if(snapshot!=previous)withContext(Dispatchers.IO){runCatching{cache.saveRoom(room.id,snapshot)}}
                         if(!roomHistory.matches(room.id,generation)||currentRoom?.id!=room.id)return@launch
-                        val latest=snapshot.lastOrNull()?.id
+                        val latest=snapshot.lastOrNull{!it.id.startsWith("local-")}?.id
                         if(roomReadsSupported&&latest!=null&&latest!=lastRoomReadId){
                             withContext(Dispatchers.IO){api.markRoomReadBeta(session,room.id,latest)}.onSuccess{
                                 if(currentRoom?.id==room.id&&roomHistory.matches(room.id,generation)){
@@ -856,20 +861,33 @@ fun MessagesScreen(
     }
 
     if (addMemberOpen && currentRoom != null) {
-        AlertDialog(
-            onDismissRequest = { addMemberOpen=false },
-            title = { Text("إضافة عضو") },
-            text = { OutlinedTextField(addMemberUsername,{addMemberUsername=it.take(40)},label={Text("اسم المستخدم @username")},modifier=Modifier.fillMaxWidth(),singleLine=true) },
-            confirmButton = { Button(onClick={ scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.addSocialRoomMember(session,currentRoom!!.id,addMemberUsername.trim())}; busy=false; r.onSuccess{error="تمت إضافة العضو.";addMemberOpen=false;addMemberUsername=""}.onFailure{error=it.message} } },enabled=addMemberUsername.isNotBlank()&&!busy){Text("إضافة")} },
-            dismissButton = { TextButton(onClick={addMemberOpen=false}){Text("إلغاء")} }
-        )
+        val room=currentRoom!!
+        BackHandler{if(!busy)addMemberOpen=false}
+        Column(Modifier.fillMaxSize().background(ChatBg).imePadding().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                IconButton(onClick={addMemberOpen=false},enabled=!busy){Icon(Icons.Rounded.ArrowBack,"رجوع")}
+                Text("إضافة عضو",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            }
+            OutlinedTextField(addMemberUsername,{addMemberUsername=it.take(40)},label={Text("اسم المستخدم @username")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=!busy)
+            error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+            Button(enabled=addMemberUsername.isNotBlank()&&!busy,onClick={
+                scope.launch{
+                    busy=true
+                    try{withContext(Dispatchers.IO){api.addSocialRoomMember(session,room.id,addMemberUsername.trim())}
+                        .onSuccess{error="تمت إضافة العضو.";addMemberOpen=false;addMemberUsername=""}
+                        .onFailure{error=it.message}
+                    }finally{busy=false}
+                }
+            },modifier=Modifier.fillMaxWidth()){Text(if(busy)"جارٍ الإضافة..." else "إضافة")}
+        }
+        return
     }
 
     if (roomManageOpen && currentRoom != null) {
         val room = currentRoom!!
         RoomManageDialog(
-            room=room, members=roomMembers, busy=busy,
-            onDismiss={roomManageOpen=false},
+            room=room, members=roomMembers, busy=busy,error=error,
+            onDismiss={if(!busy)roomManageOpen=false},
             onRefreshMembers={ scope.launch { withContext(Dispatchers.IO){api.socialRoomMembers(session,room.id)}.onSuccess{roomMembers=it}.onFailure{error=it.message} } },
             onPickAvatar={roomAvatarPicker.launch("image/*")},
             onSave={name,user,desc,isPublic -> scope.launch { busy=true; val r=withContext(Dispatchers.IO){api.updateSocialRoom(session,room.id,name,user,desc,room.avatarUrl,isPublic)}; busy=false; r.onSuccess{currentRoom=room.copy(name=name,username=user.ifBlank{null},description=desc,isPublic=isPublic);loadRooms(true);error="تم حفظ معلومات القناة/المجموعة."}.onFailure{error=it.message} } },
@@ -884,6 +902,7 @@ fun MessagesScreen(
             onRemove={username -> scope.launch { busy=true;val r=withContext(Dispatchers.IO){api.removeSocialRoomMember(session,room.id,username)};busy=false;r.onSuccess{withContext(Dispatchers.IO){api.socialRoomMembers(session,room.id)}.onSuccess{roomMembers=it};error="تم حذف العضو."}.onFailure{error=it.message} } },
             onTransfer={username -> scope.launch { busy=true;val r=withContext(Dispatchers.IO){api.transferSocialRoomOwnership(session,room.id,username)};busy=false;r.onSuccess{roomManageOpen=false;currentRoom=null;loadRooms();error="تم نقل الملكية."}.onFailure{error=it.message} } }
         )
+        return
     }
 
     forwardMessage?.let { msg ->
@@ -972,11 +991,30 @@ fun MessagesScreen(
         )
     }
 
-    BackHandler(enabled = createRoomOpen || current != null || currentRoom != null) {
-        if(createRoomOpen) closeCreateRoom() else closeActiveChat()
+    BackHandler(enabled = createRoomOpen || newDirectOpen || current != null || currentRoom != null) {
+        if(createRoomOpen) closeCreateRoom() else if(newDirectOpen){if(!newDirectBusy)newDirectOpen=false}else closeActiveChat()
     }
 
     when {
+        newDirectOpen -> NewDirectChatScreen(api,session,followers,newDirectBusy,newDirectError,
+            onBack={if(!newDirectBusy)newDirectOpen=false},
+            onSelect={person->
+                if(!newDirectBusy){
+                    newDirectBusy=true;newDirectError=null
+                    scope.launch{
+                        try{
+                            withContext(Dispatchers.IO){api.startDirectChat(session,person.id)}.onSuccess{id->
+                                val conv=conversations.firstOrNull{it.id==id} ?: ConversationItem(id,person.fullName,"direct",person.id,"","",0,
+                                    person.avatarUrl,person.profileFrameUrl,person.isVerified,person.verificationColor,person.role)
+                                newDirectOpen=false;tab=0
+                                conversations=listOf(conv)+conversations.filterNot{it.id==id}
+                                openDirect(conv)
+                                loadConversations(true)
+                            }.onFailure{newDirectError=chatLoadError(it)}
+                        }finally{newDirectBusy=false}
+                    }
+                }
+            })
         createRoomOpen -> CreateRoomScreen(
             busy=createRoomBusy,error=createRoomError,quote=createRoomQuote,quoteLoading=createRoomQuoteLoading,
             diamondsAvailable=roomFeatureManager?.isActive(StudentFeature.DIAMONDS)!=false,
@@ -984,7 +1022,7 @@ fun MessagesScreen(
             onDismiss=::closeCreateRoom,onCreate=::submitCreateRoom
         )
         current != null -> DirectConversationView(
-            api = api, conv = current!!, messages = messages, session = session, input = input, onInput = ::updateDraft, busy = busy||directFlight!=null, error = error, loadError=directLoadError, onRetry={current?.let{loadMessages(it)}},typing=activeTypers.isNotEmpty(),
+            api = api, conv = current!!, messages = messages, session = session, input = input, onInput = ::updateDraft, busy = busy||directFlight!=null&&messages.isEmpty(), error = error, loadError=directLoadError, onRetry={current?.let{loadMessages(it)}},typing=activeTypers.isNotEmpty(),
             listState = listState, loadingOlder=directHistory.loadingOlder, canLoadOlder=directHistory.canLoadOlder, onLoadOlder=::loadOlderDirect, replying = replyingMessage, editing = editingMessage, recording = recording, pendingAttachment = pendingAttachment,
             onBack = ::closeActiveChat, onProfile = { current!!.otherUserId?.let(onOpenProfile) }, onOpenReel = onOpenReel,
             onOpenImage = { imagePreview = it }, onOpenFile = { filePreview=it },
@@ -1000,11 +1038,15 @@ fun MessagesScreen(
                 val reply=replyingMessage; val edit=editingMessage; input="";replyingMessage=null;editingMessage=null
                 val targetConversation = current ?: return@DirectConversationView
                 val optimisticId = "local-${System.nanoTime()}"
-                val optimistic = if (edit == null && reply == null) MessageItem(optimisticId, targetConversation.id, session.userId, body, "text", null, null, chatNowIso(), null, null, 0, null) else null
+                val optimistic = if (edit == null) MessageItem(optimisticId,targetConversation.id,session.userId,body,"text",null,null,chatNowIso(),null,null,0,reply?.id,replyBody=reply?.body) else null
                 if (optimistic != null) messages = (messages + optimistic).sortedBy { it.createdAt }
                 scope.launch {
-                    val r=withContext(Dispatchers.IO){ when { edit!=null -> api.editMessage(session,edit.id,body); reply!=null -> api.sendMessageReply(session,targetConversation.id,body,reply.id); else -> api.sendMessage(session,targetConversation.id,body) } }
-                    r.onSuccess { if(current?.id==targetConversation.id){messages=messages.filterNot{it.id==optimisticId};loadMessages(targetConversation,true)} }
+                    val r=withContext(Dispatchers.IO){if(edit!=null)api.editMessage(session,edit.id,body).map{edit.id}else api.sendTextConfirmed(session,targetConversation.id,body,reply?.id)}
+                    r.onSuccess { confirmedId -> if(current?.id==targetConversation.id){
+                        val withoutLocal=messages.filterNot{it.id==optimisticId}
+                        messages=if(optimistic!=null&&withoutLocal.none{it.id==confirmedId}) (withoutLocal+optimistic.copy(id=confirmedId)).sortedBy{it.createdAt} else withoutLocal
+                        loadMessages(targetConversation,true)
+                    } }
                         .onFailure { if(current?.id==targetConversation.id){
                             messages=messages.filterNot{it.id==optimisticId}
                             if(it is java.io.IOException){error="تعذر تأكيد وصول الرسالة. تحقق من المحادثة قبل إعادة الإرسال.";loadMessages(targetConversation,true)}
@@ -1014,7 +1056,7 @@ fun MessagesScreen(
             }
         )
         currentRoom != null -> RoomConversationView(
-            api=api, room=currentRoom!!, messages=roomMessages, session=session, input=input, onInput=::updateDraft, busy=busy||roomFlight!=null,error=error,loadError=roomLoadError,onRetry={currentRoom?.let{loadRoomMessages(it)}},typingNames=activeTypers.map{it.fullName}.filter{it.isNotBlank()},listState=listState,loadingOlder=roomHistory.loadingOlder,canLoadOlder=roomHistory.canLoadOlder,onLoadOlder=::loadOlderRoom,
+            api=api, room=currentRoom!!, messages=roomMessages, session=session, input=input, onInput=::updateDraft, busy=busy||roomFlight!=null&&roomMessages.isEmpty(),error=error,loadError=roomLoadError,onRetry={currentRoom?.let{loadRoomMessages(it)}},typingNames=activeTypers.map{it.fullName}.filter{it.isNotBlank()},listState=listState,loadingOlder=roomHistory.loadingOlder,canLoadOlder=roomHistory.canLoadOlder,onLoadOlder=::loadOlderRoom,
             replying=replyingRoomMessage, editing=editingRoomMessage, recording=recording, pendingAttachment=pendingAttachment,
             onBack=::closeActiveChat,
             onPinned={ val room=currentRoom;if(room!=null){val url=room.pinnedMediaUrl;if(url!=null)filePreview=ChatAttachment(url,room.pinnedMessageType?:"file",room.pinnedFileName.orEmpty(),threadKind="room",threadId=room.id)else pinnedRoomPreview=room} },
@@ -1028,9 +1070,17 @@ fun MessagesScreen(
                 val body=input.trim();val target=currentRoom
                 if(body.isBlank()||target==null||!target.canSend("text"))return@RoomConversationView
                 input="";val reply=replyingRoomMessage;val edit=editingRoomMessage;replyingRoomMessage=null;editingRoomMessage=null
+                val localId="local-"+System.nanoTime()
+                val optimistic=if(edit==null)SocialRoomMessage(localId,target.id,session.userId,"","student",null,null,false,null,body,"text",null,null,reply?.id,chatNowIso(),replyBody=reply?.body)else null
+                if(optimistic!=null)roomMessages=(roomMessages+optimistic).sortedBy{it.createdAt}
                 scope.launch{
-                    val r=withContext(Dispatchers.IO){if(edit!=null)api.editSocialRoomMessage(session,edit.id,body) else api.sendSocialRoomMessage(session,target.id,body,"text",replyTo=reply?.id).map{}}
-                    r.onSuccess{loadRoomMessages(target,true)}.onFailure{if(currentRoom?.id==target.id){
+                    val r=withContext(Dispatchers.IO){if(edit!=null)api.editSocialRoomMessage(session,edit.id,body).map{edit.id} else api.sendSocialRoomMessage(session,target.id,body,"text",replyTo=reply?.id)}
+                    r.onSuccess{confirmedId->if(currentRoom?.id==target.id){
+                        val withoutLocal=roomMessages.filterNot{it.id==localId}
+                        roomMessages=if(optimistic!=null&&withoutLocal.none{it.id==confirmedId})(withoutLocal+optimistic.copy(id=confirmedId)).sortedBy{it.createdAt}else withoutLocal
+                        loadRoomMessages(target,true)
+                    }}.onFailure{if(currentRoom?.id==target.id){
+                        roomMessages=roomMessages.filterNot{it.id==localId}
                         if(it is java.io.IOException){error="تعذر تأكيد وصول الرسالة. تحقق قبل إعادة الإرسال.";loadRoomMessages(target,true)}
                         else{if(input.isBlank())input=body;error=it.message}
                     }}
@@ -1039,7 +1089,7 @@ fun MessagesScreen(
         )
         else -> MessagesHomeList(
             tab=tab,onTab={tab=it},userId=session.userId,conversations=conversations,followers=followers,rooms=rooms,busy=cacheHydrating||(if(tab==0)conversationsLoading else roomsLoading),error=error ?: (if(tab==0)conversationsError else roomsError),
-            onRefresh={if(tab==0){loadConversations();loadFollowers()}else loadRooms(requireFresh=true)},onCreateRoom={createRoomError=null;createRoomQuote=null;createRoomQuoteLoading=true;createRoomOpen=true},
+            onRefresh={if(tab==0){loadConversations();loadFollowers()}else loadRooms(requireFresh=true)},onNewDirect={newDirectError=null;newDirectOpen=true},onCreateRoom={createRoomError=null;createRoomQuote=null;createRoomQuoteLoading=true;createRoomOpen=true},
             onOpenConversation=::openDirect,onDeleteConversation={deleteConversation=it},
             onOpenRoom=::openRoom,onOpenProfile=onOpenProfile
         )
@@ -1047,9 +1097,64 @@ fun MessagesScreen(
 }
 
 @Composable
+private fun CompactChatSearch(value:String,onValueChange:(String)->Unit,hint:String,modifier:Modifier=Modifier){
+    Surface(modifier.fillMaxWidth().height(44.dp),shape=RoundedCornerShape(14.dp),color=ChatSoft){
+        Row(Modifier.fillMaxSize().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+            Icon(Icons.Rounded.Search,"بحث",modifier=Modifier.size(19.dp),tint=ChatMuted)
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(value=value,onValueChange=onValueChange,singleLine=true,
+                modifier=Modifier.weight(1f),textStyle=MaterialTheme.typography.bodyMedium.copy(color=ChatOnSoft),
+                cursorBrush=SolidColor(ChatAccent),decorationBox={inner->
+                    Box{if(value.isEmpty())Text(hint,style=MaterialTheme.typography.bodyMedium,color=ChatMuted);inner()}
+                })
+            if(value.isNotEmpty())IconButton(onClick={onValueChange("")},modifier=Modifier.size(40.dp)){Icon(Icons.Rounded.Close,"مسح",modifier=Modifier.size(18.dp))}
+        }
+    }
+}
+
+@Composable
+private fun NewDirectChatScreen(api:SupabaseApi,session:StudentSession,followers:List<MessageContact>,busy:Boolean,error:String?,onBack:()->Unit,onSelect:(ProfileSearchItem)->Unit){
+    var query by remember { mutableStateOf("") }
+    var rows by remember { mutableStateOf<List<ProfileSearchItem>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(session.userId,query){
+        rows=emptyList();searchError=null
+        if(query.trim().length<2){searching=false;return@LaunchedEffect}
+        searching=true
+        try{
+            delay(300)
+            withContext(Dispatchers.IO){api.searchProfiles(session,query.trim())}
+                .onSuccess{rows=it.filter{p->p.id.isNotBlank()&&p.id!=session.userId}.distinctBy{p->p.id}}
+                .onFailure{searchError=chatLoadError(it)}
+        }finally{searching=false}
+    }
+    val visible=if(query.isBlank())followers.filter{it.id!=session.userId}.map{ProfileSearchItem(it.id,it.fullName,it.username,"student",it.avatarUrl,it.isVerified,it.verificationColor,it.profileFrameUrl)} else rows
+    Column(Modifier.fillMaxSize().background(ChatBg).imePadding()){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick=onBack,enabled=!busy){Icon(Icons.Rounded.ArrowBack,"رجوع")}
+            Text("محادثة جديدة",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        }
+        CompactChatSearch(query,{query=it.take(80)},"ابحث عن اسم أو اسم مستخدم",Modifier.padding(12.dp))
+        if(searching||busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        (error?:searchError)?.let{Text(it,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)}
+        LazyColumn(Modifier.weight(1f)){
+            items(visible,key={it.id}){person->
+                ListItem(modifier=Modifier.clickable(enabled=!busy){onSelect(person)},
+                    headlineContent={StudentName(person.fullName,person.isVerified,person.verificationColor)},
+                    supportingContent={Text("@"+person.username)},
+                    leadingContent={StudentAvatar(person.fullName,person.avatarUrl,person.profileFrameUrl,44.dp)})
+                HorizontalDivider(color=ChatBorder)
+            }
+            if(!searching&&!busy&&visible.isEmpty()&&query.length>=2&&searchError==null)item{Text("لا توجد نتائج.",Modifier.padding(12.dp),color=ChatMuted)}
+        }
+    }
+}
+
+@Composable
 private fun MessagesHomeList(
     tab:Int,onTab:(Int)->Unit,userId:String,conversations:List<ConversationItem>,followers:List<MessageContact>,rooms:List<SocialRoomItem>,busy:Boolean,error:String?,
-    onRefresh:()->Unit,onCreateRoom:()->Unit,onOpenConversation:(ConversationItem)->Unit,onDeleteConversation:(ConversationItem)->Unit,onOpenRoom:(SocialRoomItem)->Unit,onOpenProfile:(String)->Unit
+    onRefresh:()->Unit,onNewDirect:()->Unit,onCreateRoom:()->Unit,onOpenConversation:(ConversationItem)->Unit,onDeleteConversation:(ConversationItem)->Unit,onOpenRoom:(SocialRoomItem)->Unit,onOpenProfile:(String)->Unit
 ) {
     var query by remember { mutableStateOf("") }
     var swipedConversationId by remember { mutableStateOf<String?>(null) }
@@ -1060,58 +1165,22 @@ private fun MessagesHomeList(
     }
     val visibleRooms=remember(rooms,query){rooms.filter{query.isBlank()||it.name.contains(query,true)||it.description.contains(query,true)||it.username.orEmpty().contains(query,true)}}
     Column(Modifier.fillMaxSize().background(ChatBg)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("الرسائل", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = ChatText)
-            }
-            Surface(shape = CircleShape, color = ChatSoft, contentColor = ChatOnSoft) {
-                Icon(Icons.Rounded.MarkUnreadChatAlt, null, tint = ChatOnSoft, modifier = Modifier.padding(10.dp).size(22.dp))
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
+            Text("الرسائل",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=ChatText)
+            IconButton(onClick=onRefresh){Icon(Icons.Rounded.Refresh,"تحديث")}
+            IconButton(onClick={if(tab==0)onNewDirect()else onCreateRoom()}){Icon(Icons.Rounded.Add,if(tab==0)"محادثة جديدة" else "إنشاء مجموعة أو قناة",tint=ChatAccent)}
         }
-        Surface(color=ChatSurface,shadowElevation=0.dp) {
-            Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                OutlinedTextField(
-                    value=query,
-                    onValueChange={query=it.take(80)},
-                    leadingIcon={Icon(Icons.Rounded.Search,"بحث")},
-                    trailingIcon={IconButton(onClick=onRefresh){Icon(Icons.Rounded.Refresh,"تحديث")}},
-                    placeholder={Text(if(tab==0)"بحث في المحادثات" else "بحث في القنوات والمجموعات")},
-                    modifier=Modifier.fillMaxWidth(),
-                    singleLine=true,
-                    shape=RoundedCornerShape(StudentDimens.ControlRadius)
-                )
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected=tab==0,onClick={onTab(0)},label={Text("المحادثات")},leadingIcon={Icon(Icons.Rounded.Chat,null)},modifier=Modifier.weight(1f))
-                    FilterChip(selected=tab==1,onClick={onTab(1)},label={Text("القنوات والمجموعات")},leadingIcon={Icon(Icons.Rounded.Groups,null)},modifier=Modifier.weight(1f))
-                }
-            }
+        CompactChatSearch(query,{query=it.take(80)},if(tab==0)"بحث في المحادثات" else "بحث في القنوات والمجموعات",Modifier.padding(horizontal=12.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            TextButton(onClick={onTab(0)},modifier=Modifier.weight(1f)){Text("المحادثات",color=if(tab==0)ChatAccent else ChatMuted,fontWeight=if(tab==0)FontWeight.Bold else FontWeight.Normal)}
+            TextButton(onClick={onTab(1)},modifier=Modifier.weight(1f)){Text("القنوات والمجموعات",color=if(tab==1)ChatAccent else ChatMuted,fontWeight=if(tab==1)FontWeight.Bold else FontWeight.Normal)}
         }
+        HorizontalDivider(color=ChatBorder)
         if(busy && ((tab==0&&conversations.isEmpty())||(tab==1&&rooms.isEmpty()))) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it,Modifier.padding(12.dp),color=if(it.startsWith("تم"))ChatSuccess else MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold,fontSize=12.sp) }
         if(tab==0) {
             Column(Modifier.fillMaxSize()) {
-                if (followers.isNotEmpty()) {
-                    LazyRow(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(followers, key = { "f_" + it.id }) { user ->
-                            Column(Modifier.width(72.dp).clickable { onOpenProfile(user.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box {
-                                    StudentAvatar(user.fullName, user.avatarUrl, user.profileFrameUrl, 52.dp)
-                                    if (isUserActive(user.lastActiveAt)) {
-                                        Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(ChatSuccess, CircleShape).border(2.dp, ChatSurface, CircleShape))
-                                    }
-                                }
-                                Text(user.fullName, maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Medium, color=ChatText)
-                                Text(presenceText(user.lastActiveAt), maxLines = 1, fontSize = 10.sp, color = if (isUserActive(user.lastActiveAt)) ChatSuccess else ChatMuted)
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = ChatBorder, modifier = Modifier.padding(top = 8.dp))
-                }
-            LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
                 items(visibleConversations,key={it.id}) { conv ->
                     Box(Modifier.fillMaxWidth().heightIn(min = 78.dp)) {
                         if (swipedConversationId == conv.id) {
@@ -1126,15 +1195,14 @@ private fun MessagesHomeList(
                                 if (dragAmount < -18f) swipedConversationId = conv.id
                                 if (dragAmount > 18f) swipedConversationId = null
                             }
-                        }.clip(RoundedCornerShape(StudentDimens.CardRadius)).background(ChatSurface).border(.5.dp, ChatBorder, RoundedCornerShape(StudentDimens.CardRadius)).combinedClickable(onClick={ if (swipedConversationId == conv.id) swipedConversationId = null else onOpenConversation(conv) },onLongClick={swipedConversationId=conv.id}).padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        }.background(ChatSurface).combinedClickable(onClick={ if (swipedConversationId == conv.id) swipedConversationId = null else onOpenConversation(conv) },onLongClick={swipedConversationId=conv.id}).padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         Box {
                             Box(Modifier.clickable { conv.otherUserId?.let(onOpenProfile) }) { StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,54.dp) }
                             if (isUserActive(conv.lastActiveAt)) Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(ChatSuccess,CircleShape).border(2.dp, ChatSurface, CircleShape))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment=Alignment.CenterVertically) { StudentName(conv.title,conv.isVerified,conv.verificationColor); Spacer(Modifier.width(6.dp)); RolePill(conv.otherRole) }
-                            Text(presenceText(conv.lastActiveAt), maxLines=1, color=if(isUserActive(conv.lastActiveAt)) ChatSuccess else ChatMuted, fontSize=10.sp)
+                            StudentName(conv.title,conv.isVerified,conv.verificationColor)
                             if(conv.lastMessage.isNotBlank()) Text(conv.lastMessage,maxLines=1,color=ChatMuted,fontSize=12.sp)
                         }
                         Column(horizontalAlignment=Alignment.End) {
@@ -1146,15 +1214,14 @@ private fun MessagesHomeList(
                     }
                     }
                 }
-                if(conversations.isEmpty()&&!busy) item { EmptyMessageState("لا توجد محادثات بعد","ابحث عن شخص وابدأ المراسلة.") }
+                if(conversations.isEmpty()&&!busy) item { TextButton(onClick=onNewDirect,modifier=Modifier.fillMaxWidth()){Text("ابدأ محادثة جديدة")} }
             }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Button(onClick=onCreateRoom,modifier=Modifier.fillMaxWidth().padding(10.dp),colors=ButtonDefaults.buttonColors(containerColor=ChatAccent,contentColor=ChatOnAccent)) { Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(6.dp));Text("إنشاء مجموعة أو قناة") }
                 LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     items(visibleRooms,key={it.id}) { room ->
-                        Card(Modifier.fillMaxWidth().clickable{onOpenRoom(room)},shape=RoundedCornerShape(StudentDimens.CardRadius),colors=CardDefaults.cardColors(containerColor=ChatSurface),border=BorderStroke(.5.dp,ChatBorder)) {
+                        Surface(Modifier.fillMaxWidth().clickable{onOpenRoom(room)},color=ChatSurface) {
                             Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                 if(!room.avatarUrl.isNullOrBlank()) AsyncImage(room.avatarUrl,"صورة",Modifier.size(50.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(50.dp),shape=CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(if(room.kind=="channel")Icons.Rounded.Campaign else Icons.Rounded.Groups,null,tint=ChatOnSoft)}}
                                 Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(room.name,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,color=ChatText);Text(listOfNotNull(if(room.kind=="channel")"قناة" else "مجموعة",room.username?.let{"@$it"},room.memberRole).joinToString(" • "),color=ChatMuted,fontSize=11.sp);if(room.lastMessage.isNotBlank())Text(room.lastMessage,maxLines=1,color=ChatMuted,fontSize=12.sp)else if(room.description.isNotBlank())Text(room.description,maxLines=1,color=ChatMuted,fontSize=11.sp)}
@@ -1162,7 +1229,7 @@ private fun MessagesHomeList(
                             }
                         }
                     }
-                    if(rooms.isEmpty()&&!busy) item{EmptyMessageState("لا توجد مجموعات أو قنوات","أنشئ مجموعة دراسية أو قناة للمحاضرات.")}
+                    if(rooms.isEmpty()&&!busy) item{TextButton(onClick=onCreateRoom,modifier=Modifier.fillMaxWidth()){Text("إنشاء مجموعة أو قناة")}}
                 }
             }
         }
@@ -1220,7 +1287,7 @@ private class ChatReactionController(
     onReply:(MessageItem)->Unit,onForward:(MessageItem)->Unit,onEdit:(MessageItem)->Unit,onDelete:(MessageItem)->Unit,onCancelAction:()->Unit,onSend:()->Unit,onPin:(MessageItem)->Unit
 ) {
     val scrollScope=rememberCoroutineScope()
-    val ids=remember(messages){messages.map{it.id}}
+    val ids=remember(messages){messages.filterNot{it.id.startsWith("local-")}.map{it.id}}
     val reactions=rememberChatReactions(api,session,"direct",conv.id,ids)
     val messageById=remember(messages){messages.associateBy{it.id}}
     val roomBg=ChatBg
@@ -1265,7 +1332,7 @@ private class ChatReactionController(
     onReply:(SocialRoomMessage)->Unit,onEdit:(SocialRoomMessage)->Unit,onDelete:(SocialRoomMessage)->Unit,onForward:(SocialRoomMessage)->Unit,onCancelReply:()->Unit,onOpenImage:(String)->Unit,onOpenFile:(ChatAttachment)->Unit,onSend:()->Unit
 ) {
     val scrollScope=rememberCoroutineScope()
-    val ids=remember(messages){messages.map{it.id}}
+    val ids=remember(messages){messages.filterNot{it.id.startsWith("local-")}.map{it.id}}
     val reactions=rememberChatReactions(api,session,"room",room.id,ids)
     val messageById=remember(messages){messages.associateBy{it.id}}
     val cfg = LocalNativeRemoteConfig.current
@@ -1315,7 +1382,7 @@ private class ChatReactionController(
     var reportOpen by remember(m.id){mutableStateOf(false)}
     if(reportOpen) StudentContentReportDialog(api,session,"group_message",m.id){reportOpen=false}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
-        Box {
+        Column(Modifier.widthIn(max=330.dp),horizontalAlignment=if(mine)Alignment.Start else Alignment.End){
             Column(Modifier.widthIn(max=bubbleMaxWidth)){
                 if(!mine)Row(Modifier.padding(horizontal=6.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically){
                     StudentAvatar(m.senderName,m.senderAvatarUrl,m.senderFrameUrl,25.dp)
@@ -1323,7 +1390,7 @@ private class ChatReactionController(
                     Spacer(Modifier.width(5.dp));RolePill(m.senderRole)
                 }
                 Surface(
-                    modifier=Modifier.swipeToChatReply(m.id) { onReply(m) }.combinedClickable(onClick={actionsOpen=true},onLongClick={actionsOpen=true}),
+                    modifier=Modifier.swipeToChatReply(m.id) { if(!m.id.startsWith("local-"))onReply(m) }.combinedClickable(enabled=!m.id.startsWith("local-"),onClick={actionsOpen=!actionsOpen},onLongClick={actionsOpen=!actionsOpen}),
                     shape=if(mine)RoundedCornerShape(topStart=bubbleRadius,topEnd=bubbleRadius,bottomStart=4.dp,bottomEnd=bubbleRadius) else RoundedCornerShape(topStart=bubbleRadius,topEnd=bubbleRadius,bottomStart=bubbleRadius,bottomEnd=4.dp),
                     color=bubbleColors.container,
                     contentColor=bubbleColors.text,
@@ -1348,7 +1415,7 @@ private class ChatReactionController(
                     }
                 }
             }
-            DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}){
+            if(actionsOpen&&!m.id.startsWith("local-"))Column(Modifier.widthIn(max=260.dp).background(ChatSurface,MaterialTheme.shapes.medium)){
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false
@@ -1372,7 +1439,6 @@ private class ChatReactionController(
                 StudentAvatar(conv.title,conv.avatarUrl,conv.profileFrameUrl,45.dp); Spacer(Modifier.width(9.dp))
                 Column { Row(verticalAlignment=Alignment.CenterVertically){StudentName(conv.title,conv.isVerified,conv.verificationColor);Spacer(Modifier.width(5.dp));RolePill(conv.otherRole)}; Text(if(typing)"يكتب الآن…" else presenceText(conv.lastActiveAt),fontSize=11.sp,color=if(typing || isUserActive(conv.lastActiveAt))ChatAccent else ChatMuted) }
             }
-            Icon(Icons.Rounded.MoreVert,null,tint=ChatMuted)
         }
     }
 }
@@ -1396,9 +1462,9 @@ private class ChatReactionController(
     if(reelGateOpen&&featureManager!=null)StudentFeatureGateDialog(featureManager,StudentFeature.REELS,onDismiss={reelGateOpen=false},onAvailable={reelGateOpen=false;if(linkedReelId.isNotBlank())onOpenReel(linkedReelId)})
 
     Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.Start else Arrangement.End){
-        Box {
+        Column(Modifier.widthIn(max=330.dp),horizontalAlignment=if(mine)Alignment.Start else Alignment.End){
             Surface(
-                modifier = Modifier.widthIn(max=330.dp).swipeToChatReply(m.id) { if(m.deletedAt==null && !m.id.startsWith("local-"))onReply(m) }.combinedClickable(enabled=m.deletedAt==null && !m.id.startsWith("local-"),onClick={actionsOpen=true},onLongClick={actionsOpen=true}),
+                modifier = Modifier.widthIn(max=330.dp).swipeToChatReply(m.id) { if(m.deletedAt==null && !m.id.startsWith("local-"))onReply(m) }.combinedClickable(enabled=m.deletedAt==null && !m.id.startsWith("local-"),onClick={actionsOpen=!actionsOpen},onLongClick={actionsOpen=!actionsOpen}),
                 shape = if(mine) RoundedCornerShape(topStart=16.dp,topEnd=16.dp,bottomStart=4.dp,bottomEnd=16.dp) else RoundedCornerShape(topStart=16.dp,topEnd=16.dp,bottomStart=16.dp,bottomEnd=4.dp),
                 color = bubbleColors.container,
                 contentColor=bubbleColors.text,
@@ -1455,7 +1521,7 @@ private class ChatReactionController(
                 }
             }
             }
-            DropdownMenu(expanded=actionsOpen,onDismissRequest={actionsOpen=false}){
+            if(actionsOpen&&!m.id.startsWith("local-"))Column(Modifier.widthIn(max=260.dp).background(ChatSurface,MaterialTheme.shapes.medium)){
                 DropdownMenuItem(text={Text("رد")},leadingIcon={Icon(Icons.Rounded.Reply,null)},onClick={actionsOpen=false;onReply(m)})
                 DropdownMenuItem(text={Text(if(reaction=="❤️")"إزالة التفاعل" else "تفاعل")},leadingIcon={Icon(Icons.Rounded.FavoriteBorder,null)},onClick={
                     actionsOpen=false
@@ -1657,7 +1723,7 @@ private fun presenceText(lastActiveAt: String?): String {
     }
 }
 @Composable private fun RoomManageDialog(
-    room:SocialRoomItem,members:List<SocialRoomMember>,busy:Boolean,onDismiss:()->Unit,onRefreshMembers:()->Unit,onPickAvatar:()->Unit,
+    room:SocialRoomItem,members:List<SocialRoomMember>,busy:Boolean,error:String?,onDismiss:()->Unit,onRefreshMembers:()->Unit,onPickAvatar:()->Unit,
     onSave:(String,String,String,Boolean)->Unit,onPermissions:(Boolean,Boolean,Boolean)->Unit,onSetRole:(String,String)->Unit,onRemove:(String)->Unit,onTransfer:(String)->Unit
 ){
     var name by remember(room.id){mutableStateOf(room.name)}
@@ -1686,36 +1752,31 @@ private fun presenceText(lastActiveAt: String?): String {
         }
         val confirmLabel = when (action) { "remove" -> "إزالة"; "transfer" -> "نقل الملكية"; else -> "تأكيد" }
         val destructive = action == "remove" || action == "transfer"
-        AlertDialog(
-            onDismissRequest = { if (!busy) confirmAction = null },
-            title = { Text(title) },
-            text = { Text(body) },
-            confirmButton = {
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        val selected = confirmTarget
-                        when (action) {
-                            "promote" -> onSetRole(selected, "admin")
-                            "demote" -> onSetRole(selected, "member")
-                            "remove" -> onRemove(selected)
-                            "transfer" -> onTransfer(selected)
-                        }
-                        confirmAction = null
-                    },
-                    colors = if (destructive) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()
-                ) { Text(confirmLabel) }
-            },
-            dismissButton = { TextButton(enabled = !busy, onClick = { confirmAction = null }) { Text("إلغاء") } }
-        )
+        BackHandler { if(!busy)confirmAction=null }
+        Column(Modifier.fillMaxSize().background(ChatBg).padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            Text(body)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedButton(onClick={confirmAction=null},enabled=!busy,modifier=Modifier.weight(1f)){Text("إلغاء")}
+                Button(enabled=!busy,modifier=Modifier.weight(1f),onClick={
+                    val selected=confirmTarget
+                    confirmAction=null
+                    when(action){"promote"->onSetRole(selected,"admin");"demote"->onSetRole(selected,"member");"remove"->onRemove(selected);else->onTransfer(selected)}
+                },colors=if(destructive)ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors()){Text(confirmLabel)}
+            }
+        }
+        return
     }
 
-    if (confirmAction == null) {
-        AlertDialog(
-        onDismissRequest=onDismiss,
-        modifier=Modifier.imePadding().navigationBarsPadding(),
-        title={Text("إدارة ${if(room.kind=="channel")"القناة" else "المجموعة"}")},
-        text={LazyColumn(Modifier.heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    BackHandler { if(!busy)onDismiss() }
+    Column(Modifier.fillMaxSize().background(ChatBg).imePadding()){
+        Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick=onDismiss,enabled=!busy){Icon(Icons.Rounded.ArrowBack,"رجوع")}
+            Text("إدارة "+if(room.kind=="channel")"القناة" else "المجموعة",Modifier.weight(1f),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)
+        }
+        HorizontalDivider(color=ChatBorder)
+        error?.let{Text(it,Modifier.padding(horizontal=12.dp),color=if(it.startsWith("تم"))ChatSuccess else MaterialTheme.colorScheme.error)}
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{Row(verticalAlignment=Alignment.CenterVertically){if(!room.avatarUrl.isNullOrBlank())AsyncImage(room.avatarUrl,"صورة",Modifier.size(58.dp).clip(CircleShape),contentScale=ContentScale.Crop) else Surface(Modifier.size(58.dp),CircleShape,color=ChatSoft,contentColor=ChatOnSoft){Box(contentAlignment=Alignment.Center){Icon(Icons.Rounded.Groups,null,tint=ChatOnSoft)}};Spacer(Modifier.width(9.dp));OutlinedButton(onClick=onPickAvatar){Text("تغيير الصورة")}}}
             item{OutlinedTextField(name,{name=it.take(100)},label={Text("الاسم")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             item{OutlinedTextField(username,{username=it.lowercase().filter{c->c.isLetterOrDigit()||c=='_'}.take(30)},label={Text("يوزر القناة/المجموعة")},prefix={Text("@")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
@@ -1731,7 +1792,7 @@ private fun presenceText(lastActiveAt: String?): String {
                 item{Row(verticalAlignment=Alignment.CenterVertically){Text("الملفات",Modifier.weight(1f));Switch(canFiles,{canFiles=it},enabled=!busy)}}
                 item{Button(onClick={onPermissions(canText,canMedia,canFiles)},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("حفظ صلاحيات النشر")}}
             }
-            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);Text("يمكن للمالك تعيين مشرف، إزالة عضو أو نقل الملكية.",color=ChatMuted,fontSize=11.sp)}
+            item{HorizontalDivider();Text("الأعضاء والصلاحيات",fontWeight=FontWeight.Black);}
             item{OutlinedTextField(target,{target=it.take(40)},label={Text("@username")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             if(room.memberRole=="owner") item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){OutlinedButton(onClick={confirmTarget=target;confirmAction="promote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("مشرف")};OutlinedButton(onClick={confirmTarget=target;confirmAction="demote"},enabled=target.isNotBlank()&&!busy,modifier=Modifier.weight(1f)){Text("عضو")}}}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -1741,9 +1802,7 @@ private fun presenceText(lastActiveAt: String?): String {
             item{TextButton(onClick=onRefreshMembers,modifier=Modifier.fillMaxWidth()){Text("تحديث قائمة الأعضاء")}}
             items(members){m->ListItem(modifier=Modifier.clickable{target=m.username},headlineContent={Row{StudentName(m.fullName,m.isVerified,m.verificationColor);Spacer(Modifier.width(5.dp));RolePill(m.role)}},supportingContent={Text("@${m.username} • ${m.memberRole}")},leadingContent={StudentAvatar(m.fullName,m.avatarUrl,m.profileFrameUrl,38.dp)})}
             item{Spacer(Modifier.height(50.dp))}
-        }},
-        confirmButton={},dismissButton={TextButton(onClick=onDismiss){Text("إغلاق")}}
-        )
+        }
     }
 }
 

@@ -59,6 +59,7 @@ fun ProfileScreen(
     var usernameAvailable by remember { mutableStateOf<Boolean?>(null) }
     var usernameCheckFailed by remember { mutableStateOf(false) }
     var confirmLock by remember { mutableStateOf(false) }
+    var activeChoice by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val featureManager = LocalStudentFeatureManager.current
     val postsVisible = featureManager?.isVisible(StudentFeature.POSTS) != false
@@ -144,6 +145,8 @@ fun ProfileScreen(
 
     BackHandler(enabled = editor != null || selectedReel != null || selectedPost != null) {
         if (busy) return@BackHandler
+        if(confirmLock){confirmLock=false;return@BackHandler}
+        if(activeChoice!=null){activeChoice=null;return@BackHandler}
         if (selectedReel != null) selectedReel = null else if (selectedPost != null) selectedPost = null else {
             editor = null
             message = null
@@ -234,13 +237,16 @@ fun ProfileScreen(
     }
 
     if (confirmLock) {
-        AlertDialog(
-            onDismissRequest = { confirmLock = false },
-            title = { Text("تثبيت بيانات الملف الشخصي") },
-            text = { Text("تنبيه: هذه المعلومات ستُثبّت في ملفك الشخصي ولا يمكن تعديلها إلا بعد مرور 30 يومًا.") },
-            confirmButton = { Button(onClick = { confirmLock = false; saveProfile() }) { Text("تأكيد الحفظ") } },
-            dismissButton = { TextButton(onClick = { confirmLock = false }) { Text("إلغاء") } }
-        )
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(18.dp),
+            verticalArrangement=Arrangement.spacedBy(16.dp)){
+            Text("تثبيت بيانات الملف الشخصي",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            Text("ستُثبّت البيانات الأساسية لمدة 30 يومًا. هل تؤكد الحفظ؟")
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedButton(onClick={confirmLock=false},modifier=Modifier.weight(1f)){Text("إلغاء")}
+                Button(onClick={confirmLock=false;saveProfile()},modifier=Modifier.weight(1f)){Text("تأكيد الحفظ")}
+            }
+        }
+        return
     }
 
     val editing = editor
@@ -287,10 +293,10 @@ fun ProfileScreen(
                     }
                 }
             }
-            item { ProfileChoice("المحافظة", editing.governorate, StudentProfileIdentity.governorates.map { it to it }, !locked && !busy) { editing.governorate = it } }
-            item { ProfileChoice("الجنس", editing.gender, listOf("male" to "ذكر", "female" to "أنثى"), !locked && !busy) { editing.gender = it } }
+            item { ProfileChoice("المحافظة", editing.governorate, StudentProfileIdentity.governorates.map { it to it }, !locked && !busy, activeChoice=="المحافظة", { activeChoice=if(activeChoice=="المحافظة")null else "المحافظة" }) { editing.governorate = it; activeChoice=null } }
+            item { ProfileChoice("الجنس", editing.gender, listOf("male" to "ذكر", "female" to "أنثى"), !locked && !busy, activeChoice=="الجنس", { activeChoice=if(activeChoice=="الجنس")null else "الجنس" }) { editing.gender = it; activeChoice=null } }
             item {
-                ProfileChoice("نوع الحساب", editing.requestedRole, listOf("student" to "طالب", "teacher" to "مدرس"), !locked && !busy) { editing.requestedRole = it }
+                ProfileChoice("نوع الحساب", editing.requestedRole, listOf("student" to "طالب", "teacher" to "مدرس"), !locked && !busy, activeChoice=="نوع الحساب", { activeChoice=if(activeChoice=="نوع الحساب")null else "نوع الحساب" }) { editing.requestedRole = it; activeChoice=null }
                 if (editing.requestedRole == "teacher" && profile.role != "teacher")
                     Text("يخضع حساب المدرس لموافقة الإدارة قبل الحصول على صلاحياته.", color = StudentMuted, fontSize = 12.sp)
             }
@@ -315,7 +321,7 @@ fun ProfileScreen(
                                 message = "تحقق من توفر اسم المستخدم أولاً."
                                 return@Button
                             }
-                            confirmLock = true
+                            activeChoice=null; confirmLock = true
                         } else saveProfile()
                     }, modifier = Modifier.weight(1f)) { Text(if (busy) "جارٍ الحفظ..." else "حفظ") }
                 }
@@ -333,7 +339,7 @@ fun ProfileScreen(
             Column(Modifier.fillMaxWidth().padding(StudentDimens.ScreenPadding), verticalArrangement = Arrangement.spacedBy(StudentDimens.ContentGap)) {
                 ProfileHeader(profile, stats, showPostsStat = postsVisible) { profile.avatarUrl?.let { avatarPreview = it } }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editor = ProfileEditorState(profile); message = null }, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { editor = ProfileEditorState(profile); activeChoice=null; message = null }, modifier = Modifier.weight(1f)) {
                         Text("تعديل الملف الشخصي", fontSize = 12.sp)
                     }
                     OutlinedButton(onClick = {
@@ -519,18 +525,22 @@ private fun ProfileField(value: String, change: (String) -> Unit, label: String,
 }
 
 @Composable
-private fun ProfileChoice(title: String, value: String, options: List<Pair<String, String>>, enabled: Boolean, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Column {
-        Text(title, fontSize = 12.sp, color = StudentMuted, modifier = Modifier.padding(bottom = 4.dp))
-        Box(Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text(options.firstOrNull { it.first == value }?.second ?: value.ifBlank { "اختر" }, Modifier.weight(1f))
-                Icon(Icons.Rounded.ArrowDropDown, null)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { (key, label) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onSelect(key) })
+private fun ProfileChoice(title:String,value:String,options:List<Pair<String,String>>,enabled:Boolean,expanded:Boolean,onToggle:()->Unit,onSelect:(String)->Unit){
+    Column(Modifier.fillMaxWidth()){
+        Text(title,fontSize=12.sp,color=StudentMuted,modifier=Modifier.padding(bottom=4.dp))
+        OutlinedButton(onClick=onToggle,enabled=enabled,modifier=Modifier.fillMaxWidth()){
+            Text(options.firstOrNull{it.first==value}?.second ?: value.ifBlank{"اختر"},Modifier.weight(1f))
+            Icon(if(expanded)Icons.Rounded.KeyboardArrowUp else Icons.Rounded.ArrowDropDown,null)
+        }
+        if(expanded&&enabled){
+            Surface(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surfaceVariant){
+                Column(Modifier.fillMaxWidth()){
+                    options.forEach{(key,label)->
+                        TextButton(onClick={onSelect(key)},modifier=Modifier.fillMaxWidth()){
+                            Text(label,Modifier.weight(1f))
+                            if(key==value)Icon(Icons.Rounded.Check,"مختار")
+                        }
+                    }
                 }
             }
         }
