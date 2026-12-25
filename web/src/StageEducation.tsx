@@ -3,14 +3,8 @@ import {ArrowLeftRight,BookOpen,CalendarDays,Bookmark,Search,Layers,Volume2,Copy
 import {isNative,nativeTranslate} from './mobileRuntime'
 import {staging} from './stagingClient'
 import './stage-education.css'
-type Word={rank:number;word:string;meaning_ar:string;level:string;part_of_speech?:string;category?:string;sense?:string}
-const dbName='student-dictionary-v1'
-let loadPromise:Promise<Word[]>|null=null
-function idb():Promise<IDBDatabase>{return new Promise((res,rej)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
-async function dbGet(key:string){const d=await idb();try{return await new Promise<unknown>((res,rej)=>{const r=d.transaction('data').objectStore('data').get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}finally{d.close()}}
-async function dbPut(key:string,value:unknown){const d=await idb();try{await new Promise<void>((res,rej)=>{const t=d.transaction('data','readwrite');t.objectStore('data').put(value,key);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}finally{d.close()}}
-function words(){loadPromise??=(async()=>{try{const meta=await fetch('/student-ota-meta.json',{cache:'no-store'}).then(r=>r.json()).catch(()=>({dictionarySha256:'base'}));const cached=await dbGet('dictionary').catch(()=>null) as {hash:string;words:Word[]}|null;if(cached&&cached.hash===meta.dictionarySha256&&cached.words.length===5000)return cached.words;const raw=await fetch('/chat-dictionary.json');if(!raw.ok)throw Error('القاموس غير متاح');const rows=await raw.json() as Word[];if(rows.length!==5000)throw Error('ملف القاموس غير مكتمل');void dbPut('dictionary',{hash:meta.dictionarySha256,words:rows}).catch(()=>{});return rows}catch(e){const cached=await dbGet('dictionary').catch(()=>null) as {words:Word[]}|null;if(cached?.words?.length===5000)return cached.words;throw e}})().catch(e=>{loadPromise=null;throw e});return loadPromise}
-function useWords(){const [rows,setRows]=useState<Word[]>([]),[error,setError]=useState('');useEffect(()=>{let live=true;void words().then(rows=>{if(live)setRows(rows)}).catch(()=>{if(live)setError('تعذر فتح القاموس')});return()=>{live=false}},[]);return {rows,error}}
+import {loadVocabulary as words,getStored as dbGet,putStored as dbPut,type Word} from './vocabularyCache'
+function useWords(){const [rows,setRows]=useState<Word[]>([]),[error,setError]=useState('');useEffect(()=>{let live=true;const refresh=()=>void words(true).then(rows=>{if(live)setRows(rows)}).catch(()=>{if(live)setError('تعذر فتح القاموس')});refresh();const c=staging.channel('vocabulary-local-view').on('postgres_changes',{event:'*',schema:'public',table:'lab_vocabulary_overrides'},refresh).subscribe();return()=>{live=false;void staging.removeChannel(c)}},[]);return {rows,error}}
 function say(text:string,lang:'en'|'ar'){if('speechSynthesis'in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=lang==='en'?'en-US':'ar';speechSynthesis.speak(u)}}
 export function StageTranslation(){
  const [from,setFrom]=useState<'en'|'ar'>('en'),[text,setText]=useState(''),[result,setResult]=useState(''),[source,setSource]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
