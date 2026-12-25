@@ -3,7 +3,12 @@ package com.student.app
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -20,51 +25,86 @@ data class ForcedUpdateInfo(
 
 @Composable
 fun ForcedUpdateScreen(info: ForcedUpdateInfo) {
-    val uri = LocalUriHandler.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            Column(
+                Modifier.fillMaxWidth().padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.size(58.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("↑", fontSize = 32.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    if(info.apkUrl.isNotBlank()) Text("تحديث Student مطلوب", fontSize = 23.sp, fontWeight = FontWeight.Black)
-                    Text(
-                        info.message.ifBlank { "يتوفر تحديث ضروري لمتابعة استخدام Student." },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if(info.apkUrl.isNotBlank()) {
-                    Text(
-                        "نسختك الحالية لم تعد مدعومة. يجب تحديث التطبيق للمتابعة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        onClick = { if (info.apkUrl.isNotBlank()) runCatching { uri.openUri(info.apkUrl) } },
-                        enabled = info.apkUrl.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) { Text("تحديث الآن", fontWeight = FontWeight.Bold) }
-                    }
+                Text("تحديث Student مطلوب", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text(info.message.ifBlank { "يجب تحديث التطبيق للمتابعة." })
+                if (info.apkUrl.isNotBlank()) UpdateDownloadPanel(info)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateDownloadPanel(info: ForcedUpdateInfo) {
+    val context = LocalContext.current
+    var state by remember(info) { mutableStateOf(UpdateDownloadProgress()) }
+    var retry by remember(info) { mutableIntStateOf(0) }
+    LaunchedEffect(info, retry) {
+        state = UpdateDownloadProgress()
+        val started = withContext(Dispatchers.IO) {
+            runCatching { StudentUpdateManager.ensureDownload(context, info) }.getOrNull()
+        }
+        if (started == null) {
+            state = UpdateDownloadProgress(status = UpdateDownloadStatus.FAILED)
+            return@LaunchedEffect
+        }
+        while (true) {
+            state = withContext(Dispatchers.IO) { StudentUpdateManager.progress(context, info) }
+            when (state.status) {
+                UpdateDownloadStatus.READY -> {
+                    StudentUpdateManager.notifyReadyOnce(context, info)
+                    break
+                }
+                UpdateDownloadStatus.FAILED, UpdateDownloadStatus.NONE -> {
+                    state = state.copy(status = UpdateDownloadStatus.FAILED)
+                    break
+                }
+                UpdateDownloadStatus.DOWNLOADING -> StudentUpdateManager.notifyAvailableOnce(context, info)
+            }
+            delay(1000L)
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (state.status) {
+            UpdateDownloadStatus.READY -> {
+                Text("اكتمل التنزيل والتحقق من التحديث.")
+                Button(
+                    onClick = { StudentUpdateManager.install(context, info) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("تثبيت الآن") }
+            }
+            UpdateDownloadStatus.FAILED -> {
+                Text("تعذر إكمال التنزيل. تحقق من الاتصال والمساحة المتاحة.", color = MaterialTheme.colorScheme.error)
+                Button(onClick = { retry++ }, modifier = Modifier.fillMaxWidth()) { Text("إعادة المحاولة") }
+            }
+            else -> {
+                Text(when {
+                    state.waitingForNetwork -> "بانتظار عودة الإنترنت"
+                    state.paused -> "التنزيل متوقف مؤقتاً، وسيحاول النظام استئنافه"
+                    state.pending || state.status == UpdateDownloadStatus.NONE -> "جارٍ تجهيز التنزيل"
+                    else -> "جارٍ تنزيل التحديث"
+                })
+                val fraction = state.fraction
+                if (fraction != null) {
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                    Text("${(fraction * 100).toInt()}% • ${formatUpdateBytes(state.downloadedBytes)} / ${formatUpdateBytes(state.totalBytes)}")
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    if (state.downloadedBytes > 0) Text("تم تنزيل ${formatUpdateBytes(state.downloadedBytes)}")
                 }
             }
         }
     }
 }
+
+private fun formatUpdateBytes(bytes: Long): String =
+    String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
 
 @Composable
 fun UpdateAvailableDialog(info: ForcedUpdateInfo, onLater: () -> Unit) {

@@ -20,6 +20,19 @@ import java.security.MessageDigest
 
 internal enum class UpdateDownloadStatus { NONE, DOWNLOADING, READY, FAILED }
 
+internal data class UpdateDownloadProgress(
+    val status: UpdateDownloadStatus = UpdateDownloadStatus.NONE,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val waitingForNetwork: Boolean = false,
+    val paused: Boolean = false,
+    val pending: Boolean = false
+) {
+    val fraction: Float? get() = if (totalBytes > 0L)
+        (downloadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
+    else null
+}
+
 internal object StudentUpdateManager {
     private const val PREFS = "student_silent_update"
     private const val CHANNEL = "student_updates"
@@ -37,7 +50,7 @@ internal object StudentUpdateManager {
         val p = prefs(context)
         val existingVersion = p.getInt("version", 0)
         val existingId = p.getLong("download_id", -1L)
-        if (existingVersion == info.latestVersionCode && existingId > 0) {
+        if (existingVersion == info.latestVersionCode && existingId > 0 && p.getString("url", "") == info.apkUrl) {
             val existingStatus = status(context, info)
             if (existingStatus == UpdateDownloadStatus.DOWNLOADING || existingStatus == UpdateDownloadStatus.READY) {
                 return existingId
@@ -68,9 +81,41 @@ internal object StudentUpdateManager {
         return id
     }
 
+    // Query the OS-owned download. Never cancel/re-enqueue a paused download:
+    // DownloadManager owns the partial file and resumes it when possible.
+    fun progress(context: Context, info: ForcedUpdateInfo): UpdateDownloadProgress {
+        val p = prefs(context)
+        if (p.getInt("version", 0) != info.latestVersionCode || p.getString("url", "") != info.apkUrl) return UpdateDownloadProgress()
+        val id = p.getLong("download_id", -1L)
+        if (id <= 0L) return UpdateDownloadProgress()
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        return runCatching {
+            dm.query(DownloadManager.Query().setFilterById(id)).use { c ->
+                if (!c.moveToFirst()) return@use UpdateDownloadProgress()
+                val state = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                val bytes = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).coerceAtLeast(0L)
+                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                val status = when (state) {
+                    DownloadManager.STATUS_SUCCESSFUL -> status(context, info)
+                    DownloadManager.STATUS_FAILED -> UpdateDownloadStatus.FAILED
+                    DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_RUNNING -> UpdateDownloadStatus.DOWNLOADING
+                    else -> UpdateDownloadStatus.NONE
+                }
+                UpdateDownloadProgress(
+                    status, bytes, total,
+                    waitingForNetwork = state == DownloadManager.STATUS_PAUSED &&
+                        (reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK || reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI),
+                    paused = state == DownloadManager.STATUS_PAUSED,
+                    pending = state == DownloadManager.STATUS_PENDING
+                )
+            }
+        }.getOrDefault(UpdateDownloadProgress())
+    }
+
     fun status(context: Context, info: ForcedUpdateInfo): UpdateDownloadStatus {
         val p = prefs(context)
-        if (p.getInt("version", 0) != info.latestVersionCode) return UpdateDownloadStatus.NONE
+        if (p.getInt("version", 0) != info.latestVersionCode || p.getString("url", "") != info.apkUrl) return UpdateDownloadStatus.NONE
         val id = p.getLong("download_id", -1L)
         if (id <= 0) return UpdateDownloadStatus.NONE
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -206,7 +251,10 @@ internal object StudentUpdateManager {
             .setAutoCancel(false)
             .setContentIntent(notificationIntent(context, "update_ready", 9000 + info.latestVersionCode))
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(9000 + info.latestVersionCode, notification)
+        context.getSystemService(NotificationManager::class.java).apply {
+            cancel(8000 + info.latestVersionCode)
+            notify(9000 + info.latestVersionCode, notification)
+        }
         p.edit().putInt("notified_ready", info.latestVersionCode).apply()
     }
 }

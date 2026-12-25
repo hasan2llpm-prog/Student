@@ -245,9 +245,14 @@ class MainActivity : ComponentActivity() {
                     packageInfo.versionCode
                 }
             }.getOrDefault(0)
-            if (latest > currentVersionCode && url.isNotBlank()) {
+            if (force && currentVersionCode < minimum) {
+                // Show true download progress immediately; the OS keeps the same download across interruptions.
+                forcedUpdate = ForcedUpdateInfo(minimum, latest, url, updateMessage)
+            } else if (latest > currentVersionCode && url.isNotBlank()) {
                 val info = ForcedUpdateInfo(minimum, latest, url, updateMessage)
-                val downloadId = StudentUpdateManager.ensureDownload(this@MainActivity, info)
+                val downloadId = withContext(Dispatchers.IO) {
+                    runCatching { StudentUpdateManager.ensureDownload(this@MainActivity, info) }.getOrNull()
+                }
                 var state = StudentUpdateManager.status(this@MainActivity, info)
                 when (state) {
                     UpdateDownloadStatus.READY -> {
@@ -279,9 +284,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            } else if (force && currentVersionCode < minimum) {
-                // Safety fallback for a bad/missing download URL.
-                forcedUpdate = ForcedUpdateInfo(minimum, latest, url, updateMessage)
             }
             updateChecked = true
         }
