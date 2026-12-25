@@ -7,6 +7,7 @@ import OriginalTranslationScreen from './OriginalTranslationScreen'
 import StudentChrome,{StudentHome,StudentMenu,ChromeAvatar,features,nav,menuItems,type Route,type Nav} from './StudentChrome'
 import StageNotifications from './StageNotifications'
 import StageMessages from './StageMessages'
+import StageMarket from './StageMarket'
 import {ChatBackendProvider} from './ChatBackend'
 import type {Person as ChatPerson} from './stageChatApi'
 import {clearChatCache} from './productionChatApi'
@@ -28,6 +29,7 @@ function AuthForm({onBack}:{onBack:()=>void}){const[email,setEmail]=useState('')
 function Messages({uid,startThread,onConsumed,onActive,onNotice}:{uid:string;startThread:string|null;onConsumed:()=>void;onActive:(b:boolean)=>void;onNotice:(s:string)=>void}){const[people,setPeople]=useState<ChatPerson[]>([]);useEffect(()=>{let live=true;void api.production.from('profiles').select('id,full_name,username,avatar_url,profile_completed_at').order('created_at',{ascending:false}).limit(500).then(r=>{if(live&&!r.error)setPeople(r.data??[])});return()=>{live=false}},[uid]);return <ChatBackendProvider originalMode><StageMessages me={uid} people={people} notice={onNotice} startThread={startThread} onStartConsumed={onConsumed} onActiveChange={onActive}/></ChatBackendProvider>}
 type Story={id:string;user_id:string;caption:string|null;created_at:string}
 type Person={id:string;full_name:string|null;username:string|null;avatar_url:string|null}
+function OriginalMarket({uid,admin,onNotice,onMessage}:{uid:string;admin:boolean;onNotice:(s:string)=>void;onMessage:(id:string)=>Promise<void>}){const[people,setPeople]=useState<Person[]>([]);useEffect(()=>{let live=true;void api.production.from('profiles').select('id,full_name,username,avatar_url').limit(500).then(r=>{if(live&&!r.error)setPeople(r.data??[])});return()=>{live=false}},[uid]);return <StageMarket productionMode me={uid} admin={admin} people={people} notice={onNotice} onMessage={onMessage}/>}
 function OriginalStories({profile,uid,onNotice}:{profile:api.OriginalProfile|null;uid:string;onNotice:(s:string)=>void}){const[rows,setRows]=useState<Story[]>([]),[people,setPeople]=useState<Person[]>([]),[story,setStory]=useState<Story|null>(null),[compose,setCompose]=useState(false),[text,setText]=useState(''),[busy,setBusy]=useState(false)
  async function load(){const r=await api.production.from('student_stories_v281').select('id,user_id,caption,created_at').order('created_at',{ascending:false}).limit(30);if(r.error)return;const next=r.data as Story[];setRows(next);const ids=[...new Set(next.map(x=>x.user_id))];if(ids.length){const p=await api.production.from('profiles').select('id,full_name,username,avatar_url').in('id',ids);if(!p.error)setPeople(p.data as Person[])}}
  useEffect(()=>{void load();const c=api.production.channel('original-stories-home').on('postgres_changes',{event:'*',schema:'public',table:'student_stories_v281'},()=>void load()).subscribe();return()=>{void api.production.removeChannel(c)}},[uid])
@@ -66,6 +68,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'notifications':content=<StageNotifications productionMode me={uid} onBack={()=>go('home')} onNavigate={navigateNotice} onMessage={direct} onBadge={()=>void badge()} notice={setNotice}/>;break
  case 'search':content=<OriginalSearch uid={uid} onMessage={p=>void direct(p)}/>;break
  case 'profile':content=<OriginalProfile profile={profile} admin={admin} onEdit={()=>setNotice('تعديل بيانات الملف قيد الربط')}/>;break
+ case 'store':content=<OriginalMarket uid={uid} admin={access.role==='owner'} onNotice={setNotice} onMessage={direct}/>;break
  case 'admin':content=access.role?<Suspense fallback={<p className="ad-empty">جاري تحميل لوحة التحكم…</p>}><ProductionAdmin me={uid} access={access} notice={setNotice} onMessage={direct}/></Suspense>:unavailable;break
  case 'translation':content=<OriginalTranslationScreen me={uid}/>;break
  case 'vocabulary':content=<StageVocabulary productionMode me={uid}/>;break
