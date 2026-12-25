@@ -60,7 +60,7 @@ private fun LanguageGameMode.blockedBy(manager: StudentFeatureManager?): Student
 }
 
 @Composable
-fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeisure: (() -> Unit)? = null, onBack: () -> Unit) {
+fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit) {
     val manager = LocalStudentFeatureManager.current
     if (manager != null && !manager.isActive(StudentFeature.GAME_HUB)) {
         Column(Modifier.fillMaxSize()) {
@@ -69,15 +69,9 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeis
         }
         return
     }
-    val context = LocalContext.current.applicationContext
-    val practiceStore = remember(context, session.userId) { GamePracticeStore(context, session.userId) }
     var mode by remember { mutableStateOf<LanguageGameMode?>(null) }
     var gatedFeature by remember { mutableStateOf<StudentFeature?>(null) }
     var pendingMode by remember { mutableStateOf<LanguageGameMode?>(null) }
-    var daily by remember { mutableStateOf<GamePracticeSummary?>(null) }
-    var dailyError by remember { mutableStateOf(false) }
-    var dailyRetry by remember { mutableIntStateOf(0) }
-    val foreground = rememberLanguageGameForeground()
 
     fun openMode(next: LanguageGameMode) {
         if (!next.visible(manager)) return
@@ -120,21 +114,6 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeis
             })
     }
     BackHandler(enabled = selected != null) { mode = null }
-    LaunchedEffect(mode, foreground, dailyRetry) {
-        if (mode == null && foreground) {
-            dailyError = false
-            daily = null
-            try {
-                daily = practiceStore.today()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                daily = null
-                dailyError = true
-            }
-        }
-    }
-
     if (selected != null && selectedVisible && selectedBlocked == null) {
         when (selected) {
             LanguageGameMode.GUESS -> SmartGuessGameScreen(api, session) { mode = null }
@@ -147,7 +126,7 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeis
 
     val visibleModes = LanguageGameMode.values().filter { it.visible(manager) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        LanguageGameTopBar("ألعاب اللغة", "تدرّب وتقدّم بأسلوب ممتع", onBack)
+        LanguageGameTopBar(manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", null, onBack)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(150.dp),
             modifier = Modifier.fillMaxSize(),
@@ -155,64 +134,14 @@ fun LanguageGamesHubScreen(api: SupabaseApi, session: StudentSession, onOpenLeis
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text("تدريب اليوم", style = MaterialTheme.typography.titleLarge)
-                        }
-                        Text("تدريب مجاني • Oxford 5000",
-                            style = MaterialTheme.typography.bodyMedium)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f))
-                        Text("السجل محفوظ على الجهاز", style = MaterialTheme.typography.labelMedium)
-                        val summary = daily
-                        when {
-                            summary != null -> Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                Column {
-                                    Text(summary.completed.toString(), style = MaterialTheme.typography.headlineSmall)
-                                    Text("ألعاب مكتملة", style = MaterialTheme.typography.labelSmall)
-                                }
-                                Column {
-                                    Text("${summary.correct} / ${summary.answered}", style = MaterialTheme.typography.headlineSmall)
-                                    Text("إجابات صحيحة", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            dailyError -> TextButton(onClick = { dailyRetry++ }) { Text("تعذر قراءة سجل التدريب، إعادة المحاولة") }
-                            else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                        Text("لا يشمل مكافآت أو مهام الخادم.", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
             items(visibleModes, key = { it.name }) { game ->
                 val blocked = game.blockedBy(manager)
                 val status = if (blocked == null) "مجاني" else
                     if (manager?.effectiveStatus(blocked) == FeatureAvailability.SCHEDULED) "مجدولة" else "سيتوفر قريبًا"
                 LanguageModeCard(game, status) { openMode(game) }
             }
-            if (onOpenLeisure != null && manager?.isVisible(StudentFeature.LEISURE_HUB) != false) item(span = { GridItemSpan(maxLineSpan) }) {
-                StudentOutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onOpenLeisure)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Rounded.Extension, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(manager?.label(StudentFeature.LEISURE_HUB, "التسلية التعليمية") ?: "التسلية التعليمية", fontWeight = FontWeight.Bold)
-                            Text(manager?.detail(StudentFeature.LEISURE_HUB, "ألعاب مجانية بدون إنترنت") ?: "ألعاب مجانية بدون إنترنت", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, null)
-                    }
-                }
-            }
-            if (visibleModes.isEmpty() && (onOpenLeisure == null || manager?.isVisible(StudentFeature.LEISURE_HUB) == false)) item(span = { GridItemSpan(maxLineSpan) }) {
-                StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                    Text("لا توجد ألعاب متاحة حاليًا.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            if (visibleModes.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("لا توجد ألعاب متاحة حاليًا.", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -224,7 +153,7 @@ private fun LanguageModeCard(mode: LanguageGameMode, status: String, onClick: ()
     val primary = mode == LanguageGameMode.GUESS || mode == LanguageGameMode.CONTEXT
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium, color = colors.surface, contentColor = colors.onSurface,
         border = BorderStroke(StudentDimens.Hairline, colors.outlineVariant),
         shadowElevation = StudentDimens.SoftElevation
@@ -238,10 +167,7 @@ private fun LanguageModeCard(mode: LanguageGameMode, status: String, onClick: ()
                 }
             }
             Text(manager?.label(mode.feature, mode.title) ?: mode.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            val detail = manager?.detail(mode.feature, mode.subtitle) ?: mode.subtitle
-            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            Text(status, style = MaterialTheme.typography.labelMedium,
-                color = if (status == "مجاني") colors.primary else colors.onSurfaceVariant)
+            if(status != "مجاني") Text(status, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
     }
 }

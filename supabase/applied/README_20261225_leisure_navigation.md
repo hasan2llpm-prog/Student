@@ -1,0 +1,5 @@
+# Leisure navigation and weekly leaderboard
+
+Production Supabase migration 20261225114036 adds four leisure feature-control rows without replacing admin settings, extends existing admin editor allow-list and publishes authenticated leaderboard RPC. Tested in rollback transactions for anonymous rejection, valid response and a correctly scored synthetic question; no test scores or content were retained. After deployment the authenticated query returned zero eligible weekly results. Only server-recorded correct questions and verified completed duel answers count; offline game scores remain local. Realtime activity remains disabled pending the separate ACL migration. No rewards, wallet or room changes.
+
+Android: separate home and menu entrances, remove leisure navigation from challenges, remove decorative introduction cards and duplicate text from menu, challenges, leisure, English academy, academic reports, Ask AI, Learn English and YouTube. Reader controls appear when a document is loaded. Keep action controls, settings, confirmations, errors and real content. No APK build or device test performed.

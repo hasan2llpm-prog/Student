@@ -140,14 +140,13 @@ internal fun LeisureTicker(activity: LeisureLiveActivity) {
 
 @Composable
 internal fun LeisureWeeklyPodium(snapshot: LeisureWeeklyLeaderboard?, failed: Boolean, onRetry: () -> Unit) {
-    // Omit the entire widget until there is an actual response or error.
-    if (snapshot == null && !failed) return
-    StudentOutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical=8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            HorizontalDivider()
             Text("أفضل متعلّم هذا الأسبوع", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
             when {
                 failed -> TextButton(onClick = onRetry) { Text("تعذر تحميل الترتيب • إعادة المحاولة") }
-                snapshot != null -> {
+                snapshot == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> {
                     val formatter = remember { DateTimeFormatter.ofPattern("dd/MM") }
                     Text("${formatter.format(snapshot.weekStart.atZone(studentFeatureZone))} — ${formatter.format(snapshot.weekEnd.atZone(studentFeatureZone))}",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,9 +164,7 @@ internal fun LeisureWeeklyPodium(snapshot: LeisureWeeklyLeaderboard?, failed: Bo
                             Text("${leader.points} نقطة", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    Text("نتائج موثّقة من الخادم", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
             }
-        }
     }
 }

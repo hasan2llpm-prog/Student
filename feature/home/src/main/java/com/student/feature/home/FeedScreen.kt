@@ -69,6 +69,7 @@ fun FeedScreen(
     onOpenAskAi: () -> Unit,
     onOpenFileReader: () -> Unit,
     onOpenGamesHub: () -> Unit,
+    onOpenLeisureHub: () -> Unit,
     onOpenReels: (String?) -> Unit,
     onOpenRooms: () -> Unit,
     onOpenRemoteTarget: (String) -> Unit,
@@ -174,6 +175,7 @@ fun FeedScreen(
                     onOpenAskAi = onOpenAskAi,
                     onOpenFileReader = onOpenFileReader,
                     onOpenGamesHub = onOpenGamesHub,
+                    onOpenLeisureHub = onOpenLeisureHub,
                     onOpenRooms = onOpenRooms
                 )
             }
@@ -366,6 +368,7 @@ private fun EnglishHomeFeatureGrid(
     onOpenAskAi: () -> Unit,
     onOpenFileReader: () -> Unit,
     onOpenGamesHub: () -> Unit,
+    onOpenLeisureHub: () -> Unit,
     onOpenRooms: () -> Unit
 ) {
     data class HomeEnglishItem(val key:String,val label:String,val icon:ImageVector,val action:()->Unit)
@@ -381,12 +384,14 @@ private fun EnglishHomeFeatureGrid(
         HomeEnglishItem("reports", "التقارير", Icons.Rounded.Description, onOpenReports),
         HomeEnglishItem("rooms", "الغرف", Icons.Rounded.Groups, onOpenRooms),
         HomeEnglishItem("file_reader", manager?.label(StudentFeature.FILE_READER, "قارئ الملفات") ?: "قارئ الملفات", Icons.Rounded.Description, onOpenFileReader),
-        HomeEnglishItem("game_hub", manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", Icons.Rounded.SportsEsports, onOpenGamesHub)
+        HomeEnglishItem("game_hub", manager?.label(StudentFeature.GAME_HUB, "ساحة التحديات") ?: "ساحة التحديات", Icons.Rounded.SportsEsports, onOpenGamesHub),
+        HomeEnglishItem("leisure_hub", manager?.label(StudentFeature.LEISURE_HUB, "التسلية التعليمية") ?: "التسلية التعليمية", Icons.Rounded.Extension, onOpenLeisureHub)
     ).filter { item ->
         val controlled = when (item.key) {
             "vocabulary" -> StudentFeature.DICTIONARY.takeIf { manager?.control(it)?.updatedAt != null }
             "file_reader" -> StudentFeature.FILE_READER
             "game_hub" -> StudentFeature.GAME_HUB
+            "leisure_hub" -> StudentFeature.LEISURE_HUB
             "rooms" -> StudentFeature.ROOMS
             else -> null
         }

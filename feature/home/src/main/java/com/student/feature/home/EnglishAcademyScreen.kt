@@ -185,13 +185,6 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
     val visibleCards = cards.filter { query.isBlank() || it.second.contains(query, true) || it.third.contains(query, true) }
     LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Surface(shape = RoundedCornerShape(24.dp), color = Color(0xFF111827), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("English Learning Path", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
-                }
-            }
-        }
-        item {
             OutlinedTextField(query, { query = it.take(60) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(18.dp), leadingIcon = { Icon(Icons.Rounded.Search, "بحث") }, placeholder = { Text("ابحث عن درس أو مهارة") })
         }
         items(visibleCards) { (key,title,sub) ->
@@ -201,7 +194,7 @@ private fun EnglishLearningHub(featureControls: Map<String,Boolean>, onOpen: (St
                         Box(contentAlignment = Alignment.Center) { Icon(iconFor(key), null, tint = StudentBlue) }
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Black, color = StudentText); Text(sub, color = StudentMuted, fontSize = 12.sp) }
+                    Text(title, Modifier.weight(1f), fontWeight = FontWeight.Black, color = StudentText)
                     Icon(Icons.Rounded.ChevronRight, null, tint = StudentMuted)
                 }
             }

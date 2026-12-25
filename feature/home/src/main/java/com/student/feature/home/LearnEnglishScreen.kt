@@ -60,16 +60,12 @@ fun LearnEnglishScreen(api: SupabaseApi, session: StudentSession) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = StudentSoft, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Learn English", fontWeight = FontWeight.Black, color = StudentText)
-                Text(if (speech.isVisible) "محتوى من الإدارة مع نطق أمريكي وبريطاني وسرعة مناسبة للتعلّم." else "محتوى من الإدارة للتعلّم.", color = StudentMuted)
-                if (speech.isVisible) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (speech.isVisible) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     FilterChip(selected = accent == "american", onClick = { accent = "american" }, label = { Text("American") })
                     FilterChip(selected = accent == "british", onClick = { accent = "british" }, label = { Text("British") })
                     FilterChip(selected = slow, onClick = { slow = !slow }, label = { Text(if (slow) "Slow" else "Normal") })
                 }
-            }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(14.dp)) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

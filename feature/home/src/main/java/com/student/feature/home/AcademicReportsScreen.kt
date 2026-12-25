@@ -43,17 +43,9 @@ fun AcademicReportsScreen(api: SupabaseApi, session: StudentSession) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Surface(shape = RoundedCornerShape(24.dp), color = StudentText, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Academic Report Studio", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Black, fontSize = 22.sp)
-                    Text("تقارير جامعية احترافية لكل الأقسام • مجاني محدود + احترافي", color = androidx.compose.ui.graphics.Color(0xFFD1D5DB), fontSize = 12.sp)
-                }
-            }
-        }
-        item {
             StudentOutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. اختر القسم", fontWeight = FontWeight.Black)
+                    Text("القسم", fontWeight = FontWeight.Black)
                     departments.chunked(3).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { d ->
@@ -66,23 +58,23 @@ fun AcademicReportsScreen(api: SupabaseApi, session: StudentSession) {
 
                     OutlinedTextField(topic, { topic = it }, label = { Text("موضوع التقرير") }, placeholder = { Text("مثال: تطبيقات الذكاء الاصطناعي في التعليم") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
 
-                    Text("2. اللغة", fontWeight = FontWeight.Black)
+                    Text("اللغة", fontWeight = FontWeight.Black)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(language=="العربية", {language="العربية"}, {Text("عربي")})
                         FilterChip(language=="English", {language="English"}, {Text("English")})
                     }
 
-                    Text("3. عدد الصفحات التقريبي: $pages", fontWeight = FontWeight.Black)
+                    Text("عدد الصفحات التقريبي: $pages", fontWeight = FontWeight.Black)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(2,4,6,8,10).forEach { n -> FilterChip(pages==n, {pages=n}, {Text(n.toString())}) }
                     }
 
-                    Text("4. المراجع", fontWeight = FontWeight.Black)
+                    Text("المراجع", fontWeight = FontWeight.Black)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("APA","MLA","Chicago").forEach { s -> FilterChip(citationStyle==s, {citationStyle=s}, {Text(s)}) }
                     }
 
-                    Text("5. نوع التوليد", fontWeight = FontWeight.Black)
+                    Text("نوع التوليد", fontWeight = FontWeight.Black)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(mode=="free", {mode="free"}, {Text("مجاني")}, leadingIcon={Icon(Icons.Rounded.AutoAwesome,null)}, modifier=Modifier.weight(1f))
                         FilterChip(mode=="premium", {mode="premium"}, {Text("احترافي")}, leadingIcon={Icon(Icons.Rounded.WorkspacePremium,null)}, modifier=Modifier.weight(1f))

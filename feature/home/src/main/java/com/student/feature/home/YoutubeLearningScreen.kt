@@ -358,13 +358,6 @@ fun YoutubeLearningScreen(api: SupabaseApi, session: StudentSession, initialUrl:
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, StudentBorder)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.PlayCircle, null, tint = StudentTeal, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("تعلم من فيديو YouTube", fontWeight = FontWeight.Black)
-                        }
-                    }
                     OutlinedTextField(value = url, onValueChange = { url = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("رابط YouTube") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(14.dp))
                     OutlinedTextField(value = videoTitle, onValueChange = { videoTitle = it.take(120) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("عنوان محفوظ اختياري") }, shape = RoundedCornerShape(14.dp))
                     OutlinedTextField(value = videoDescription, onValueChange = { videoDescription = it.take(500) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp), minLines = 2, maxLines = 4, label = { Text("وصف الفيديو اختياري") }, shape = RoundedCornerShape(14.dp))

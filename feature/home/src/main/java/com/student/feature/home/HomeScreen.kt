@@ -484,6 +484,7 @@ fun HomeScreen(
                         onOpenAskAi = { navigate(StudentRoute.ASK_AI) },
                         onOpenFileReader = { navigate(StudentRoute.FILE_READER) },
                         onOpenGamesHub = { navigate(StudentRoute.GAMES_HUB) },
+                        onOpenLeisureHub = { navigate(StudentRoute.LEISURE_HUB) },
                         onOpenReels = { reelId -> initialReelId = reelId; navigate(StudentRoute.REELS) },
                         onOpenRooms = { navigate(StudentRoute.ROOMS) },
                         onOpenRemoteTarget = { target -> openNotificationTarget(target) },
@@ -549,7 +550,7 @@ fun HomeScreen(
                     StudentRoute.STUDENT_AI -> StudentAiScreen(api, session)
                     StudentRoute.ASK_AI -> AskAiScreen(api, session)
                     StudentRoute.FILE_READER -> InteractiveFileReaderScreen(api, session, onBack = { goBack() })
-                    StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, onOpenLeisure = { navigate(StudentRoute.LEISURE_HUB) }, onBack = { goBack() })
+                    StudentRoute.GAMES_HUB -> LanguageGamesHubScreen(api, session, onBack = { goBack() })
                     StudentRoute.LEISURE_HUB -> LeisureHubScreen(api, session, onBack = { goBack() })
                     StudentRoute.YOUTUBE_LEARNING -> YoutubeLearningScreen(api, session, initialUrl = initialYoutubeUrl)
                     StudentRoute.LEARN_ENGLISH -> EnglishAcademyScreen(api, session, "hub")

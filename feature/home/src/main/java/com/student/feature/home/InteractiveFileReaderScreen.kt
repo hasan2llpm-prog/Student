@@ -253,7 +253,7 @@ fun InteractiveFileReaderScreen(
                         Icon(Icons.Rounded.Bookmark, "مراجعة الكلمات", tint = pageTextColor)
                     }
                 }
-                Row(
+                if (document != null) Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
@@ -270,7 +270,7 @@ fun InteractiveFileReaderScreen(
                         Text(if (night) "نهاري" else "ليلي", color = pageTextColor)
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (document != null) Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (onlineEnabled) "أونلاين: تُرسل الكلمة المختارة فقط" else "بدون نت: القاموس المحلي والكلمات المحفوظة",
                         modifier = Modifier.weight(1f),

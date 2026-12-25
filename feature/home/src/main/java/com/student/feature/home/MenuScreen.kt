@@ -49,7 +49,7 @@ fun MenuScreen(
     LazyColumn(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         item {
             Card(
@@ -67,7 +67,6 @@ fun MenuScreen(
                         if (!profile?.customBadgeLabel.isNullOrBlank()) {
                             Spacer(Modifier.height(4.dp)); CustomProfileBadge(profile?.customBadgeLabel, profile?.customBadgeColor)
                         }
-                        Text("الملف الشخصي", color = StudentBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Icon(Icons.Rounded.ChevronRight, null, tint = StudentMuted)
                 }
@@ -104,24 +103,15 @@ fun MenuScreen(
 
 @Composable
 private fun MenuEntry(icon: ImageVector, title: String, onClick: () -> Unit, detail: String = "") {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(8.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = StudentText)
-                if (detail.isNotBlank()) Text(detail, color = StudentMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick=onClick).heightIn(min=56.dp)
+            .padding(horizontal=12.dp,vertical=9.dp),
+        horizontalArrangement=Arrangement.spacedBy(12.dp),
+        verticalAlignment=Alignment.CenterVertically
+    ){
+        Icon(icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(24.dp))
+        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurface)
+        Icon(Icons.Rounded.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.45f))
 }

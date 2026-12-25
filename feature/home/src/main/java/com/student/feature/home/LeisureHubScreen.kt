@@ -73,7 +73,6 @@ private fun rememberLeisureForeground(): Boolean {
 @Composable
 fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Unit) {
     val manager = LocalStudentFeatureManager.current
-    val context = LocalContext.current
     val foreground = rememberLeisureForeground()
     if (manager != null && !manager.isActive(StudentFeature.LEISURE_HUB)) {
         StudentFeatureUnavailableContent(manager, StudentFeature.LEISURE_HUB)
@@ -81,7 +80,6 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
     }
     var selected by remember(session.userId) { mutableStateOf<LeisureMode?>(null) }
     var gate by remember { mutableStateOf<StudentFeature?>(null) }
-    var practiceRevision by remember { mutableIntStateOf(0) }
 
     // Podium/ticker exist only in the lobby. The server can keep the private
     // broadcast unavailable; the offline games remain usable.
@@ -90,7 +88,7 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
     if (selectedMode != null) {
         val active = manager?.isActive(selectedMode.feature) != false
         LaunchedEffect(selectedMode, active) {
-            if (!active) { selected = null; practiceRevision++ }
+            if (!active) { selected = null }
         }
         if (!active && manager != null) {
             StudentFeatureUnavailableContent(manager, selectedMode.feature)
@@ -98,18 +96,12 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
         }
         BackHandler {
             selected = null
-            practiceRevision++
         }
         LeisurePlayScreen(api, session, selectedMode, foreground, online.activityReady,
-            onBack = { selected = null; practiceRevision++ })
+            onBack = { selected = null })
         return
     }
 
-    val practice = remember(context, session.userId) { GamePracticeStore(context, session.userId) }
-    var summary by remember(session.userId) { mutableStateOf<GamePracticeSummary?>(null) }
-    LaunchedEffect(session.userId, foreground, practiceRevision) {
-        if (foreground) summary = practice.today()
-    }
     gate?.let { feature ->
         if (manager != null && manager.isVisible(feature)) {
             StudentFeatureGateDialog(manager, feature, onDismiss = { gate = null },
@@ -124,26 +116,6 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
         LeisureTopBar(manager?.label(StudentFeature.LEISURE_HUB, "التسلية التعليمية") ?: "التسلية التعليمية", onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (online.activityReady && online.activity != null) item(key = "leisure-live") {
-                LeisureTicker(checkNotNull(online.activity))
-            }
-            item(key = "leisure-summary") {
-                StudentOutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(manager?.detail(StudentFeature.LEISURE_HUB, "ألعاب تعليمية مجانية بدون إنترنت") ?: "ألعاب تعليمية مجانية بدون إنترنت",
-                            style = MaterialTheme.typography.bodyMedium)
-                        val current = summary
-                        if (current != null) {
-                            Text("تدريب اليوم", fontWeight = FontWeight.SemiBold)
-                            val completed = LeisureMode.values().sumOf { current.byMode[it.feature.key] ?: 0 }
-                            Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
-                                Text("$completed جولات ترفيهية", color = MaterialTheme.colorScheme.primary)
-                                Text("كل الألعاب: ${current.correct} / ${current.answered} صحيحة", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            }
             items(modes.size, key = { modes[it].feature.key }) { i ->
                 val mode = modes[i]
                 val allowed = manager?.isActive(mode.feature) != false
@@ -160,11 +132,8 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(manager?.label(mode.feature, mode.fallbackTitle) ?: mode.fallbackTitle,
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            val desc = manager?.detail(mode.feature, mode.fallbackDescription) ?: mode.fallbackDescription
-                            if (desc.isNotBlank()) Text(desc, style = MaterialTheme.typography.bodySmall,
+                            if (!allowed) Text("سيتوفر قريبًا", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (allowed) "مجاني" else "سيتوفر قريبًا", style = MaterialTheme.typography.labelMedium,
-                                color = if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -172,6 +141,9 @@ fun LeisureHubScreen(api: SupabaseApi, session: StudentSession, onBack: () -> Un
             }
             if (modes.isEmpty()) item {
                 Text("لا توجد ألعاب متاحة الآن.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (online.activityReady && online.activity != null) item(key = "leisure-live") {
+                LeisureTicker(checkNotNull(online.activity))
             }
             item(key = "leisure-weekly") {
                 LeisureWeeklyPodium(online.leaderboard, online.leaderboardFailed, online::retry)
