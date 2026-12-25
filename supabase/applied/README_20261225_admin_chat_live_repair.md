@@ -1,0 +1,7 @@
+# Student live backend repair — 2026-12-25
+
+Applied production migrations (do not blindly replay):
+- 20261225094141 student_restore_social_room_creation_price_read: fixes authenticated SELECT on the singleton creation-price row, without modifying fees or wallets. Authenticated rollback smoke test verified group and channel owner membership and direct conversation creation/reuse; both configured fees remain 0.
+- 20261225094436 student_admin_control_plane_v1_verified: exact reviewed admin control-plane draft, approved by owner for production deployment. The only active matched admin can access all eight dashboard data sections; non-admin denied. Transaction-rollback tests verified admin role gates, realtime RLS, synthetic ban/unban and idempotency, credit/debit, catalog create/edit/archive, feature configuration, direct-chat send/report moderation, recharge submission and approval, error telemetry and non-deleting cleanup preview. No synthetic records were committed. Private admin tables remain deny-by-default and accessed through authorized RPCs.
+
+The public Stable 2.11.1 release and update config (version code 52) were not changed; personal Stable 2.11.2 already contains the matching client. No APK build, public release, account change, actual ban or real content deletion performed in this repair. Phone UI and real audio remain unverified. Voice room settings, store coming-soon and diamonds hidden are unchanged. This admin draft intentionally retains its separate legacy room management path; new feature manager does not modify voice-room settings.
