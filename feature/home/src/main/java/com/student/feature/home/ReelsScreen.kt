@@ -304,7 +304,8 @@ fun ReelsScreen(
     likesFor?.let { selected ->
         val latest=reels.firstOrNull{it.id==selected.id} ?: selected
         SocialEngagementPage(api,session,SocialEngagementTarget.REEL_LIKERS,selected.id,
-            latest.likeCount.takeIf{it>0},onDismiss={likesFor=null},onOpenProfile=onOpenProfile)
+            latest.likeCount.takeIf{it>0},onDismiss={likesFor=null},onOpenProfile=onOpenProfile,inContent=true)
+        return
     }
     commentsFor?.let { reel ->
         ReelCommentsSheet(api,session,reel,onDismiss={commentsFor=null},onOpenProfile=onOpenProfile){
@@ -747,6 +748,7 @@ private fun ReelCommentsSheet(
         val latest=comments.firstOrNull{it.id==selected.id} ?: selected
         SocialEngagementPage(api,session,SocialEngagementTarget.REEL_COMMENT_REACTORS,selected.id,
             latest.reactionCount.takeIf{it>0},onDismiss={reactorsFor=null},onOpenProfile={id->reactorsFor=null;onDismiss();onOpenProfile(id)})
+        return
     }
 
     deleteConfirm?.let { target ->

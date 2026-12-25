@@ -1,5 +1,6 @@
 package com.student.feature.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +36,8 @@ internal fun SocialEngagementPage(
     contentId:String,
     totalCount:Int?,
     onDismiss:()->Unit,
-    onOpenProfile:(String)->Unit
+    onOpenProfile:(String)->Unit,
+    inContent:Boolean=false
 ){
     val scope=rememberCoroutineScope()
     var rows by remember(session.userId,session.accessToken,target,contentId){mutableStateOf<List<SocialEngagementPerson>>(emptyList())}
@@ -73,12 +75,9 @@ internal fun SocialEngagementPage(
     }
 
     LaunchedEffect(session.userId,session.accessToken,target,contentId){loadPage(true)}
-    Dialog(
-        onDismissRequest=onDismiss,
-        properties=DialogProperties(dismissOnBackPress=true,dismissOnClickOutside=false,usePlatformDefaultWidth=false)
-    ){
+    val page: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
+            Column(Modifier.fillMaxSize().then(if(inContent) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())){
                 Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
                     IconButton(onClick=onDismiss){Icon(Icons.Rounded.ArrowBack,"رجوع")}
                     Text(title,Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.Bold)
@@ -127,12 +126,19 @@ internal fun SocialEngagementPage(
             }
         }
     }
+    if(inContent){
+        BackHandler { onDismiss() }
+        page()
+    }else{
+        Dialog(onDismissRequest=onDismiss,
+            properties=DialogProperties(dismissOnBackPress=true,dismissOnClickOutside=false,usePlatformDefaultWidth=false)){page()}
+    }
 }
 
 @Composable
 internal fun PostLikesPage(
     api:SupabaseApi,session:StudentSession,postId:String,totalCount:Int?,
-    onDismiss:()->Unit,onOpenProfile:(String)->Unit
+    onDismiss:()->Unit,onOpenProfile:(String)->Unit,inContent:Boolean=false
 ){
-    SocialEngagementPage(api,session,SocialEngagementTarget.POST_LIKERS,postId,totalCount,onDismiss,onOpenProfile)
+    SocialEngagementPage(api,session,SocialEngagementTarget.POST_LIKERS,postId,totalCount,onDismiss,onOpenProfile,inContent)
 }

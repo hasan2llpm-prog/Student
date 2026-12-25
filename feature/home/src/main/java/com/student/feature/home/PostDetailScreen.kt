@@ -73,7 +73,8 @@ internal fun PostDetailScreen(
         return
     }
     if (showLikes) {
-        PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},onDismiss={showLikes=false},onOpenProfile=onOpenProfile)
+        PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},onDismiss={showLikes=false},onOpenProfile=onOpenProfile,inContent=true)
+        return
     }
     if (showShare) {
         PostShareSheet(api, session, post, onDismiss = { showShare = false })
@@ -146,11 +147,14 @@ internal fun PostDetailScreen(
                 }){
                     Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(liked)"إلغاء الإعجاب" else "إعجاب")
                 }
-                OutlinedButton(onClick={showLikes=true}){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
-                OutlinedButton(onClick = { showComments = true }) {
-                    Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("$commentCount")
+                OutlinedButton(onClick = { showComments = true },modifier=Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("تعليق")
                 }
                 IconButton(onClick = { showShare = true }) { Icon(Icons.Rounded.Share, "مشاركة") }
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick={showLikes=true},modifier=Modifier.weight(1f)){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
+                TextButton(onClick={showComments=true},modifier=Modifier.weight(1f)){Text("تعليقات $commentCount")}
             }
         }
         likeError?.let{error->item{Text(error,Modifier.padding(horizontal=14.dp),color=MaterialTheme.colorScheme.error,fontSize=12.sp)}}

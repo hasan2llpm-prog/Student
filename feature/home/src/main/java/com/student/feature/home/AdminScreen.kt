@@ -84,6 +84,8 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
     var revision by remember { mutableIntStateOf(0) }
     var reconnect by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
+    var panelBack by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val registerPanelBack: ((() -> Unit)?) -> Unit = remember { { action -> panelBack = action } }
     val changeSignals = remember(gateway) { Channel<Unit>(Channel.CONFLATED) }
     DisposableEffect(changeSignals) { onDispose { changeSignals.close() } }
     LaunchedEffect(gateway, started, authRetry) {
@@ -117,7 +119,12 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
             while (true) { delay(25_000); changeSignals.trySend(Unit) }
         }
     }
-    BackHandler { if (section == NativeAdminSection.HOME) onBack() else section = NativeAdminSection.HOME }
+    fun navigateBack() {
+        val action=panelBack
+        if(action!=null){action();return}
+        if(section==NativeAdminSection.HOME)onBack() else section=NativeAdminSection.HOME
+    }
+    BackHandler { navigateBack() }
 
     if (authorized != true) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -152,11 +159,11 @@ fun AdminScreen(api: SupabaseApi, session: StudentSession, profile: StudentProfi
         }
         return
     }
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalNativeAdminPanelBack provides registerPanelBack) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Surface(tonalElevation = 2.dp) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { if (section == NativeAdminSection.HOME) onBack() else section = NativeAdminSection.HOME }) {
+                    IconButton(onClick = ::navigateBack) {
                         Icon(Icons.Rounded.ArrowBack, "رجوع")
                     }
                     Column(Modifier.weight(1f)) {
@@ -272,8 +279,11 @@ private fun NativeAdminFeatureList(gateway: NativeAdminGateway, revision: Int, s
     }
     val now = displayNow
     selected?.let { record ->
-        if (now != null) key(record.nativeAdminStr("feature_key")) {
-            NativeAdminFeatureEditor(record, now, gateway, { selected = null; retry++ }) { selected = null; success() }
+        if (now != null) {
+            key(record.nativeAdminStr("feature_key")) {
+                NativeAdminFeatureEditor(record, now, gateway, { selected = null; retry++ }) { selected = null; success() }
+            }
+            return // Never compose a list underneath an active action editor.
         }
     }
     val rows = snapshot?.optJSONArray("controls")?.nativeAdminObjects().orEmpty().filter { it.nativeAdminStr("feature_key") != "rooms" }
@@ -327,7 +337,10 @@ private fun NativeAdminReadError(message: String, retry: () -> Unit) {
 @Composable
 private fun NativeAdminNoticeSection(gateway: NativeAdminGateway, success: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if (open) NativeAdminNoticeDialog(gateway, null, { open = false }) { open = false; success() }
+    if (open) {
+        NativeAdminNoticeDialog(gateway, null, { open = false }) { open = false; success() }
+        return
+    }
     Column(Modifier.padding(vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         NativeAdminCard {
             Text("إرسال إعلان رسمي داخل التطبيق", fontWeight = FontWeight.Bold)
@@ -339,7 +352,10 @@ private fun NativeAdminNoticeSection(gateway: NativeAdminGateway, success: () ->
 @Composable
 private fun NativeAdminCleanupSection(gateway: NativeAdminGateway, success: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if (open) NativeAdminCleanupDialog(gateway, { open = false }) { open = false; success(it) }
+    if (open) {
+        NativeAdminCleanupDialog(gateway, { open = false }) { open = false; success(it) }
+        return
+    }
     Column(Modifier.padding(vertical = 15.dp)) {
         NativeAdminCard {
             Text("تنظيف الإشعارات الثابتة المتوقفة فقط", fontWeight = FontWeight.Bold)
@@ -402,7 +418,7 @@ private fun NativeAdminRows(
             "receipt" -> if (row != null) NativeAdminReceiptDialog(row, gateway, close)
             "close", "remove" -> if (row != null) NativeAdminModerationDialog(row, choice.action == "remove", gateway, close, done)
         }
-    } }
+    }; return }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {

@@ -47,6 +47,7 @@ fun CommunityScreen(
     var hasMore by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var openedComments by remember { mutableStateOf<String?>(null) }
+    var openedLikes by remember(session.userId){mutableStateOf<Pair<String,Int?>?>(null)}
 
     fun refresh() {
         scope.launch {
@@ -87,6 +88,10 @@ fun CommunityScreen(
             .onSuccess { targetPost=it; if(initialCommentId!=null)openedComments=pid }
             .onFailure{message=it.message?:"المنشور غير متاح."}
     }
+    openedLikes?.let { (id,count) ->
+        PostLikesPage(api,session,id,count,onDismiss={openedLikes=null},onOpenProfile=onOpenProfile,inContent=true)
+        return
+    }
     if(targetPost!=null && !targetHandled && openedComments==null){
         PostDetailScreen(api,session,targetPost!!,onBack={targetHandled=true},onOpenProfile=onOpenProfile)
         return
@@ -124,7 +129,7 @@ fun CommunityScreen(
         message?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.error) }
         LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(posts, key = { it.id }) { post ->
-                CommunityPostCard(api, session, post, onOpenProfile, { openedComments = post.id }, ::refresh)
+                CommunityPostCard(api, session, post, onOpenProfile, { openedComments = post.id }, ::refresh, { count -> openedLikes=post.id to count })
             }
             when {
                 loadingMore -> item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) } }
@@ -142,7 +147,8 @@ private fun CommunityPostCard(
     post: PostItem,
     onOpenProfile: (String) -> Unit,
     onComments: () -> Unit,
-    onDeleted: () -> Unit
+    onDeleted: () -> Unit,
+    onOpenLikes: (Int?) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var liked by remember(post.id) { mutableStateOf(false) }
@@ -155,8 +161,6 @@ private fun CommunityPostCard(
     var busy by remember { mutableStateOf(false) }
     var imageOpen by remember(post.id) { mutableStateOf(false) }
     var shareOpen by remember(post.id) { mutableStateOf(false) }
-    var likesOpen by remember(post.id){mutableStateOf(false)}
-    if(likesOpen)PostLikesPage(api,session,post.id,likeCount.takeIf{likeCountKnown},{likesOpen=false},onOpenProfile)
     var reportOpen by remember(post.id) { mutableStateOf(false) }
     if (reportOpen) StudentContentReportDialog(api, session, "post", post.id) { reportOpen = false }
 
@@ -235,9 +239,12 @@ private fun CommunityPostCard(
                 }){
                     Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(liked)"إلغاء الإعجاب" else "إعجاب")
                 }
-                TextButton(onClick={likesOpen=true}){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
-                OutlinedButton(onClick = onComments) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("تعليقات $commentCount") }
+                OutlinedButton(onClick = onComments,modifier=Modifier.weight(1f)) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(4.dp)); Text("تعليق") }
                 IconButton(onClick = { shareOpen = true }) { Icon(Icons.Rounded.Share, "مشاركة") }
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick={onOpenLikes(likeCount.takeIf{likeCountKnown})},modifier=Modifier.weight(1f)){Text(if(likeCountKnown)"$likeCount إعجاب" else "الإعجابات")}
+                TextButton(onClick=onComments,modifier=Modifier.weight(1f)){Text("تعليقات $commentCount")}
             }
             likeError?.let{Text(it,color=MaterialTheme.colorScheme.error,fontSize=11.sp)}
         }
@@ -246,17 +253,23 @@ private fun CommunityPostCard(
 
 @Composable internal fun CommunityComments(api:SupabaseApi,session:StudentSession,postId:String,focusCommentId:String?,onOpenProfile:(String)->Unit={},onClose:()->Unit){
     val scope=rememberCoroutineScope();val state=rememberLazyListState();var comments by remember{mutableStateOf<List<CommentItem>>(emptyList())};var text by remember{mutableStateOf("")};var replyTo by remember{mutableStateOf<CommentItem?>(null)};var editing by remember{mutableStateOf<CommentItem?>(null)};var deleting by remember{mutableStateOf<CommentItem?>(null)};var busy by remember{mutableStateOf(false)}
+    var openedReactors by remember(postId){mutableStateOf<Pair<String,Int?>?>(null)}
     fun refresh(){scope.launch{withContext(Dispatchers.IO){api.comments(session,postId)}.onSuccess{comments=it}}}
     LaunchedEffect(postId){refresh()}
     LaunchedEffect(focusCommentId,comments){val id=focusCommentId?:return@LaunchedEffect;val flat=comments.filter{it.parentId==null}.flatMap{c->listOf(c)+comments.filter{it.parentId==c.id}};val idx=flat.indexOfFirst{it.id==id};if(idx>=0)state.scrollToItem(idx)}
+    openedReactors?.let { (id,count) ->
+        SocialEngagementPage(api,session,SocialEngagementTarget.POST_COMMENT_REACTORS,id,count,
+            onDismiss={openedReactors=null},onOpenProfile=onOpenProfile,inContent=true)
+        return
+    }
     deleting?.let{c->AlertDialog(onDismissRequest={deleting=null},title={Text("حذف التعليق؟")},text={Text("سيتم حذف التعليق من المنشور.")},confirmButton={Button(onClick={scope.launch{busy=true;withContext(Dispatchers.IO){api.deleteComment(session,c.id)}.onSuccess{deleting=null;refresh()};busy=false}}){Text("حذف")}},dismissButton={TextButton(onClick={deleting=null}){Text("إلغاء")}})}
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()){
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onClose){Icon(Icons.Rounded.ArrowBack,"رجوع")};Text("التعليقات والردود",fontWeight=FontWeight.Black,style=MaterialTheme.typography.titleLarge)};HorizontalDivider()
         LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             items(comments.filter{it.parentId==null},key={it.id}){c->
-                CommentLine(api,session,c,{replyTo=c;editing=null},{editing=c;replyTo=null;text=c.content},{deleting=c},onOpenProfile)
+                CommentLine(api,session,c,{replyTo=c;editing=null},{editing=c;replyTo=null;text=c.content},{deleting=c},onOpenProfile,{ count -> openedReactors=c.id to count })
                 comments.filter{it.parentId==c.id}.forEach{r->Box(Modifier.padding(start=28.dp)){
-                    CommentLine(api,session,r,{replyTo=c;editing=null},{editing=r;replyTo=null;text=r.content},{deleting=r},onOpenProfile)
+                    CommentLine(api,session,r,{replyTo=c;editing=null},{editing=r;replyTo=null;text=r.content},{deleting=r},onOpenProfile,{ count -> openedReactors=r.id to count })
                 }}
             }
         }
@@ -267,7 +280,7 @@ private fun CommunityPostCard(
 
 @Composable private fun CommentLine(
     api:SupabaseApi,session:StudentSession,c:CommentItem,onReply:()->Unit,onEdit:()->Unit,onDelete:()->Unit,
-    onOpenProfile:(String)->Unit
+    onOpenProfile:(String)->Unit,onOpenReactors:(Int?)->Unit
 ){
     val scope=rememberCoroutineScope()
     var reactions by remember(c.id){mutableIntStateOf(0)}
@@ -275,15 +288,12 @@ private fun CommunityPostCard(
     var mine by remember(c.id){mutableStateOf<String?>(null)}
     var reacting by remember(c.id){mutableStateOf(false)}
     var reactionError by remember(c.id){mutableStateOf(false)}
-    var reactorsOpen by remember(c.id){mutableStateOf(false)}
     var optionsOpen by remember(c.id){mutableStateOf(false)}
     suspend fun refresh(){
         withContext(Dispatchers.IO){api.commentReactionCount(session,c.id)}.onSuccess{reactions=it;countKnown=true}
         withContext(Dispatchers.IO){api.myCommentReaction(session,c.id)}.onSuccess{mine=it}
     }
     LaunchedEffect(c.id){refresh()}
-    if(reactorsOpen)SocialEngagementPage(api,session,SocialEngagementTarget.POST_COMMENT_REACTORS,c.id,
-        reactions.takeIf{countKnown},{reactorsOpen=false},onOpenProfile)
     Column(Modifier.fillMaxWidth().padding(vertical=4.dp)){
         Text(c.authorName,fontWeight=FontWeight.Bold);Text(c.content)
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)){
@@ -303,17 +313,19 @@ private fun CommunityPostCard(
                 Icon(if(mine=="❤️")Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     if(mine=="❤️")"إلغاء التفاعل" else "تفاعل",modifier=Modifier.size(18.dp))
             }
-            TextButton(onClick={reactorsOpen=true},contentPadding=PaddingValues(horizontal=5.dp)){
+            TextButton(onClick={onOpenReactors(reactions.takeIf{countKnown})},contentPadding=PaddingValues(horizontal=5.dp)){
                 Text(if(countKnown)reactions.toString() else "التفاعلات",fontSize=10.sp)
             }
-            if(c.userId==session.userId)Box{
-                IconButton(onClick={optionsOpen=true},modifier=Modifier.size(34.dp)){
+            if(c.userId==session.userId){
+                IconButton(onClick={optionsOpen=!optionsOpen},modifier=Modifier.size(40.dp)){
                     Icon(Icons.Rounded.MoreVert,"خيارات التعليق",modifier=Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded=optionsOpen,onDismissRequest={optionsOpen=false}){
-                    DropdownMenuItem(text={Text("تعديل")},onClick={optionsOpen=false;onEdit()})
-                    DropdownMenuItem(text={Text("حذف",color=MaterialTheme.colorScheme.error)},onClick={optionsOpen=false;onDelete()})
-                }
+            }
+        }
+        if(optionsOpen&&c.userId==session.userId){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                TextButton(onClick={optionsOpen=false;onEdit()}){Text("تعديل")}
+                TextButton(onClick={optionsOpen=false;onDelete()}){Text("حذف",color=MaterialTheme.colorScheme.error)}
             }
         }
         if(reactionError)Text("تعذر تحديث التفاعل.",color=MaterialTheme.colorScheme.error,fontSize=11.sp)

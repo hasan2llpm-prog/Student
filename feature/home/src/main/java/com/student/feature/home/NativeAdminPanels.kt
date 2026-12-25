@@ -4,7 +4,9 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -46,19 +48,27 @@ internal fun nativeAdminDateLabel(raw: String): String {
     return parsed?.atZone(studentFeatureZone)?.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm", Locale.US)) ?: "—"
 }
 
+// Menus expand inside their current page; no Popup or second window behind a dialog.
 @Composable
 internal fun NativeAdminChoiceField(
     label: String, value: String, options: List<Pair<String, String>>, enabled: Boolean = true, onChange: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
+    Column(Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
             Text(label + ": " + (options.find { it.first == value }?.second ?: value), Modifier.weight(1f))
-            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+            Icon(if (expanded) Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (key, title) ->
-                DropdownMenuItem(text = { Text(title) }, onClick = { expanded = false; onChange(key) })
+        if (expanded && enabled) {
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.padding(4.dp)) {
+                    options.forEach { (key, title) ->
+                        TextButton(onClick = { expanded = false; onChange(key) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(title, Modifier.weight(1f)); if (key == value) Icon(Icons.Rounded.Check, "محدد")
+                        }
+                    }
+                }
             }
         }
     }
@@ -100,9 +110,39 @@ internal fun NativeAdminToggle(label: String, selected: Boolean, enabled: Boolea
     }
 }
 
+// Parent header and Android back both delegate to the active page, including while a request is pending.
+internal val LocalNativeAdminPanelBack = staticCompositionLocalOf<((() -> Unit)?) -> Unit> { { _ -> } }
+
+@Composable
+private fun NativeAdminInlinePanel(
+    title: String, busy: Boolean, onDismiss: () -> Unit,
+    footer: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val register = LocalNativeAdminPanelBack.current
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestBusy by rememberUpdatedState(busy)
+    DisposableEffect(register) {
+        register { if (!latestBusy) latestDismiss() }
+        onDispose { register(null) }
+    }
+    BackHandler { if (!busy) onDismiss() }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Rounded.ArrowBack, "رجوع") }
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        }
+        HorizontalDivider()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically, content = footer)
+    }
+}
+
 /**
- * The operation UUID is stable while this confirmation dialog exists. After an uncertain HTTP response,
- * do not change the submitted parameters. Retry the same operation or close and refresh the server.
+ * Stable operation UUID. After uncertain HTTP response, retry the exact operation or refresh.
+ * The form is the only content in the section; no nested dialog/popup windows.
  */
 @Composable
 internal fun NativeAdminOperationDialog(
@@ -120,33 +160,27 @@ internal fun NativeAdminOperationDialog(
     var busy by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        modifier = Modifier.imePadding().navigationBarsPadding(),
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.heightIn(max = 510.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                content(!attempted && !busy)
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
-                    if (attempted) Text(if (allowRetry) "تحقق من النتيجة قبل إنشاء عملية أخرى. إعادة المحاولة تستخدم نفس العملية." else "حدّث بيانات الحساب قبل إعادة الإجراء.", style = MaterialTheme.typography.bodySmall)
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            Button(enabled = valid && !busy && (!attempted || allowRetry), onClick = {
+    NativeAdminInlinePanel(title, busy, onDismiss, footer = {
+        OutlinedButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.weight(1f)) { Text("إلغاء") }
+        Button(enabled = valid && !busy && (!attempted || allowRetry), modifier = Modifier.weight(1f), onClick = {
+            if (!busy) {
+                error = null; attempted = true; busy = true
                 scope.launch {
-                    error = null; attempted = true; busy = true
                     try { onSuccess(submit(operation)) }
                     catch (ce: CancellationException) { throw ce }
                     catch (problem: Throwable) { error = nativeAdminError(problem) }
                     finally { busy = false }
                 }
-            }) { Text(if (busy) "جارٍ التنفيذ" else if (attempted) "إعادة المحاولة" else submitLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("إلغاء") } }
-    )
+            }
+        }) { Text(if (busy) "جارٍ التنفيذ" else if (attempted) "إعادة المحاولة" else submitLabel) }
+    }) {
+        content(!attempted && !busy)
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error)
+            if (attempted) Text(if (allowRetry) "تحقق من النتيجة قبل إنشاء عملية أخرى. إعادة المحاولة تستخدم نفس العملية." else "حدّث بيانات الحساب قبل إعادة الإجراء.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
@@ -190,9 +224,9 @@ internal fun NativeAdminUserEditor(row: JSONObject, gateway: NativeAdminGateway,
         if (!mismatch) add("adjust" to "تعديل رصيد الألماس")
     }
     if (ops.isEmpty()) {
-        AlertDialog(onDismissRequest = dismiss, title = { Text("إدارة الحساب") }, text = {
+        NativeAdminInlinePanel("إدارة الحساب", false, dismiss) {
             Text("لا توجد إجراءات متاحة لهذا الحساب. " + if (mismatch) "تجب مطابقة أرصدة المحفظة." else "")
-        }, confirmButton = { TextButton(onClick = dismiss) { Text("إغلاق") } })
+        }
         return
     }
     var action by remember { mutableStateOf(ops.first().first) }
@@ -267,7 +301,7 @@ internal fun NativeAdminReceiptDialog(row: JSONObject, gateway: NativeAdminGatew
         } catch (ce: CancellationException) { throw ce }
         catch (problem: Throwable) { error = nativeAdminError(problem) }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("إيصال الحوالة الخاص") }, text = {
+    NativeAdminInlinePanel("إيصال الحوالة الخاص", false, dismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             val signedUrl = url
             if (signedUrl != null) {
@@ -279,7 +313,7 @@ internal fun NativeAdminReceiptDialog(row: JSONObject, gateway: NativeAdminGatew
             } else if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error); OutlinedButton(onClick = { retry++ }) { Text("إعادة المعاينة") } }
         }
-    }, confirmButton = { TextButton(onClick = dismiss) { Text("إغلاق") } })
+    }
 }
 
 @Composable
@@ -308,13 +342,30 @@ internal fun NativeAdminCleanupDialog(gateway: NativeAdminGateway, dismiss: () -
     var error by remember { mutableStateOf<String?>(null) }
     var attempted by remember { mutableStateOf(false) }
     val op = remember { UUID.randomUUID().toString() }
-    AlertDialog(onDismissRequest = { if (!loading) dismiss() }, title = { Text("تنظيف الإشعارات القديمة") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("يحذف الإشعارات الثابتة المتوقفة فقط. لا يمس مفردات اليوم أو الإشعارات الإدارية أو التفاعلات.")
-            NativeAdminDateField("قبل", before, !loading && !attempted, false) { before = it; matched = null }
-            OutlinedButton(enabled = !loading && !attempted && featureInstant(before)?.isAfter(Instant.now()) == false, onClick = {
+    NativeAdminInlinePanel("تنظيف الإشعارات القديمة", loading, dismiss, footer = {
+        OutlinedButton(onClick = dismiss, enabled = !loading, modifier = Modifier.weight(1f)) { Text("إلغاء") }
+        Button(enabled = !loading && (matched ?: 0) > 0, modifier = Modifier.weight(1f), onClick = {
+            if (!loading) {
+                loading = true; error = null; attempted = true
                 scope.launch {
-                    loading = true; error = null; matched = null
+                    try {
+                        val result = gateway.mutate("student_admin_cleanup_retired_v1", nativeAdminArgs(
+                            "p_before" to before, "p_confirm" to true, "p_operation" to op
+                        ))
+                        success(result.getInt("deleted"))
+                    } catch (ce: CancellationException) { throw ce }
+                    catch (problem: Throwable) { error = nativeAdminError(problem) }
+                    finally { loading = false }
+                }
+            }
+        }) { Text(if (attempted) "إعادة التأكيد" else "حذف المطابقة فقط") }
+    }) {
+        Text("يحذف الإشعارات الثابتة المتوقفة فقط. لا يمس مفردات اليوم أو الإشعارات الإدارية أو التفاعلات.")
+        NativeAdminDateField("قبل", before, !loading && !attempted, false) { before = it; matched = null }
+        OutlinedButton(enabled = !loading && !attempted && featureInstant(before)?.isAfter(Instant.now()) == false, onClick = {
+            if (!loading) {
+                loading = true; error = null; matched = null
+                scope.launch {
                     try {
                         val result = gateway.mutate("student_admin_cleanup_retired_v1", nativeAdminArgs(
                             "p_before" to before, "p_confirm" to false, "p_operation" to UUID.randomUUID().toString()
@@ -324,26 +375,12 @@ internal fun NativeAdminCleanupDialog(gateway: NativeAdminGateway, dismiss: () -
                     catch (problem: Throwable) { error = nativeAdminError(problem) }
                     finally { loading = false }
                 }
-            }) { Text("معاينة العدد") }
-            matched?.let { Text("عدد الإشعارات المطابقة: " + it) }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-    }, confirmButton = {
-        Button(enabled = !loading && (matched ?: 0) > 0, onClick = {
-            scope.launch {
-                loading = true; error = null; attempted = true
-                try {
-                    val result = gateway.mutate("student_admin_cleanup_retired_v1", nativeAdminArgs(
-                        "p_before" to before, "p_confirm" to true, "p_operation" to op
-                    ))
-                    success(result.getInt("deleted"))
-                } catch (ce: CancellationException) { throw ce }
-                catch (problem: Throwable) { error = nativeAdminError(problem) }
-                finally { loading = false }
             }
-        }) { Text(if (attempted) "إعادة التأكيد" else "حذف المطابقة فقط") }
-    }, dismissButton = { TextButton(onClick = dismiss, enabled = !loading) { Text("إلغاء") } })
+        }) { Text("معاينة العدد") }
+        matched?.let { Text("عدد الإشعارات المطابقة: " + it) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
 }
 
 private data class AdminField(val key: String, val label: String, val kind: String, val default: String = "", val required: Boolean = false, val options: List<Pair<String, String>> = emptyList(), val max: Int = 500)
