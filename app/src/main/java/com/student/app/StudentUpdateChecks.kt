@@ -49,6 +49,18 @@ internal object StudentUpdateChecks {
         )
     }
 
+    // Download-complete reconciliation must also run if the network has already
+    // disconnected. The OS still owns the partial/full download and the worker
+    // performs local verification and reconstruction only.
+    fun enqueueFinalize(context: Context, downloadId: Long) {
+        val request = OneTimeWorkRequestBuilder<StudentUpdateFinalizeWorker>().build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            "student_update_finalize_" + downloadId,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
     fun enqueueNow(context: Context) {
         if (context.packageName.endsWith(".beta")) return
         val request = OneTimeWorkRequestBuilder<StudentUpdateWorker>()
@@ -106,6 +118,20 @@ class StudentUpdateWorker(
         }.getOrNull()
         if (downloadId == null) return@withContext Result.retry()
         StudentUpdateManager.notifyAvailableOnce(applicationContext, info)
+        Result.success()
+    }
+}
+
+class StudentUpdateFinalizeWorker(
+    context: Context,
+    parameters: WorkerParameters
+) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (applicationContext.packageName.endsWith(".beta")) return@withContext Result.success()
+        val info = StudentUpdateManager.infoFromPrefs(applicationContext) ?: return@withContext Result.success()
+        if (StudentUpdateManager.status(applicationContext, info) == UpdateDownloadStatus.READY) {
+            StudentUpdateManager.notifyReadyOnce(applicationContext, info)
+        }
         Result.success()
     }
 }

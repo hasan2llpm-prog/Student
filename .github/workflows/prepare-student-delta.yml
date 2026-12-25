@@ -1,0 +1,82 @@
+name: Prepare verified Student differential release assets
+on:
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: Existing signed stable release (e.g. v2.11.3)
+        required: true
+        type: string
+      base_code:
+        description: Installed version code
+        required: true
+        type: string
+      target_tag:
+        description: New signed stable release (before enabling forced update)
+        required: true
+        type: string
+      target_code:
+        description: Target version code
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  verify-and-publish-delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE_TAG: ${{ inputs.base_tag }}
+      TARGET_TAG: ${{ inputs.target_tag }}
+      BASE_CODE: ${{ inputs.base_code }}
+      TARGET_CODE: ${{ inputs.target_code }}
+      SIGNER: a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate immutable signed APKs from official releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BASE_CODE" =~ ^[1-9][0-9]{0,5}$ ]]
+          [[ "$TARGET_CODE" =~ ^[1-9][0-9]{0,5}$ ]]
+          (( BASE_CODE < TARGET_CODE ))
+          mkdir -p old new delta
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          for role in old new; do
+            if [[ "$role" == old ]]; then tag="$BASE_TAG"; code="$BASE_CODE"; else tag="$TARGET_TAG"; code="$TARGET_CODE"; fi
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '.isDraft == false and .isPrerelease == false'
+            apk="Student-$tag.apk"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --dir "$role"
+            "$tools/apksigner" verify --verbose --print-certs "$role/$apk" > "$RUNNER_TEMP/$role-certs.txt"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER" "$RUNNER_TEMP/$role-certs.txt"
+            "$tools/aapt" dump badging "$role/$apk" | grep -F "package: name='com.studentiraq.app' versionCode='$code' versionName='${tag#v}'"
+          done
+      - name: Test delta encoder and generate exact verified reconstruction
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tools -p 'test_student_delta.py'
+          python tools/generate_student_delta.py --base "old/Student-$BASE_TAG.apk" --target "new/Student-$TARGET_TAG.apk" --base-code "$BASE_CODE" --target-code "$TARGET_CODE" --out delta
+      - name: Publish only worthwhile deltas without replacing existing assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          stem="Student-$TARGET_TAG-from-$BASE_CODE"
+          if [[ ! -f "delta/$stem.json" ]]; then
+            echo "No worthwhile delta; full APK remains available."
+            exit 0
+          fi
+          gh release upload "$TARGET_TAG" "delta/$stem.sdp" --repo "$GITHUB_REPOSITORY"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TARGET_TAG/$stem"
+          curl --fail --location --silent --show-error --retry 3 "$url.sdp" -o "$RUNNER_TEMP/download.sdp"
+          cmp "delta/$stem.sdp" "$RUNNER_TEMP/download.sdp"
+          # Manifest last: clients never discover a patch before its binary is public.
+          gh release upload "$TARGET_TAG" "delta/$stem.json" --repo "$GITHUB_REPOSITORY"
+          curl --fail --location --silent --show-error --retry 3 "$url.json" -o "$RUNNER_TEMP/download.json"
+          cmp "delta/$stem.json" "$RUNNER_TEMP/download.json"
+          echo "Verified public delta. This workflow never changes production update settings."

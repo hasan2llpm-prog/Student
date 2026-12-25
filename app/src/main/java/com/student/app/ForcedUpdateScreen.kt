@@ -88,6 +88,8 @@ private fun UpdateDownloadPanel(info: ForcedUpdateInfo) {
                     state.waitingForNetwork -> "بانتظار عودة الإنترنت"
                     state.paused -> "التنزيل متوقف مؤقتاً، وسيحاول النظام استئنافه"
                     state.pending || state.status == UpdateDownloadStatus.NONE -> "جارٍ تجهيز التنزيل"
+                    state.differential && state.fraction == 1f -> "جارٍ تجهيز التحديث والتحقق منه"
+                    state.differential -> "جارٍ تنزيل حزمة الفروقات"
                     else -> "جارٍ تنزيل التحديث"
                 })
                 val fraction = state.fraction

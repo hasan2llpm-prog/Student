@@ -26,7 +26,8 @@ internal data class UpdateDownloadProgress(
     val totalBytes: Long = -1L,
     val waitingForNetwork: Boolean = false,
     val paused: Boolean = false,
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    val differential: Boolean = false
 ) {
     val fraction: Float? get() = if (totalBytes > 0L)
         (downloadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
@@ -42,6 +43,9 @@ internal object StudentUpdateManager {
     private fun apkFile(context: Context, versionCode: Int): File =
         File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName(versionCode))
 
+    private fun patchFile(context: Context, versionCode: Int): File =
+        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Student-update-$versionCode.sdp")
+
     @Synchronized
     fun ensureDownload(context: Context, info: ForcedUpdateInfo): Long? {
         if (context.packageName.endsWith(".beta")) return null
@@ -53,39 +57,70 @@ internal object StudentUpdateManager {
         if (existingVersion == info.latestVersionCode && existingId > 0 && p.getString("url", "") == info.apkUrl) {
             val existingStatus = status(context, info)
             if (existingStatus == UpdateDownloadStatus.DOWNLOADING || existingStatus == UpdateDownloadStatus.READY) {
-                return existingId
+                return p.getLong("download_id", existingId)
             }
         }
-        if (existingId > 0) {
-            runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(existingId) }
+        val plan = if (p.getInt("delta_rejected_version", 0) == info.latestVersionCode) null
+            else StudentDeltaUpdate.discover(context, info, context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS))
+        return enqueue(context, info, plan)
+    }
+
+    // All calls originate under the manager lock. A partial OS download remains
+    // untouched while pending/running/paused; only a terminal failure can replace it.
+    private fun enqueue(context: Context, info: ForcedUpdateInfo, plan: StudentDeltaUpdate.Plan?): Long? {
+        val p = prefs(context)
+        val existingVersion = p.getInt("version", 0)
+        val existingId = p.getLong("download_id", -1L)
+        if (existingId > 0) runCatching {
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(existingId)
         }
         if (existingVersion > 0) {
             runCatching { apkFile(context, existingVersion).delete() }
+            runCatching { patchFile(context, existingVersion).delete() }
         }
-        val request = DownloadManager.Request(Uri.parse(info.apkUrl))
-            .setTitle("تحديث Student ${info.latestVersionCode}")
+        p.edit().remove("download_id").remove("delta_metadata").apply()
+        val destination = if (plan == null) apkFile(context, info.latestVersionCode)
+            else patchFile(context, info.latestVersionCode)
+        // An orphan from a previous failed request must not block a new DownloadManager job.
+        if (destination.exists() && !destination.delete()) return null
+        val request = DownloadManager.Request(Uri.parse(plan?.url ?: info.apkUrl))
+            .setTitle(if (plan == null) "تحديث Student" else "تحديث Student مصغّر")
             .setDescription("جارٍ تنزيل التحديث بالخلفية")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, fileName(info.latestVersionCode))
-        val id = (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-        p.edit()
+            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, destination.name)
+        val id = runCatching {
+            (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+        }.getOrNull() ?: return null
+        val edit = p.edit()
             .putInt("version", info.latestVersionCode)
             .putLong("download_id", id)
             .putString("url", info.apkUrl)
             .putString("message", info.message)
-            .apply()
-        // The server sends the single "update available" FCM notification.
-        // Locally we only notify again when the APK is fully ready to install.
+        if (plan != null) edit.putString("delta_metadata", plan.metadata) else edit.remove("delta_metadata")
+        if (!edit.commit()) {
+            runCatching { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id) }
+            return null
+        }
         return id
+    }
+
+    private fun fallbackToFull(context: Context, info: ForcedUpdateInfo): UpdateDownloadStatus {
+        prefs(context).edit().putInt("delta_rejected_version", info.latestVersionCode).commit()
+        return if (enqueue(context, info, null) != null) UpdateDownloadStatus.DOWNLOADING else UpdateDownloadStatus.FAILED
     }
 
     // Query the OS-owned download. Never cancel/re-enqueue a paused download:
     // DownloadManager owns the partial file and resumes it when possible.
+    @Synchronized
     fun progress(context: Context, info: ForcedUpdateInfo): UpdateDownloadProgress {
         val p = prefs(context)
         if (p.getInt("version", 0) != info.latestVersionCode || p.getString("url", "") != info.apkUrl) return UpdateDownloadProgress()
+        val finalFile = apkFile(context, info.latestVersionCode)
+        if (p.contains("delta_metadata") && finalFile.isFile && status(context, info) == UpdateDownloadStatus.READY) {
+            return UpdateDownloadProgress(UpdateDownloadStatus.READY, finalFile.length(), finalFile.length(), differential = true)
+        }
         val id = p.getLong("download_id", -1L)
         if (id <= 0L) return UpdateDownloadProgress()
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -98,24 +133,30 @@ internal object StudentUpdateManager {
                 val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                 val status = when (state) {
                     DownloadManager.STATUS_SUCCESSFUL -> status(context, info)
-                    DownloadManager.STATUS_FAILED -> UpdateDownloadStatus.FAILED
+                    DownloadManager.STATUS_FAILED -> status(context, info)
                     DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_RUNNING -> UpdateDownloadStatus.DOWNLOADING
                     else -> UpdateDownloadStatus.NONE
                 }
+                // A rejected delta may have been replaced by a fresh full download.
+                if (p.getLong("download_id", -1L) != id) return@use UpdateDownloadProgress(status, pending = true)
                 UpdateDownloadProgress(
                     status, bytes, total,
                     waitingForNetwork = state == DownloadManager.STATUS_PAUSED &&
                         (reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK || reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI),
                     paused = state == DownloadManager.STATUS_PAUSED,
-                    pending = state == DownloadManager.STATUS_PENDING
+                    pending = state == DownloadManager.STATUS_PENDING,
+                    differential = p.contains("delta_metadata")
                 )
             }
         }.getOrDefault(UpdateDownloadProgress())
     }
 
+    @Synchronized
     fun status(context: Context, info: ForcedUpdateInfo): UpdateDownloadStatus {
         val p = prefs(context)
         if (p.getInt("version", 0) != info.latestVersionCode || p.getString("url", "") != info.apkUrl) return UpdateDownloadStatus.NONE
+        val reconstructed = apkFile(context, info.latestVersionCode)
+        if (p.contains("delta_metadata") && reconstructed.isFile && verifyDownloadedApk(context, reconstructed, info.latestVersionCode)) return UpdateDownloadStatus.READY
         val id = p.getLong("download_id", -1L)
         if (id <= 0) return UpdateDownloadStatus.NONE
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -126,13 +167,33 @@ internal object StudentUpdateManager {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         val file = apkFile(context, info.latestVersionCode)
                         if (file.exists() && verifyDownloadedApk(context, file, info.latestVersionCode)) {
-                            UpdateDownloadStatus.READY
+                            return@use UpdateDownloadStatus.READY
+                        }
+                        val raw = p.getString("delta_metadata", null)
+                        if (raw != null) {
+                            // Reconstruction and SHA-256 validation must never run on the UI thread.
+                            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                                return@use UpdateDownloadStatus.DOWNLOADING
+                            }
+                            val plan = StudentDeltaUpdate.parse(context, info, raw)
+                            if (plan != null && StudentDeltaUpdate.reconstruct(
+                                    context, plan, patchFile(context, info.latestVersionCode), file
+                                ) && verifyDownloadedApk(context, file, info.latestVersionCode)) {
+                                runCatching { patchFile(context, info.latestVersionCode).delete() }
+                                UpdateDownloadStatus.READY
+                            } else {
+                                runCatching { file.delete() }
+                                fallbackToFull(context, info)
+                            }
                         } else {
                             runCatching { file.delete() }
                             UpdateDownloadStatus.FAILED
                         }
                     }
-                    DownloadManager.STATUS_FAILED -> UpdateDownloadStatus.FAILED
+                    DownloadManager.STATUS_FAILED -> if (p.contains("delta_metadata") &&
+                        android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+                        fallbackToFull(context, info)
+                    } else UpdateDownloadStatus.FAILED
                     DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED, DownloadManager.STATUS_RUNNING -> UpdateDownloadStatus.DOWNLOADING
                     else -> UpdateDownloadStatus.NONE
                 }
@@ -266,8 +327,8 @@ class UpdateDownloadReceiver : BroadcastReceiver() {
         val info = StudentUpdateManager.infoFromPrefs(context) ?: return
         val p = context.getSharedPreferences("student_silent_update", Context.MODE_PRIVATE)
         if (completedId != p.getLong("download_id", -2L)) return
-        if (StudentUpdateManager.status(context, info) == UpdateDownloadStatus.READY) {
-            StudentUpdateManager.notifyReadyOnce(context, info)
-        }
+        // WorkManager performs reconstruction and signature checks off the main
+        // thread, even when the app is closed. It also resumes after process death.
+        StudentUpdateChecks.enqueueFinalize(context, completedId)
     }
 }

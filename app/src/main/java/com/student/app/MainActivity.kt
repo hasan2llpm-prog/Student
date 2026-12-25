@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             kotlinx.coroutines.delay(350)
             val ready = StudentUpdateManager.infoFromPrefs(this@MainActivity) ?: return@launch
-            if (StudentUpdateManager.status(this@MainActivity, ready) == UpdateDownloadStatus.READY) {
+            if (withContext(Dispatchers.IO) { StudentUpdateManager.status(this@MainActivity, ready) } == UpdateDownloadStatus.READY) {
                 StudentUpdateManager.install(this@MainActivity, ready)
             }
         }
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
                 val downloadId = withContext(Dispatchers.IO) {
                     runCatching { StudentUpdateManager.ensureDownload(this@MainActivity, info) }.getOrNull()
                 }
-                var state = StudentUpdateManager.status(this@MainActivity, info)
+                var state = withContext(Dispatchers.IO) { StudentUpdateManager.status(this@MainActivity, info) }
                 when (state) {
                     UpdateDownloadStatus.READY -> {
                         StudentUpdateManager.notifyReadyOnce(this@MainActivity, info)
@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         while (true) {
                             kotlinx.coroutines.delay(1200)
-                            state = StudentUpdateManager.status(this@MainActivity, info)
+                            state = withContext(Dispatchers.IO) { StudentUpdateManager.status(this@MainActivity, info) }
                             when (state) {
                                 UpdateDownloadStatus.READY -> {
                                     StudentUpdateManager.notifyReadyOnce(this@MainActivity, info)
