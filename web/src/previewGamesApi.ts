@@ -2,7 +2,7 @@ import {production,rpc} from './productionClient'
 import type {GameMode,GameQuestion} from './gameQuestions'
 export type MatchStatus='pending'|'active'|'finished'|'declined'|'cancelled'|'expired'
 export type MatchRow={id:string;mode:GameMode;status:MatchStatus;inviter_id:string;invitee_id:string;inviter_name:string;invitee_name:string;inviter_score:number;invitee_score:number;starts_at:string|null;ends_at:string|null;invite_expires_at:string;my_done:boolean;other_done:boolean}
-export type PublicQuestion=Pick<GameQuestion,'prompt'|'options'|'kind'|'seconds'|'letters'|'hint'>&{position:number;audio_word?:string;visual_key?:string}
+export type PublicQuestion=Pick<GameQuestion,'prompt'|'options'|'kind'|'seconds'|'letters'|'hint'>&{position:number;audio_word?:string;visual_key?:string;visual_query?:string}
 export type MatchAnswer={position:number;correct:boolean;word:string;meaning:string;correct_index:number|null;answer:string}
 export type MatchSnapshot=MatchRow&{questions:PublicQuestion[];my_answers:MatchAnswer[]}
 export const matchLobby=()=>rpc<MatchRow[]>('student_preview_game_lobby_v1')

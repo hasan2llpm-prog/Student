@@ -82,7 +82,7 @@ export default function StagingApp(){
  if(!profile&&!navigator.onLine)return <main className="auth-shell"><section className="auth-card"><h1>Student بدون إنترنت</h1><StageVocabulary me={me} offline/><button className="nl-outline" onClick={()=>window.location.reload()}>إعادة المحاولة</button></section></main>
  if(profileLoading&&!profile)return <Wait>جاري تحميل الحساب…</Wait>
  if(!profile?.profile_completed_at||edit)return <ProfileForm me={me!} profile={profile} avatar={avatar} onCancel={profile?.profile_completed_at?()=>setEdit(false):undefined} onLogout={()=>void logoutLab()} onDone={()=>{setEdit(false);void loadProfile();void loadAll()}}/>
- const menu=menuItems(!!access.role)
+ const menu=menuItems(!!access.role,false)
  const title=route==='home'?'Student Lab':(config(route)?.lab_state?config(route)!.name:([...(features),...nav,...menu].find(v=>v.id===route)?.title??'القائمة'))
  let content:ReactNode
  switch(route){

@@ -20,7 +20,7 @@ export async function startOriginalPush(uid:string,action:(id:string)=>void,rece
  const registration=await PushNotifications.addListener('registration',async event=>{
    if(active!==uid||version!==generation)return
    try{const {data}=await production.auth.getSession();if(data.session?.user.id!==uid)throw Error('تعذر تحديد الحساب')
-    await rpc('student_register_push_token',{p_token:event.value,p_user_agent:'Student Capacitor Preview',p_platform:'android'})
+    await rpc('student_register_push_token',{p_token:event.value,p_user_agent:'Student Capacitor Preview',p_platform:'android-fcm'})
     if(active===uid&&version===generation){localStorage.setItem(key(uid),event.value);window.dispatchEvent(new Event('student-original-push-ready'));settle?.()}
    }catch{settle?.(Error('تعذر ربط هذا الهاتف بخادم الإشعارات'))}
  })

@@ -4,6 +4,7 @@ import {ArrowRight,Eye,EyeOff,ShieldCheck,UserRound,MapPin,AtSign,Bell,BookOpen,
 import * as api from './productionClient'
 import OriginalVocabulary,{OriginalVerbs} from './OriginalLearningScreen'
 import OriginalTranslationScreen from './OriginalTranslationScreen'
+import OriginalSettings from './OriginalSettings'
 import StudentChrome,{StudentHome,StudentMenu,ChromeAvatar,features,nav,menuItems,type Route,type Nav} from './StudentChrome'
 import StageNotifications from './StageNotifications'
 import OriginalNoticeTarget from './OriginalNoticeTarget'
@@ -88,6 +89,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'file_reader':content=<ReaderLauncher uid={uid} notice={setNotice} onClose={()=>go('home')} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'game_hub':content=<StageGameHubs kind="challenges" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'entertainment':content=<StageGameHubs kind="entertainment" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
+ case 'settings':content=<OriginalSettings uid={uid} notice={setNotice} onProfile={()=>go('profile')} onAbout={()=>go('about')} onLogout={logout}/>;break
  case 'about':content=<OriginalAbout/>;break
  }
  const selectedFlag=flag(route);if(selectedFlag&&actualState(selectedFlag,now)!=='active'){content=<section className="nl-tool"><h2>{selectedFlag.name}</h2><p>{selectedFlag.message||'سيتوفر قريباً'}</p>{selectedFlag.state==='scheduled'&&selectedFlag.launch_at&&<strong>{countdown(selectedFlag,now)}</strong>}</section>}

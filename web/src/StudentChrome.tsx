@@ -1,13 +1,13 @@
 import type {ReactNode} from 'react'
-import {Home,Search,ShoppingBag,PlaySquare,Send,Menu,ArrowRight,UserRound,Bell,Languages,BookOpen,SpellCheck,Repeat2,Headphones,FileText,Gamepad2,Users,Shield,LogOut,ChevronLeft} from 'lucide-react'
+import {Home,Search,ShoppingBag,PlaySquare,Send,Menu,ArrowRight,UserRound,Bell,Languages,BookOpen,SpellCheck,Repeat2,Headphones,FileText,Gamepad2,Users,Shield,LogOut,ChevronLeft,Settings as SettingsIcon} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 
 // One presentation layer for both the site's Lab and the Android original-account preview.
-export type Route='home'|'search'|'store'|'reels'|'messages'|'menu'|'notifications'|'community'|'profile'|'admin'|'wallet'|'translation'|'vocabulary'|'grammar'|'verbs'|'skills'|'reports'|'rooms'|'file_reader'|'game_hub'|'entertainment'|'ask_ai'|'about'
+export type Route='home'|'search'|'store'|'reels'|'messages'|'menu'|'notifications'|'community'|'profile'|'admin'|'wallet'|'translation'|'vocabulary'|'grammar'|'verbs'|'skills'|'reports'|'rooms'|'file_reader'|'game_hub'|'entertainment'|'ask_ai'|'about'|'settings'
 export type Nav={id:Route;title:string;icon:typeof Home}
 export const features:Nav[]=[{id:'translation',title:'الترجمة',icon:Languages},{id:'vocabulary',title:'المفردات',icon:BookOpen},{id:'grammar',title:'القواعد',icon:SpellCheck},{id:'verbs',title:'الأفعال',icon:Repeat2},{id:'skills',title:'مهارات اللغة',icon:Headphones},{id:'file_reader',title:'قارئ الملفات',icon:FileText},{id:'game_hub',title:'ساحة التحديات',icon:Gamepad2},{id:'entertainment',title:'التسلية التعليمية',icon:Gamepad2}]
 export const nav:Nav[]=[{id:'home',title:'الرئيسية',icon:Home},{id:'search',title:'البحث',icon:Search},{id:'store',title:'المتجر',icon:ShoppingBag},{id:'reels',title:'Reels',icon:PlaySquare},{id:'messages',title:'الرسائل',icon:Send}]
-export const menuItems=(admin:boolean):Nav[]=>[{id:'profile',title:'الملف الشخصي',icon:UserRound},{id:'community',title:'المجتمع',icon:Users},{id:'notifications',title:'الإشعارات',icon:Bell},{id:'about',title:'معلومات التطبيق',icon:BookOpen},...(admin?[{id:'admin' as Route,title:'لوحة الأدمن',icon:Shield}]:[])]
+export const menuItems=(admin:boolean,withSettings=true):Nav[]=>[{id:'profile',title:'الملف الشخصي',icon:UserRound},{id:'community',title:'المجتمع',icon:Users},{id:'notifications',title:'الإشعارات',icon:Bell},...(withSettings?[{id:'settings' as Route,title:'الإعدادات',icon:SettingsIcon}]:[]),{id:'about',title:'معلومات التطبيق',icon:BookOpen},...(admin?[{id:'admin' as Route,title:'لوحة الأدمن',icon:Shield}]:[])]
 export function ChromeAvatar({name,src}:{name:string;src?:string}){return <span className="nl-avatar" style={{background:'#2563eb'}}>{src?<img alt={name} src={src} onError={e=>{e.currentTarget.hidden=true}}/>:name.slice(0,1).toUpperCase()||'S'}</span>}
 type Selection={go:(r:Route)=>void;shown:(r:Route)=>boolean;displayName:(i:Nav)=>string}
 export function StudentHome({stories,ads,suggestions,...selection}:Selection&{stories?:ReactNode;ads?:ReactNode;suggestions?:ReactNode}){return <>{stories}<div className="nl-grid">{features.filter(i=>selection.shown(i.id)).map(i=><button key={i.id} onClick={()=>selection.go(i.id)}><i.icon size={24}/><span>{selection.displayName(i)}</span></button>)}</div>{ads}{suggestions}</>}
