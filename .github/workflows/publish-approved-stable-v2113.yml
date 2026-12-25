@@ -1,0 +1,68 @@
+name: Publish verified Student Stable 2.11.3
+on:
+  workflow_dispatch:
+  push:
+    branches: [stable-personal-v2112]
+    paths:
+      - '.github/workflows/publish-approved-stable-v2113.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-approved-stable-v2113
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/stable-personal-v2112'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '51780910899'
+      BUILD_SHA: 'e58db3a2426630383202098475c3c42ff3168d71'
+      EXPECTED_CERT: 'a0741484437a9fb8f7965e80946c28797e5c3e33584361892d33dfd612a77115'
+      ARTIFACT: 'Student-v2.11.3-stable-signed-candidate'
+      TAG: v2.11.3
+    steps:
+      - name: Wait for exact build to pass every check
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 180); do
+            RUN=$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,workflowName)
+            jq -e --arg sha "$BUILD_SHA" '.headSha == $sha and .workflowName == "Verify signed Student Stable 2.11.3 candidate (artifact only)"' <<< "$RUN"
+            if jq -e '.status == "completed"' <<< "$RUN"; then
+              jq -e '.conclusion == "success"' <<< "$RUN"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Retrieve immutable verified candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN/artifacts" |
+            jq -e --arg sha "$BUILD_SHA" --arg name "$ARTIFACT" --argjson run "$BUILD_RUN" '[.artifacts[] | select(.name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha and (.digest | startswith("sha256:")))] | length == 1'
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" dist/verified-signing-fingerprints.txt
+          grep -E "package: name='com.studentiraq.app' versionCode='54' versionName='2.11.3'" dist/apk-badging.txt
+          printf '%s\n' '{"versionCode":54,"versionName":"2.11.3","apkAsset":"Student-v2.11.3.apk","forceUpdate":true,"minimumVersionCode":54}' > dist/update.json
+      - name: Publish verified Stable APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/Student-v2.11.3.apk dist/SHA256SUMS.txt dist/update.json --repo "$GITHUB_REPOSITORY" --target "$BUILD_SHA" --title "Student 2.11.3 Stable" --notes "إصلاحات المراسلة والقنوات والمجموعات المجانية، لوحة التحكم، الملف الشخصي، الإعجابات، التسلية التعليمية وترتيب أفضل متعلم. تحديث إلزامي بعد اكتمال التحقق من رابط التحميل." --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets,url |
+            jq -e '.isDraft == false and .isPrerelease == false and .tagName == "v2.11.3" and ([.assets[].name] | contains(["Student-v2.11.3.apk","SHA256SUMS.txt","update.json"]))'
+      - name: Verify anonymous download before enabling update elsewhere
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Student-v2.11.3.apk"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "$URL" -o "$RUNNER_TEMP/download.apk"
+          cmp -s dist/Student-v2.11.3.apk "$RUNNER_TEMP/download.apk"
+          echo "Public verified APK available"
