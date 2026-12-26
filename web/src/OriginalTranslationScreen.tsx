@@ -9,7 +9,7 @@ import {detectLanguage,opposite,suggestions,acceptSuggestion,dictionaryWord,tran
 import './original-translation.css'
 import {playStudentSpeech,stopStudentSpeech,disposeStudentSpeech} from './studentSpeech'
 type Accent='american'|'british'
-export default function OriginalTranslationScreen({me,speechEnabled=true,offlineOnly=false,geminiEnabled=false,personalVocabularyEnabled=false}:{me:string;speechEnabled?:boolean;offlineOnly?:boolean;geminiEnabled?:boolean;personalVocabularyEnabled?:boolean}){
+export default function OriginalTranslationScreen({me,speechEnabled=true,offlineOnly=false,geminiEnabled=false,myMemoryEnabled,personalVocabularyEnabled=false}:{me:string;speechEnabled?:boolean;offlineOnly?:boolean;geminiEnabled?:boolean;myMemoryEnabled?:boolean;personalVocabularyEnabled?:boolean}){
  const[input,setInput]=useState(''),[result,setResult]=useState<TranslationResult|null>(null),[mode,setMode]=useState<TranslationMode>(offlineOnly?'offline':'auto'),[sourceOverride,setSourceOverride]=useState<Language|null>(null),[allowMobile,setAllowMobile]=useState(translationMobileData),[modelState,setModelState]=useState<'checking'|'ready'|'waiting'|'error'>(offlineModelReady()?'ready':'checking'),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[info,setInfo]=useState(''),[words,setWords]=useState<Word[]>([]),[accent,setAccent]=useState<Accent>('american'),[rate,setRate]=useState('1'),[speaking,setSpeaking]=useState(false),[card,setCard]=useState<{word:string;text:string;online:boolean;busy:boolean}|null>(null)
  const textField=useRef<HTMLTextAreaElement>(null),alive=useRef(true),epoch=useRef(0),cardEpoch=useRef(0),request=useRef<AbortController|null>(null),debounce=useRef<number|undefined>(undefined),inputRef=useRef(''),compositionRef=useRef(false),submitted=useRef(''),watchdog=useRef<number|undefined>(undefined)
  const [autoTranslate,setAutoTranslate]=useState(false),[composing,setComposing]=useState(false),[saveWords,setSaveWords]=useState(()=>personalAutoSave(me)),[settingsOpen,setSettingsOpen]=useState(false)
@@ -47,14 +47,14 @@ export default function OriginalTranslationScreen({me,speechEnabled=true,offline
   // leave the action button disabled indefinitely.
   watchdog.current=window.setTimeout(()=>{if(owns()){controller.abort();request.current=null;submitted.current='';setBusy(false);setProgress('');setError('استغرقت الترجمة وقتاً طويلاً. أعد المحاولة.')}},raw.length>500?35000:14000)
   try{
-   const translated=await translateOriginal({uid:me,text:raw,source:requestSource,mode:requestMode,allowMobile,geminiEnabled,signal:controller.signal,onFallback:()=>{if(valid())setProgress('جاري الترجمة…')},onProgress:(n,total)=>{if(valid())setProgress(total>1?n+' / '+total:'جاري الترجمة…')}})
+   const translated=await translateOriginal({uid:me,text:raw,source:requestSource,mode:requestMode,allowMobile,geminiEnabled,myMemoryEnabled,signal:controller.signal,onFallback:()=>{if(valid())setProgress('جاري الترجمة…')},onProgress:(n,total)=>{if(valid())setProgress(total>1?n+' / '+total:'جاري الترجمة…')}})
    if(valid()){
     setResult(translated)
     if(personalVocabularyEnabled&&saveWords&&requestSource==='en')void capturePersonalWord(me,raw,translated.answer).then(added=>{if(alive.current&&current===epoch.current&&added)setInfo('تم حفظ الكلمة')}).catch(()=>{})
    }
   }catch{if(valid()){submitted.current='';setError('لم تتوفر ترجمة لهذا النص الآن. حاول مرة أخرى.')}}
   finally{if(owns()){request.current=null;window.clearTimeout(watchdog.current);setBusy(false);setProgress('')}}
- },[me,sourceOverride,mode,offlineOnly,allowMobile,geminiEnabled,personalVocabularyEnabled,saveWords])
+ },[me,sourceOverride,mode,offlineOnly,allowMobile,geminiEnabled,myMemoryEnabled,personalVocabularyEnabled,saveWords])
  // Automatic translation remains optional and never runs mid-composition.
  useEffect(()=>{if(!autoTranslate||composing||!input.trim())return;debounce.current=window.setTimeout(()=>void run(),500);return()=>window.clearTimeout(debounce.current)},[autoTranslate,composing,input,run])
  // Only a real account/mode transition cancels an active request. A realtime

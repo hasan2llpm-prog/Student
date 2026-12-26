@@ -79,8 +79,10 @@ async function providerText(text:string,source:Language,provider:'Gemini'|'MyMem
 }
 /** Ask AI remains separate; text translation never uses the old AI gateway. */
 export async function onlineText(text:string,mode:'ask'='ask',signal?:AbortSignal){const r=await production.functions.invoke('student-ai',{body:{mode,text,prompt:text},signal});if(r.error)throw Error('تعذر الوصول لخدمة السياق.');const answer=String(r.data?.answer??'').trim();if(!answer)throw Error('لم تصل نتيجة.');return answer}
-export async function cachedTranslationFlag(feature:string){try{const rows=await bounded(getStored('preview-flags'),350);if(!Array.isArray(rows))return false;const flag=rows.find(x=>x?.feature_key===feature);return flag?.state==='active'||(flag?.state==='scheduled'&&Number.isFinite(Date.parse(flag.launch_at))&&Date.parse(flag.launch_at)<=Date.now())}catch{return false}}
-export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback,signal,geminiEnabled}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:(reason:string)=>void;signal?:AbortSignal;geminiEnabled?:boolean}):Promise<TranslationResult>{
+async function cachedTranslationStates(){try{const rows=await bounded(getStored('preview-flags'),350);return Array.isArray(rows)?rows:[]}catch{return []}}
+function flagState(rows:any[],feature:string):boolean|undefined{const flag=rows.find(x=>x?.feature_key===feature);return flag?flag.state==='active'||(flag.state==='scheduled'&&Number.isFinite(Date.parse(flag.launch_at))&&Date.parse(flag.launch_at)<=Date.now()):undefined}
+export async function cachedTranslationFlag(feature:string){return !!flagState(await cachedTranslationStates(),feature)}
+export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback,signal,geminiEnabled,myMemoryEnabled}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:(reason:string)=>void;signal?:AbortSignal;geminiEnabled?:boolean;myMemoryEnabled?:boolean}):Promise<TranslationResult>{
  const clean=normalizeTranslationText(text),target=opposite(source);abortCheck(signal);if(!clean||text.length>20000)throw Error('أدخل نصاً بين حرف واحد و20 ألف حرف.')
  const newCached=await bounded(findMyMemory(uid,clean,source,target),250).catch(()=>undefined);abortCheck(signal);if(newCached)return {answer:newCached,engine:'Online',cached:true}
  // Retain original cache entries, including keys made before whitespace normalization.
@@ -89,7 +91,7 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
  const localCached=cache.find(e=>e.key===localKey||e.key===oldLocalKey),onlineCached=cache.find(e=>e.key===onlineKey||e.key===oldOnlineKey)
  const cached=mode==='offline'?localCached||onlineCached:onlineCached||localCached
  if(cached&&validMemoryAnswer(cached.answer))return {answer:cached.answer,engine:cached.engine,cached:true}
- async function dictionary():Promise<TranslationResult|null>{const words=await baselineVocabulary().catch(()=>[]);abortCheck(signal);const q=clean.toLowerCase();const match=source==='en'?words.find(w=>w.word.toLowerCase().split(' / ').includes(q)):words.find(w=>w.meaning_ar.trim()===clean);if(!match)return null;return {answer:source==='en'?match.meaning_ar:match.word,engine:'Dictionary',cached:false}}
+ async function dictionary():Promise<TranslationResult|null>{const [base,overrides]=await Promise.all([baselineVocabulary().catch(()=>[]),bounded(getStored('preview-dictionary-overrides'),100).catch(()=>[])]);const changed=new Map((Array.isArray(overrides)?overrides as Word[]:[]).filter(w=>Number.isFinite(w?.rank)&&typeof w.word==='string'&&typeof w.meaning_ar==='string').map(w=>[w.rank,w]));const words=base.map(w=>({...w,...changed.get(w.rank)}));abortCheck(signal);const q=clean.toLowerCase();const match=source==='en'?words.find(w=>w.word.toLowerCase().split(' / ').includes(q)):words.find(w=>w.meaning_ar.trim()===clean);if(!match)return null;return {answer:source==='en'?match.meaning_ar:match.word,engine:'Dictionary',cached:false}}
  async function local():Promise<TranslationResult>{
   abortCheck(signal);if(!isNative)throw Error('not_native')
   const parts=splitTranslation(clean,4800);let answer=''
@@ -105,7 +107,11 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
   else try{
    // Only enable Gemini when the server-controlled flag is explicitly active. Missing flags fail closed.
    // Reader callers without a prop use the last public flag cache; server independently validates it.
-   const enabled=geminiEnabled??await cachedTranslationFlag('translation_gemini')
+   const states=geminiEnabled===undefined||myMemoryEnabled===undefined?await cachedTranslationStates():[]
+   const enabled=geminiEnabled??flagState(states,'translation_gemini')??false
+   // Explicit disabled state suppresses the secondary provider; if its flag is
+   // missing the server remains the authority. Cache/local translation stays usable.
+   const secondaryEnabled=myMemoryEnabled??flagState(states,'translation_mymemory')??true
    abortCheck(signal)
    const preferred=enabled&&geminiTextFits(clean)
    const primary=async(s?:AbortSignal):Promise<TranslationResult>=>{
@@ -126,7 +132,8 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
    }
    // For single short segments, hedge only when Gemini is slow. Long requests
    // use a sequential fallback to avoid sending duplicate large texts.
-   const result=splitMyMemory(clean).length===1
+   if(!preferred&&!secondaryEnabled)throw Error(remoteMessages.TRANSLATION_DISABLED)
+   const result=!secondaryEnabled?await primary(signal):splitMyMemory(clean).length===1
      ?await fastFreeProvider(preferred,primary,secondary,signal)
      :await chooseFreeProvider(preferred,()=>primary(signal),()=>secondary(signal),signal)
    abortCheck(signal);void saveMyMemory(uid,clean,result.answer,source,target)
