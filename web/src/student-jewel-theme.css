@@ -1,0 +1,167 @@
+/* Student's compact jewel theme. Presentation only: page layout, IME handling,
+ * interaction state, data and all safe-area/scroll budgets remain unchanged. */
+:root[data-student-jewel][data-theme=light]{
+  --student-accent:#975408;--student-surface:#fffefa;--student-soft:#f3f6f6;
+  --student-line:#d4e0e4;--student-text:#172c34;--student-muted:#526b74;
+  --j-bg:#edf3f4;--j-panel:#fffefa;--j-input:#f4f8f8;--j-line:#c7d8dd;
+  --j-primary:#9b5308;--j-on-primary:#fff;--j-accent:#975408;--j-accent-soft:#fff0d9;
+  --j-success:#08735b;--j-success-soft:#e6f6ee;--j-danger:#aa2639;--j-danger-soft:#ffebee;
+  --j-glow:0 2px 8px #324a5412;--j-chip:#e8f1f2;--j-received:#e8f0f2;--j-sent:#dcebef;
+  --bg:var(--j-bg);--surface:var(--j-panel);--surface-2:var(--j-input);--line:var(--j-line);
+  --text:var(--student-text);--muted:var(--student-muted);--blue:var(--j-accent);--blue-soft:var(--j-accent-soft);
+}
+:root[data-student-jewel][data-theme=dark]{
+  --student-accent:#ffb443;--student-surface:#0c1b21;--student-soft:#11252d;
+  --student-line:#2c4550;--student-text:#edf5f6;--student-muted:#9fb3bc;
+  --j-bg:#141a1d;--j-panel:#0c1b21;--j-input:#0e2028;--j-line:#2c4550;
+  --j-primary:#ffab26;--j-on-primary:#221500;--j-accent:#ffb443;--j-accent-soft:#3b2b14;
+  --j-success:#6cdbc0;--j-success-soft:#153830;--j-danger:#ff8e9b;--j-danger-soft:#40212a;
+  --j-glow:0 2px 12px #0004;--j-chip:#19323b;--j-received:#1c3039;--j-sent:#17434b;
+  --bg:var(--j-bg);--surface:var(--j-panel);--surface-2:var(--j-input);--line:var(--j-line);
+  --text:var(--student-text);--muted:var(--student-muted);--blue:var(--j-accent);--blue-soft:var(--j-accent-soft);
+}
+:root[data-student-jewel][data-theme]{
+  color:var(--student-text);background:var(--j-bg);--student-radius:14px;
+  --mint:var(--j-success);--mint-soft:var(--j-success-soft);--orange:var(--j-accent);
+  --shadow:var(--j-glow);
+}
+:root[data-student-jewel][data-theme] body{background:var(--j-bg);color:var(--student-text)}
+:root[data-student-jewel][data-theme] :is(.nl-app,.stage-auth-shell,.pf-full,.mk-full,.student-mobile-auth){
+  --native-blue:var(--j-accent);--blue:var(--j-accent);--blue-soft:var(--j-accent-soft);
+  --surface:var(--j-panel);--surface-2:var(--j-input);--line:var(--j-line);
+  --text:var(--student-text);--muted:var(--student-muted);color:var(--student-text);
+}
+:root[data-student-jewel][data-theme] :is(.nl-app,.student-mobile-auth,.stage-auth-shell,.pf-full,.mk-full){background:var(--j-bg)}
+:root[data-student-jewel][data-theme] :is(.nl-top,.pf-header,.mk-full>header,.sn-header,.sc-list-toolbar){background:var(--j-panel);border-color:var(--j-line);color:var(--student-text)}
+:root[data-student-jewel][data-theme] .nl-bottom{
+  border:1px solid var(--j-line);border-radius:22px 22px 0 0;background:var(--j-panel);
+  box-shadow:0 -3px 10px #0002;
+}
+:root[data-student-jewel][data-theme] .nl-bottom button{color:var(--student-muted)}
+:root[data-student-jewel][data-theme] .nl-bottom .active{color:var(--j-accent)}
+:root[data-student-jewel][data-theme] .nl-bottom .active:before{display:none}
+:root[data-student-jewel][data-theme] .nl-bottom .active svg{
+  box-sizing:content-box;padding:4px;border-radius:9px;background:var(--j-primary);color:var(--j-on-primary);
+  box-shadow:0 0 8px color-mix(in srgb,var(--j-primary) 35%,transparent);
+}
+:root[data-student-jewel][data-theme] .nl-bottom .active span{font-weight:750}
+/* Colored, compact feature cards; no new images or costly animation. */
+:root[data-student-jewel][data-theme] .nl-grid button{
+  --tile-rgb:51 174 203;--tile-ink:#93e9ff;
+  border-color:rgb(var(--tile-rgb)/.7);border-radius:12px;
+  background:linear-gradient(155deg,rgb(var(--tile-rgb)/.27),rgb(var(--tile-rgb)/.05) 80%),var(--j-panel);
+  box-shadow:inset 0 0 9px rgb(var(--tile-rgb)/.24),0 2px 5px #0002;
+  color:var(--tile-ink);
+}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n+1){--tile-rgb:44 167 221;--tile-ink:#8de6ff}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n+2){--tile-rgb:165 93 231;--tile-ink:#e2b9ff}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n+3){--tile-rgb:233 171 57;--tile-ink:#ffe094}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n+4){--tile-rgb:37 192 173;--tile-ink:#98f6df}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n+5){--tile-rgb:227 77 145;--tile-ink:#ffc2da}
+:root[data-student-jewel][data-theme] .nl-grid button:nth-child(6n){--tile-rgb:93 123 231;--tile-ink:#b7c7ff}
+:root[data-student-jewel][data-theme=light] .nl-grid button{color:color-mix(in srgb,rgb(var(--tile-rgb)) 65%,#11222b);box-shadow:inset 0 0 9px rgb(var(--tile-rgb)/.16)}
+:root[data-student-jewel][data-theme] .nl-grid button span{color:var(--student-text)}
+:root[data-student-jewel][data-theme] .nl-grid button:active{filter:brightness(.92)}
+:root[data-student-jewel][data-theme] .nl-rows button i{background:var(--j-accent-soft);color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.nl-profile-link,.nl-rows button,.nl-person,.home-suggestion-card,.home-ad-card){border-color:var(--j-line);background-color:var(--j-panel)}
+:root[data-student-jewel][data-theme] :is(.home-suggestion-card,.home-ad-card){box-shadow:var(--j-glow)}
+:root[data-student-jewel][data-theme] .home-follow:not(.following):not(.requested),
+:root[data-student-jewel][data-theme] .sn-follow-back:not(.following):not(.requested){color:var(--j-on-primary);background:var(--j-primary);border-color:var(--j-primary)}
+/* Consistent readable forms across standalone screens and native WebView.
+   Deliberately exclude checkboxes, radio, file pickers and the chat composer. */
+:root[data-student-jewel][data-theme] :is(.nl-app,.student-mobile-auth,.stage-auth-shell,.pf-full,.mk-full) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),textarea,select){
+  color:var(--student-text);border-color:var(--j-line);caret-color:var(--j-accent);
+}
+:root[data-student-jewel][data-theme] :is(.student-auth-form,.stage-auth-form,.pf-form,.mk-form,.mk-card,.ad-form,.nl-tool,.sc-form,.ss-content,.pf-request,.pf-admin-card) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),textarea,select){
+  border-color:var(--j-line);background:var(--j-input);
+}
+:root[data-student-jewel][data-theme] :is(.student-auth-form,.stage-auth-form,.pf-form,.mk-form,.mk-card,.ad-form,.nl-tool,.sc-form,.ss-content,.pf-request,.pf-admin-card) :is(input,textarea,select):focus{
+  border-color:var(--j-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--j-accent) 18%,transparent);
+}
+:root[data-student-jewel][data-theme] :is(.student-mobile-auth,.nl-app,.pf-full,.mk-full) :is(input,textarea)::placeholder{color:var(--student-muted);opacity:.85}
+:root[data-student-jewel][data-theme] :is(.student-secret,.pf-user-input,.pf-choice-button,.pf-choice-list,.mk-toolbar label,.sc-list-toolbar .sc-search,.sc-picker-search,.sc-search,.ss-search,.os-search,.ed-search,.gh-search,.ad-search,.ad-select,.nl-app .native-search){
+  background:var(--j-input);border:1px solid var(--j-line);color:var(--student-text);
+}
+:root[data-student-jewel][data-theme] :is(.student-secret,.pf-user-input,.mk-toolbar label,.sc-list-toolbar .sc-search,.sc-picker-search,.sc-search,.ss-search,.os-search,.ed-search,.gh-search,.ad-search):focus-within{border-color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.student-secret,.pf-user-input,.mk-toolbar label,.sc-list-toolbar .sc-search,.sc-picker-search,.sc-search,.ss-search,.os-search,.ed-search,.gh-search,.ad-search) input{background:transparent;border:0;box-shadow:none}
+:root[data-student-jewel][data-theme] :is(.nl-primary,.pf-primary,.mk-primary,.mk-plus,.student-auth-submit,.stage-auth-form .nl-primary,.auth-card .nl-primary,.ad-primary,.gh-primary,.ed-primary,.os-confirm:not(.danger),.os-search .os-submit,.sc-new,.sc-form .sc-new,.ss-primary,.dm-round-send,.sr-download,.pl-levels .active){
+  background:var(--j-primary);color:var(--j-on-primary);border-color:var(--j-primary);
+}
+:root[data-student-jewel][data-theme] :is(.nl-outline,.pf-outline,.mk-outline,.ad-text,.ad-paging button,.gh-secondary,.gh-header button,.gh-review button,.gh-listen-main,.tr-suggestions button,.ol-speech button,.os-small,.os-status button){
+  background:var(--j-accent-soft);color:var(--j-accent);border-color:var(--j-line);
+}
+:root[data-student-jewel][data-theme] :is(.pf-danger,.mk-danger,.ss-delete,.nl-account-banner){background:var(--j-danger-soft);color:var(--j-danger)}
+:root[data-student-jewel][data-theme] :is(.student-auth-tabs button[aria-selected=true],.stage-auth-switch button[aria-selected=true],.os-tabs button.active){background:var(--j-primary);color:var(--j-on-primary)}
+:root[data-student-jewel][data-theme] :is(.student-auth-tabs,.student-auth-status,.stage-auth-switch,.student-auth-brand>span,.student-original-link,.pf-lock-note){background:var(--j-accent-soft);color:var(--j-accent);border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] :is(.student-auth-form label,.student-auth-form small,.student-auth-preview,.student-secret button,.pf-form label small,.pf-hero>span:not(.pf-avatar),.pf-photo,.pf-info small,.pf-admin-card small){color:var(--student-muted)}
+:root[data-student-jewel][data-theme] :is(.student-auth-switch,.original-back,.pf-text-button,.pf-symbol,.pf-info .pf-role,.pf-role,.pf-avatar,.pf-icon){color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.pf-role,.pf-avatar,.pf-symbol){background:var(--j-accent-soft)}
+:root[data-student-jewel][data-theme] :is(.pf-page,.pf-fields,.pf-request,.pf-admin-card,.stage-auth-card,.original-profile,.mk-card,.mk-form,.mk-detail,.os-card,.os-dialog,.native-dialog,.ad-card,.gh-score,.gh-lobby,.ed-translate-card,.tr-sheet,.ol-review,.os-detail-card){
+  background:var(--j-panel);color:var(--student-text);border-color:var(--j-line);
+}
+:root[data-student-jewel][data-theme] :is(.pf-info,.pf-hero,.pf-header,.mk-row,.mk-full>header,.gh-review,.gh-person,.gh-lobby-row){border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] .pf-choice-list button[aria-selected=true]{background:var(--j-accent-soft);color:var(--j-accent)}
+:root[data-student-jewel][data-theme] .pf-camera{background:var(--j-primary);color:var(--j-on-primary);border-color:var(--j-panel)}
+:root[data-student-jewel][data-theme] :is(.pf-error,.ad-error){color:var(--j-danger)!important}
+:root[data-student-jewel][data-theme] .pf-form label .pf-success{color:var(--j-success)}
+/* Messaging: keep the stream and input layout intact, but switch every hard-coded
+ * light pane and bubble to the same charcoal/teal theme. */
+:root[data-student-jewel][data-theme] .sc-chat-active{
+  --sc-blue:var(--j-primary);--sc-muted:var(--student-muted)
+}
+:root[data-student-jewel][data-theme] :is(.sc-chat-list,.sc-list-toolbar,.sc-list .sc-row,.sc-chat-active .sc-head,.dm-composer.sc-compose,.sc-chat-active .sc-actions,.dm-reaction-bar,.dm-action-menu,.dm-action-menu button,.dm-options button,.ss-card,.ss-row,.ss-member-row,.ss-circle-button,.ss-save,.ss-action-sheet,.ss-action-sheet>button,.ss-profile-name input,.ss-description,.ss-stat-grid>div){
+  background:var(--j-panel);color:var(--student-text);border-color:var(--j-line);
+}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-stream,.sc-chat-active .dm-stream,.ss-page,.ss-header,.sc-dialog.sc-dialog-full){
+  background:var(--j-bg);color:var(--student-text);
+}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-bubble,.dm-bubble){background:var(--j-received);color:var(--student-text);border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-line.mine .sc-bubble,.dm-line.mine .dm-bubble){background:var(--j-sent);color:var(--student-text);border-color:#3f7882}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-bubble footer,.dm-receipt,.dm-receipt svg,.sc-chat-active .sc-head small,.dm-person small,.dm-date,.sc-row-text small,.sc-row-side small,.ss-caption,.ss-member-row small,.ss-choices label small,.ss-audit-row small,.ss-stat-grid span){color:var(--student-muted)}
+:root[data-student-jewel][data-theme] :is(.dm-person,.dm-person strong,.sc-row-text strong,.sc-chat-active .sc-head .sc-icon,.dm-tool,.ss-contact){color:var(--student-text)}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-file,.sc-chat-active .sc-quote,.dm-quote,.dm-compose-pill,.sc-chat-active .sc-reactions button,.dm-reaction-count button,.dm-emoji-grid button,.ss-transfer select,.ss-stat-grid,.sc-owner-tabs){
+  background:var(--j-chip);color:var(--student-text);border-color:var(--j-line)
+}
+:root[data-student-jewel][data-theme] :is(.sc-chat-active .sc-sender,.dm-sender,.sc-row-text small.sc-preview-media,.sc-row-side small.sc-time-unread,.sc-join,.ss-photo-link,.ss-row-value,.ss-link,.ss-list-link,.ss-stat-grid strong,.ss-audit-row>svg,.ss-member-row .ss-you,.ss-invite-row>svg){color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.sc-tabs button,.sc-owner-tabs button,.ss-search,.sc-picker-search){background:var(--j-input);color:var(--student-muted)}
+:root[data-student-jewel][data-theme] :is(.sc-tabs button[aria-selected=true],.sc-owner-tabs button[aria-selected=true],.sc-picker-person.selected){background:var(--j-accent-soft);color:var(--j-accent);border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] :is(.sc-list-toolbar .sc-icon,.sc-row-side b,.sc-picker-check){background:var(--j-primary);color:var(--j-on-primary)}
+:root[data-student-jewel][data-theme] :is(.dm-document-bubble,.dm-line.mine .dm-document-bubble){background:var(--j-success-soft);color:var(--j-success)}
+:root[data-student-jewel][data-theme] .sc-chat-active .dm-compose-pill textarea{background:transparent;color:var(--student-text);border:0;box-shadow:none}
+:root[data-student-jewel][data-theme=dark] .dm-action-overlay{background:#0008}
+:root[data-student-jewel][data-theme] :is(.dm-action-menu .dm-report,.dm-options .dm-report,.sc-owner-danger .dm-report,.ss-danger){background:var(--j-danger-soft);color:var(--j-danger)}
+/* Market and other tools retain their individual status meanings. */
+:root[data-student-jewel][data-theme] :is(.mk-tabs button,.mk-segment button,.gh-accents button,.tr-modes button,.tr-speech button,.gh-options button){background:var(--j-input);border-color:var(--j-line);color:var(--student-text)}
+:root[data-student-jewel][data-theme] :is(.mk-tabs button.active,.mk-segment button.active,.gh-accents button.active,.tr-modes button[aria-pressed=true],.tr-speech button.selected){background:var(--j-accent-soft);border-color:var(--j-accent);color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.mk-image,.mk-order-icon,.mk-form .mk-picker,.gh-person>span,.gh-mode-buttons button,.gh-letters button,.gh-letters.wheel,.ed-vocab-icon,.ed-soon,.gh-title span,.gh-word-input){background:var(--j-accent-soft);color:var(--j-accent);border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] :is(.mk-price,.mk-card a,.mk-row aside strong,.gh-score b,.gh-wait>svg,.gh-lobby-row>svg,.gh-person>svg,.gh-lobby-row>span,.tr-word,.pl-hero>svg,.sr-translation strong){color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.mk-card small,.mk-detail small,.mk-row small,.mk-empty,.gh-round-num,.gh-question-hint,.gh-review small,.gh-person small,.gh-lobby-row small,.gh-status,.gh-wait p){color:var(--student-muted)}
+:root[data-student-jewel][data-theme] :is(.mk-verify,.gh-mode-buttons button:nth-child(2),.gh-feedback.good,.tr-model-state.ready,.ol-review>header>span,.ol-speech button:first-child){background:var(--j-success-soft);color:var(--j-success);border-color:var(--j-line)}
+:root[data-student-jewel][data-theme] .gh-options button.correct{background:var(--j-success-soft);color:var(--j-success);border-color:var(--j-success)}
+:root[data-student-jewel][data-theme] :is(.gh-options button.wrong,.gh-feedback.bad){background:var(--j-danger-soft);color:var(--j-danger);border-color:var(--j-danger)}
+:root[data-student-jewel][data-theme] .mk-status{background:var(--j-chip);color:var(--student-text)!important}
+:root[data-student-jewel][data-theme] :is(.mk-status.reserved,.mk-status.waiting_payment,.mk-status.paid){background:var(--j-accent-soft);color:var(--j-accent)!important}
+:root[data-student-jewel][data-theme] :is(.mk-status.released,.mk-status.sold,.mk-status.approved){background:var(--j-success-soft);color:var(--j-success)!important}
+:root[data-student-jewel][data-theme] :is(.mk-status.disputed,.mk-status.cancelled,.mk-status.rejected){background:var(--j-danger-soft);color:var(--j-danger)!important}
+:root[data-student-jewel][data-theme] .gh-progress{background:var(--j-line)}
+:root[data-student-jewel][data-theme] .gh-progress span{background:var(--j-primary)}
+:root[data-student-jewel][data-theme] .gh-timer{color:var(--j-accent)}
+/* Admin and notification badges keep semantic hues for recognition. */
+:root[data-student-jewel][data-theme] :is(.ad-avatar,.ad-stat-icon,.ad-badge){background:var(--j-accent-soft);color:var(--j-accent)}
+:root[data-student-jewel][data-theme] :is(.ad-stat-icon.green,.ad-badge.green){background:var(--j-success-soft);color:var(--j-success)}
+:root[data-student-jewel][data-theme] .ad-stat-icon.red{background:var(--j-danger-soft);color:var(--j-danger)}
+:root[data-student-jewel][data-theme] :is(.ad-stat-icon.purple,.ad-badge.purple){background:color-mix(in srgb,#9567de 20%,var(--j-panel));color:#a87ae6}
+:root[data-student-jewel][data-theme] .ad-brand>span{background:var(--j-primary);color:var(--j-on-primary)}
+:root[data-student-jewel][data-theme] :is(.sn-page,.sn-header,.sn-row,.sn-target){background:var(--j-panel);color:var(--student-text)}
+:root[data-student-jewel][data-theme] .sn-row.unread{background:var(--j-chip)}
+:root[data-student-jewel][data-theme] :is(.sn-rich,.sn-rich b,.sn-scroll h2,.sn-icon){color:var(--student-text)}
+:root[data-student-jewel][data-theme] :is(.sn-rich time,.sn-status,.sn-target-person small){color:var(--student-muted)}
+:root[data-student-jewel][data-theme] :is(.sn-more,.sn-test,.sn-message,.sn-target-person>span){background:var(--j-accent-soft);color:var(--j-accent)}
+:root[data-student-jewel][data-theme] .sn-event-icon{border-color:var(--j-panel)}
+:root[data-student-jewel][data-theme] .sn-avatars.stacked .sn-avatar{box-shadow:0 0 0 2px var(--j-panel)}
+/* Leave the reader's own paper/night toggle independent of the app skin:
+ * only its surrounding controls take Student's current theme. */
+:root[data-student-jewel][data-theme] :is(.sr-reader,.sr-reader>header,.sr-translation){background:var(--j-panel);color:var(--student-text)}
+:root[data-student-jewel][data-theme] :is(.sr-reader>header small,.sr-status,.sr-translation small,.sr-translation>button){color:var(--student-muted)}
+:root[data-student-jewel][data-theme] .nl-toast{background:var(--j-panel);color:var(--student-text);border:1px solid var(--j-line);box-shadow:var(--j-glow)}
+:root[data-student-jewel][data-theme] :is(button,a,input,textarea,select):focus-visible{outline-color:var(--j-accent)}

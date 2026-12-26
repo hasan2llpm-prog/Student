@@ -10,6 +10,7 @@ import './styles.css'
 import './native-lab.css'
 import './stage-theme.css'
 import './mobile-shell.css'
+import './student-jewel-theme.css'
 import {initializeMobile,markMobileReady,isStudentRelease} from './mobileRuntime'
 import {applyStoredTheme} from './originalSettingsApi'
 
@@ -36,6 +37,7 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
 }
 
 function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/><OtaReadyNotice/></ReleaseRecoveryGate>:<App/>}
+document.documentElement.dataset.studentJewel='on'
 applyStoredTheme()
 void initializeMobile()
 startTranslationWarmup()

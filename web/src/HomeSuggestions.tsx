@@ -6,7 +6,7 @@ import {changeFollow,followChangeEvent,type FollowChange,type FollowStatus as St
 import './home-suggestions.css'
 
 type Suggestion=VerificationFields&{id:string;full_name:string|null;username:string|null;avatar_url:string|null;is_private:boolean;follow_status:Status;common_reasons:string[]}
-type Props={uid:string;notice:(s:string)=>void;onMessage?:(id:string)=>void|Promise<void>}
+type Props={uid:string;notice:(s:string)=>void;onMessage?:(id:string)=>void|Promise<void>;onProfile?:(id:string)=>void}
 
 function Avatar({person}:{person:Suggestion}){
  const [bad,setBad]=useState(false)
@@ -16,7 +16,7 @@ function Avatar({person}:{person:Suggestion}){
    {src&&!bad?<img src={src} alt="" loading="lazy" onError={()=>setBad(true)}/>:((person.full_name||person.username||'؟').trim()[0]||'؟')}
  </span>
 }
-export default function HomeSuggestions({uid,notice,onMessage}:Props){
+export default function HomeSuggestions({uid,notice,onMessage,onProfile}:Props){
  const [rows,setRows]=useState<Suggestion[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState<Set<string>>(()=>new Set())
  const active=useRef(false),generation=useRef(0),pending=useRef(new Set<string>()),currentUid=useRef(uid)
  currentUid.current=uid
@@ -63,9 +63,11 @@ export default function HomeSuggestions({uid,notice,onMessage}:Props){
    <div className="home-suggestion-list">{rows.map(p=>{
      const name=p.full_name?.trim()||p.username?.trim()||'حساب Student'
      return <article key={p.id} className="home-suggestion-card">
-       <Avatar person={p}/>
-       <strong className="home-suggestion-name" title={name}><span>{name}</span><VerifiedBadge person={p} size={15}/></strong>
-       {p.username&&<small className="home-suggestion-username" dir="ltr">@{p.username.replace(/^@/,'')}</small>}
+       <button type="button" className="home-suggestion-identity" disabled={!onProfile} onClick={()=>onProfile?.(p.id)} aria-label={'فتح الملف الشخصي لـ '+name}>
+         <Avatar person={p}/>
+         <strong className="home-suggestion-name" title={name}><span>{name}</span><VerifiedBadge person={p} size={13}/></strong>
+         {p.username&&<small className="home-suggestion-username" dir="ltr">@{p.username.replace(/^@/,'')}</small>}
+       </button>
        <small className="home-suggestion-reason">{p.is_private?'حساب خاص':p.common_reasons?.[0]||'مقترح لك'}</small>
        <button type="button" className={'home-follow '+p.follow_status} disabled={busy.has(p.id)} onClick={()=>void toggle(p)} aria-label={p.follow_status==='following'?'إلغاء متابعة '+name:p.follow_status==='requested'?'إلغاء طلب متابعة '+name:'متابعة '+name}>
          {p.follow_status==='following'?<Check size={15}/>:p.follow_status==='requested'?<Clock3 size={15}/>:<UserPlus size={15}/>}

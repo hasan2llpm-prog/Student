@@ -1,0 +1,24 @@
+/* Keep the home dashboard compact on both phone and web; never change the
+   input composer, other screens, or global Android safe-area spacing. */
+.nl-home{min-width:0}
+.nl-home .nl-grid{gap:5px;padding:8px}
+.nl-home .nl-grid button{height:auto;min-height:54px;padding:5px 3px;gap:3px;border-radius:10px;justify-content:center}
+.nl-home .nl-grid button>svg{width:20px;height:20px;flex-shrink:0}
+.nl-home .nl-grid button>span{font-size:10.5px;line-height:1.25;font-weight:600}
+.nl-home .home-ads{margin:0 8px 7px}
+.nl-home .home-ad-card{height:clamp(104px,35vw,176px);border-radius:10px}
+.nl-home .home-ad-dots{gap:2px;margin:0}
+.nl-home .home-ad-dots button{height:14px;width:16px}
+.nl-home .nl-stories{padding:7px 8px;gap:7px}
+.nl-home .nl-stories>div{flex-basis:54px;gap:3px}
+.nl-home .nl-story-ring{width:52px;height:52px;padding:2px}
+.nl-home .nl-story-ring .nl-avatar{width:46px;height:46px;border-width:2px;font-size:18px}
+.nl-home .nl-story-add{width:21px;height:21px;top:33px}
+.nl-home .nl-stories span:not(.nl-avatar){max-width:54px;font-size:10px}
+.nl-home-route .nl-top{height:49px;padding-block:3px}
+.nl-home-route .nl-top strong{font-size:17px}
+.nl-home-route .nl-top button>svg{width:21px;height:21px}
+.nl-home-route .nl-bottom{min-height:56px}
+.nl-home-route .nl-bottom button{gap:2px}
+.nl-home-route .nl-bottom button>svg{width:20px;height:20px}
+@media(min-width:760px){.nl-home .nl-grid button{min-height:64px}.nl-home .nl-grid button>span{font-size:12px}}

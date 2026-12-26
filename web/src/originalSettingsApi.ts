@@ -11,7 +11,7 @@ const darkMedia=()=>typeof window!=='undefined'&&typeof window.matchMedia==='fun
 export function getStoredTheme():ThemeMode{
  if(themeChoice)return themeChoice
  try{const value=localStorage.getItem(THEME_KEY);if(value==='light'||value==='dark'||value==='system')return value}catch{}
- return 'system'
+ return 'dark'
 }
 function renderTheme(){
  if(typeof document==='undefined')return

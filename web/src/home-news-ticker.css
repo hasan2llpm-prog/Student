@@ -1,0 +1,15 @@
+/* Absolute position against StudentChrome's fixed bottom navigation keeps the
+   ticker above the navigation and the Android system inset on every screen. */
+.nl-bottom>.home-news-ticker{position:absolute;bottom:calc(100% + 5px);inset-inline:9px;height:36px;display:flex;align-items:center;gap:2px;padding:0 4px;overflow:hidden;background:var(--student-surface);border:1px solid var(--student-line);border-radius:12px;box-shadow:0 3px 9px #1b253218;color:var(--student-text);direction:rtl}
+.nl-has-news .nl-main{padding-bottom:calc(129px + max(0px,var(--mobile-safe-bottom)))}
+.nl-bottom>.home-news-ticker>.home-news-pause{flex:0 0 29px;width:29px;min-width:29px;height:32px;min-height:32px;padding:0;color:var(--student-accent);border:0;border-radius:8px;display:grid;place-items:center;background:var(--student-soft)}
+.home-news-viewport{flex:1;min-width:0;overflow:hidden;direction:ltr;white-space:nowrap}
+.home-news-track{display:flex;width:max-content;direction:ltr;animation:home-news-right 25s linear infinite;will-change:transform}
+.home-news-group{display:flex;align-items:center;justify-content:space-around;gap:12px;padding-inline-end:12px;min-width:min(calc(100vw - 65px),855px);box-sizing:border-box}
+.home-news-item{display:flex;flex:none;gap:12px;align-items:center;font-size:12px;font-weight:600;white-space:nowrap}
+.home-news-item img{height:21px;width:21px;object-fit:contain;border-radius:6px;flex:none}
+@keyframes home-news-right{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+.home-news-paused .home-news-track,.home-news-viewport:focus .home-news-track,.home-news-viewport:hover .home-news-track{animation-play-state:paused}
+.home-news-paused,.home-news-viewport:focus{overflow-x:auto;scrollbar-width:none}
+.keyboard-open .nl-has-news .nl-main{padding-bottom:10px}
+@media(prefers-reduced-motion:reduce){.home-news-track{animation:none!important;transform:none}.home-news-viewport{overflow-x:auto}.home-news-group:nth-child(2){display:none}.nl-bottom>.home-news-ticker>.home-news-pause{display:none}}
