@@ -18,3 +18,11 @@ export async function confirmMissing<T>(next:T[],prior:T[],read:()=>Promise<T[]>
  await new Promise<void>(resolve=>setTimeout(resolve,delay))
  return await read()
 }
+/** Replace successful batches authoritatively; preserve only requested IDs
+ * from a failed transient fetch. Permission failures must pass an empty map. */
+export function mergeConfirmed<T>(before:Record<string,T>,ids:string[],batches:Array<{ids:string[];value:Record<string,T>|null}>):Record<string,T>{
+ const keep=new Set(ids),next:Record<string,T>={}
+ for(const id of ids)if(Object.prototype.hasOwnProperty.call(before,id))next[id]=before[id]
+ for(const batch of batches){if(batch.value===null)continue;for(const id of batch.ids){if(!keep.has(id))continue;if(Object.prototype.hasOwnProperty.call(batch.value,id))next[id]=batch.value[id];else delete next[id]}}
+ return unchanged(before,next)
+}

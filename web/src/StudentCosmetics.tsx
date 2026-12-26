@@ -2,6 +2,7 @@ import {useEffect,useState,useRef,type CSSProperties} from 'react'
 import {Sparkles,ChevronLeft,ArrowRight,Check,LockKeyhole,Palette,RefreshCw,Plus,Archive,Gift,Search,ChevronDown,Type,Eye,EyeOff,Image,Shirt} from 'lucide-react'
 import {StableInput} from './StableField'
 import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
+import {mergeConfirmed} from './stableRefresh'
 import {rpc,production} from './productionClient'
 import {adminError} from './previewAdminApi'
 import {registerMobileBack} from './mobileBack'
@@ -38,12 +39,23 @@ export function CosmeticFrame({decoration,children}:{decoration?:CosmeticDecorat
 
 function NameDecoration({name,decoration}:{name:string;decoration?:CosmeticDecoration}){const n=decoration?.name,s=decoration?.sticker,first=color(n?.color1),second=color(n?.color2),tint=color(s?.color1),tag=s?.sticker&&stickers.includes(s.sticker)?s.sticker:null;const gradient=n?.kind==='gradient'&&!!first&&!!second,style:CSSProperties=gradient?{backgroundImage:'linear-gradient(110deg,'+first+','+second+')',color:first??undefined}:first?{color:first}:{};return <span className="scos-name-wrap"><span className={(gradient?'scos-name-gradient ':'')+'scos-font-'+(decoration?.font&&Object.prototype.hasOwnProperty.call(nameFonts,decoration.font)?decoration.font:'normal')} style={style}>{name}</span>{tag&&tint&&<small className="scos-sticker" style={{'--scos-sticker-color':tint} as CSSProperties} aria-label={'ملصق زينة '+tag}>{tag}</small>}</span>}
 
-// No equipment/XP is inferred locally; permission errors or unavailable RPCs show a plain name.
+// Keep confirmed cosmetic data for still-requested accounts only. Never clear every
+// visible name on a list refresh, and remove data on an authoritative revocation.
 export function useCosmeticNames(ids:(string|null|undefined)[],enabled=true){
- const key=[...new Set(ids.filter((id):id is string=>!!id))].sort().join(','),[map,setMap]=useState<Record<string,CosmeticDecoration>>({});
- useEffect(()=>{let live=true,seq=0;const load=()=>{const token=++seq;if(!enabled||!key){setMap({});return}const list=key.split(',');const chunks:Array<string[]>=[];for(let i=0;i<list.length;i+=100)chunks.push(list.slice(i,i+100));
-   void Promise.all(chunks.map(p_users=>rpc<Record<string,CosmeticDecoration>>('student_cosmetic_names_v1',{p_users}).catch(()=>({})))).then(rows=>{if(live&&token===seq)setMap(Object.assign({},...rows))})
- };setMap({});load();if(enabled){window.addEventListener(changedEvent,load);window.addEventListener('focus',load)}return()=>{live=false;seq++;window.removeEventListener(changedEvent,load);window.removeEventListener('focus',load)}},[key,enabled]);return map
+ const key=[...new Set(ids.filter((id):id is string=>!!id))].sort().join(','),[map,setMap]=useState<Record<string,CosmeticDecoration>>({})
+ useEffect(()=>{let live=true,seq=0;const list=enabled&&key?key.split(','):[]
+  setMap(old=>mergeConfirmed(old,list,[]))
+  const load=()=>{const token=++seq;if(!list.length)return;const chunks:Array<string[]>=[]
+   for(let i=0;i<list.length;i+=100)chunks.push(list.slice(i,i+100))
+   void Promise.all(chunks.map(async p_users=>{
+    try{const value=await rpc<Record<string,CosmeticDecoration>>('student_cosmetic_names_v1',{p_users});return {ids:p_users,value:value??{}}}
+    catch(e){const err=e as {code?:string;message?:string};const denied=err.code==='42501'||err.code==='PGRST301'||/unauthori[sz]ed|permission denied|not authenticated|not allowed/i.test(err.message||'');return {ids:p_users,value:denied?{}:null}}
+   })).then(batches=>{if(live&&token===seq)setMap(old=>mergeConfirmed(old,list,batches))})
+  }
+  load();if(enabled){window.addEventListener(changedEvent,load);window.addEventListener('focus',load)}
+  return()=>{live=false;seq++;window.removeEventListener(changedEvent,load);window.removeEventListener('focus',load)}
+ },[key,enabled])
+ return enabled?map:{}
 }
 function FetchedCosmeticName({userId,name}:{userId:string;name:string}){const map=useCosmeticNames([userId],true);return <NameDecoration name={name} decoration={map[userId]}/>}
 export function CosmeticName({userId,name,decoration,fetch=true,productionMode=true}:{userId:string;name:string;decoration?:CosmeticDecoration;fetch?:boolean;productionMode?:boolean}){
