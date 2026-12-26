@@ -100,7 +100,7 @@ export default function HomeSuggestions({uid,notice,onProfile,requireComplete=tr
        <button type="button" className="home-suggestion-dismiss" aria-label={'إخفاء اقتراح '+name} onClick={()=>dismiss(p.id)}><X size={14}/></button>
        <button type="button" className="home-suggestion-identity" disabled={!onProfile} onClick={()=>onProfile?.(p.id)} aria-label={'فتح الملف الشخصي لـ '+name}>
          <Avatar person={p} strict={requireComplete} onUnavailable={()=>setPhotoReady(old=>{const next={...old};delete next[p.id];return next})} online={navigator.onLine&&Boolean(p.online_until&&Date.parse(p.online_until)>now)}/>
-         <strong className="home-suggestion-name" title={name}><CosmeticName userId={p.id} name={name} decoration={decorations[p.id]} fetch={false}/><VerifiedBadge person={p} size={14}/>{xp[p.id]!==undefined&&<small dir="ltr" className="home-suggestion-level" aria-label={'المستوى '+xp[p.id]}>{xp[p.id]}</small>}</strong>
+         <strong className="home-suggestion-name" title={name}><CosmeticName userId={p.id} name={name} decoration={decorations[p.id]} fetch={false}/><VerifiedBadge person={decorations[p.id]?.verification??p} visible={decorations[p.id]?.verification_visible===true} size={14}/>{xp[p.id]!==undefined&&<small dir="ltr" className="home-suggestion-level" aria-label={'المستوى '+xp[p.id]}>{xp[p.id]}</small>}</strong>
          {p.username&&<small className="home-suggestion-username" dir="ltr">@{p.username.replace(/^@/,'')}</small>}
        </button>
        <small className="home-suggestion-reason">{p.is_private?'حساب خاص':p.common_reasons?.[0]||'مقترح لك'}</small>

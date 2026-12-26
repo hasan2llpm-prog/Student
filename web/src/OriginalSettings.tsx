@@ -2,7 +2,6 @@ import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ArrowRight,Bell,Check,ChevronLeft,Clock3,Headphones,Info,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
-import VerifiedBadge from './VerifiedBadge'
 import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
 import './original-settings.css'
 
@@ -59,7 +58,7 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onSupport
  return <section className="os-page" dir="rtl">
    {page==='blocks'?<>
      <header className="os-subhead"><button type="button" aria-label="رجوع" onClick={()=>setPage('root')} disabled={disabled}><ArrowRight size={21}/></button><strong>الحسابات المحظورة</strong></header>
-     <div className="os-card">{blockError?<div className="os-state"><p>تعذر تحميل الحسابات المحظورة.</p><button type="button" onClick={()=>void loadBlocks()}><RefreshCw size={15}/> إعادة المحاولة</button></div>:blocks===null?<p className="os-state">جارٍ تحميل القائمة…</p>:!blocks.length?<p className="os-state">لا توجد حسابات محظورة.</p>:blocks.map(p=><article className="os-block" key={p.id}><BlockAvatar person={p}/><span className="os-row-text"><strong>{p.name}<VerifiedBadge person={p} size={14}/></strong>{p.username&&<small dir="ltr">@{p.username}</small>}<small>{p.social_blocked&&p.chat_blocked?'المتابعات والمراسلات':p.chat_blocked?'المراسلات':'المتابعات'}</small></span><button className="os-small" type="button" disabled={disabled} onClick={()=>setConfirmation({kind:'unblock',person:p})}>إلغاء الحظر</button></article>)}</div>
+     <div className="os-card">{blockError?<div className="os-state"><p>تعذر تحميل الحسابات المحظورة.</p><button type="button" onClick={()=>void loadBlocks()}><RefreshCw size={15}/> إعادة المحاولة</button></div>:blocks===null?<p className="os-state">جارٍ تحميل القائمة…</p>:!blocks.length?<p className="os-state">لا توجد حسابات محظورة.</p>:blocks.map(p=><article className="os-block" key={p.id}><BlockAvatar person={p}/><span className="os-row-text"><strong>{p.name}</strong>{p.username&&<small dir="ltr">@{p.username}</small>}<small>{p.social_blocked&&p.chat_blocked?'المتابعات والمراسلات':p.chat_blocked?'المراسلات':'المتابعات'}</small></span><button className="os-small" type="button" disabled={disabled} onClick={()=>setConfirmation({kind:'unblock',person:p})}>إلغاء الحظر</button></article>)}</div>
    </>:<>
      <section className="os-group"><h2>الحساب</h2><div className="os-card">
        <Row icon={<UserRound size={19}/>} label="الملف الشخصي" subtitle="عرض وتعديل بيانات حسابك" action={onProfile}/>

@@ -35,3 +35,24 @@
 .scos-font-options{display:grid;border-top:1px solid var(--student-line,#9993);padding:3px}
 .scos-font-options button{border-radius:8px;min-height:42px;justify-content:space-between}.scos-font-options button[aria-pressed=true]{background:var(--student-soft,#8882)}
 .scos-font-options button>span{font-size:14px;line-height:1.9;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scos-font-options button>small{font-size:10px;white-space:nowrap;margin-inline-start:auto;opacity:.8}
+/* Profile-only decoration presentation. No image URLs or user-provided CSS. */
+.scos-avatar-frame{display:inline-grid;place-items:center;border-radius:50%;padding:3px;flex:0 0 auto;vertical-align:middle}
+.scos-avatar-frame>.pf-avatar,.scos-avatar-frame>.nl-avatar{margin:0!important}
+.scos-profile-accent{position:relative;border-radius:16px;padding:2px;background:var(--scos-profile-accent);min-width:0;overflow:hidden}
+.scos-profile-accent>.pf-hero,.scos-profile-accent>.os-detail-card{margin:0!important;border-radius:14px;background:var(--student-card,var(--surface,#172435));position:relative}
+[data-theme=light] .scos-profile-accent>.pf-hero,[data-theme=light] .scos-profile-accent>.os-detail-card{background:var(--student-card,var(--surface,#fff))}
+.scos-demo-avatar{width:32px;height:32px;border-radius:50%;background:var(--surface,#333);color:var(--text,#fff);display:grid;place-items:center}
+.scos-demo-profile{display:flex;align-items:center;gap:4px;border-radius:14px;background:var(--student-card,var(--surface,#303744));padding:6px 8px;font-size:11px}
+.scos-tabs{overflow:auto;scrollbar-width:none}.scos-tabs button{white-space:nowrap;font-size:11px;padding:7px 8px;min-width:max-content}
+.scos-payment-disabled{display:flex;align-items:center;gap:7px;padding:9px;border:1px solid var(--student-line,#9993);border-radius:10px;font-size:12px;opacity:.8}.scos-payment-disabled small{margin-inline-start:auto;white-space:nowrap}
+.scos-profile-tools{padding:5px;border-top:1px solid var(--student-line,#9993);display:grid;gap:7px}
+.scos-profile-manager .scos-visibility{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.scos-visibility>b{grid-column:1/-1;font-size:12px;padding:4px}
+.scos-profile-manager .scos-visibility button{border:1px solid var(--student-line,#9993);border-radius:8px;font-size:11px;min-height:34px;gap:4px;padding:5px}
+.scos-visibility button small{margin-inline-start:auto;font-size:9px;white-space:nowrap;opacity:.7}.scos-visibility button svg{flex-shrink:0}
+.scos-visibility-note{font-size:10px;opacity:.7;padding:2px 4px}
+.scos-owned-list{display:grid;gap:4px}.scos-owned-list article{display:flex;align-items:center;gap:7px;padding:5px;border:1px solid var(--student-line,#9993);border-radius:9px;min-width:0}
+.scos-owned-preview{width:76px;min-width:0;display:grid;place-items:center;font-size:12px;overflow:hidden}.scos-owned-list article>div:nth-child(2){display:grid;flex:1;min-width:0;font-size:12px}.scos-owned-list article>div:nth-child(2) small{font-size:10px;opacity:.75}
+.scos-profile-manager .scos-owned-list article>button{width:auto;flex-shrink:0;font-size:11px;min-height:30px;border-radius:8px;background:var(--student-soft,#8881)}
+.scos-profile-accent>.pf-hero,.scos-profile-accent>.os-detail-card{background-image:linear-gradient(180deg,transparent,transparent);isolation:isolate}
+.scos-profile-accent>.pf-hero::before,.scos-profile-accent>.os-detail-card::before{content:"";position:absolute;inset:0;background:var(--scos-profile-accent);opacity:.10;z-index:-1;pointer-events:none}
