@@ -35,6 +35,7 @@ try{
  click('رمز استعادة من الإدارة')
  await submit({username:'olduser',code:'0123456789abcdef0123456789abcdef',password:'newSecret',confirm:'newSecret'})
  assert.equal(calls.pop()[0],'reset-code')
+ assert.ok(str(render()).includes('تم تغيير كلمة المرور'));click('تسجيل الدخول');click('رمز استعادة من الإدارة');await submit({username:'incomplete@example.invalid',code:'0123456789abcdef0123456789abcdef',password:'newSecret',confirm:'newSecret'});assert.deepEqual(calls.pop(),['reset-code','incomplete@example.invalid','0123456789abcdef0123456789abcdef','newSecret'])
  assert.ok(str(render()).includes('تم تغيير كلمة المرور'))
  click('تسجيل الدخول')
  click('رابط استعادة بالبريد')

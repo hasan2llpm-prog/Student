@@ -235,7 +235,7 @@ final class StudentOtaManager {
             if(meta.getLong("sequence")!=seq||!CHANNEL.equals(meta.getString("channel"))||!context.getPackageName().equals(meta.getString("appId")))throw new SecurityException("bundle identity mismatch");
             File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
             synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
-            updatePhase="ready";notifyReady(meta,seq);return "staged";
+            updatePhase="ready";return "staged";
         }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
         finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase))updatePhase="idle";}
     }

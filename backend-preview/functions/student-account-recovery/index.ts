@@ -17,10 +17,13 @@ Deno.serve(async(req:Request)=>{
   const input=new Uint8Array(bytes);let offset=0;for(const p of chunks){input.set(p,offset);offset+=p.length}
   const data=JSON.parse(new TextDecoder().decode(input));
   const username=typeof data.username==='string'?data.username.trim().replace(/^@/,'').toLowerCase():'',code=typeof data.code==='string'?data.code.replace(/[-\s]/g,'').toLowerCase():'',password=typeof data.password==='string'?data.password:'';
-  if(!/^[a-z0-9_.]{1,64}$/.test(username)||! /^[0-9a-f]{32}$/.test(code)||password.length<8||password.length>128)return result(400,{error:'invalid_input'});
+  const isEmail=username.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(username);
+  if((!isEmail&&!/^[a-z0-9_.]{1,64}$/.test(username))||! /^[0-9a-f]{32}$/.test(code)||password.length<8||password.length>128)return result(400,{error:'invalid_input'});
   const source=(req.headers.get('cf-connecting-ip')||req.headers.get('x-real-ip')||req.headers.get('x-forwarded-for')?.split(',').pop()||'unknown').trim().slice(0,128);
   const ipHash=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(SERVICE+':student-recovery:'+source)));
-  const decision=await rpc('student_username_login_prepare_v1',{p_username:username,p_ip_hash:ipHash});
+  // A fixed-length opaque identifier preserves both per-account and IP throttling for email recovery.
+  const identityKey=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('student-recovery-identifier:'+username)));
+  const decision=await rpc('student_username_login_prepare_v1',{p_username:identityKey,p_ip_hash:ipHash});
   if(!decision.allowed)return result(429,{error:'rate_limit'});
   const uid=await rpc('student_claim_recovery_code_v1',{p_username:username,p_code:code});
   if(typeof uid!=='string'||! /^[0-9a-f-]{36}$/i.test(uid))return result(401,{error:'invalid_code'});

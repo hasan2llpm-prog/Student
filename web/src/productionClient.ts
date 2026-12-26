@@ -44,8 +44,8 @@ export async function signInWithUsername(username:string,password:string){
 export async function recoverWithAdminCode(username:string,code:string,password:string){
  const r=await fetch(PROD_URL+'/functions/v1/student-account-recovery',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({username,code,password}),signal:AbortSignal.timeout(30000)});
  if(r.status===429)throw Error('محاولات كثيرة. انتظر خمس دقائق وحاول مجدداً.');
- if(r.status===401)throw Error('اليوزر أو رمز الاستعادة غير صحيح، أو انتهت صلاحيته.');
- if(r.status===400)throw Error('تحقق من اليوزر والرمز وكلمة المرور.');
+ if(r.status===401)throw Error('اليوزر أو البريد أو رمز الاستعادة غير صحيح، أو انتهت صلاحيته.');
+ if(r.status===400)throw Error('تحقق من اليوزر أو البريد والرمز وكلمة المرور.');
  if(!r.ok)throw Error('تعذرت الاستعادة. اطلب رمزاً جديداً من الإدارة وحاول مجدداً.');
  const result=await r.json();if(result.ok!==true)throw Error('تعذرت الاستعادة.');
 }
