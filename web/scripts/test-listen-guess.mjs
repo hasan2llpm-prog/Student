@@ -39,8 +39,9 @@ export const speechCalls=[];export let fail=false;export const failSpeech=x=>{fa
 export function playStudentSpeech(w,a,r,done,error){speechCalls.push(w);if(fail){error('failed');done();return}setTimeout(done,2)}
 export const disposeStudentSpeech=()=>{},stopStudentSpeech=()=>{};
 `)
-const practice=save(name('practice'),compile('ListenGuessGame.tsx').replace(/from ['"]\.\/listenGuess['"]/g,"from '../src/listenGuess.ts'").replace(/from ['"]\.\/(studentSpeech|vocabularyCache)['"]/g,"from './"+name('stub')+"'"))
-const hub=save(name('hub'),compile('StageGameHubs.tsx').replace(/from ['"]\.\/ListenGuessGame['"]/g,"from './"+name('practice')+"'").replace(/from ['"]\.\/(?!\.listen-guess-)[^'"]+['"]/g,"from './"+name('stub')+"'"))
+const feedback=save(name('feedback'),compile('AnswerPronunciation.tsx').replace(/from ['"]\.\/studentSpeech['"]/g,"from './"+name('stub')+"'"))
+const practice=save(name('practice'),compile('ListenGuessGame.tsx').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/listenGuess['"]/g,"from '../src/listenGuess.ts'").replace(/from ['"]\.\/(studentSpeech|vocabularyCache)['"]/g,"from './"+name('stub')+"'"))
+const hub=save(name('hub'),compile('StageGameHubs.tsx').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/ListenGuessGame['"]/g,"from './"+name('practice')+"'").replace(/from ['"]\.\/(?!\.listen-guess-)[^'"]+['"]/g,"from './"+name('stub')+"'"))
 let root
 try{
  const Game=(await import(hub.href)).default,svc=await import(stub.href)
@@ -60,7 +61,7 @@ try{
  await act(async()=>options.find(b=>b.textContent===correct).click())
  assert.match(document.querySelector('.lg-word').textContent,new RegExp(target));assert.match(document.body.textContent,/إجابة صحيحة/);assert.match(document.querySelector('.lg-word').textContent,new RegExp(correct))
  await act(async()=>new Promise(r=>setTimeout(r,5350)))
- const target2=svc.speechCalls.at(-1);assert.notEqual(target2,target);assert.deepEqual(svc.speechCalls.slice(6),Array(5).fill(target2))
+ const target2=svc.speechCalls.at(-1);assert.notEqual(target2,target);assert.deepEqual(svc.speechCalls.slice(-5),Array(5).fill(target2));assert(svc.speechCalls.slice(6,-5).every(word=>word===target))
  const wrong=[...document.querySelectorAll('.lg-practice .gh-options button')].find(b=>b.textContent!==fakeBank.find(w=>w.word===target2).meaning_ar)
  await act(async()=>wrong.click());assert.match(document.body.textContent,/إجابة غير صحيحة/);assert.match(document.querySelector('.lg-word').textContent,new RegExp(target2))
  const n=svc.speechCalls.length;await act(async()=>byText('إيقاف').click());await act(async()=>new Promise(r=>setTimeout(r,3600)));assert.equal(svc.speechCalls.length,n);assert(!document.querySelector('.lg-practice'))

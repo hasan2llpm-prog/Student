@@ -25,8 +25,9 @@ export async function answerVerifiedBot(id,p,a){logs.push({id,p,a});const correc
  round={...round,status:'finished',position:10,score:0,bot_score:1,question:null,answers:[answer],server_now:new Date().toISOString()};return round}
 export const getVerifiedBot=async()=>round,cancelVerifiedBot=async id=>{logs.push({cancel:id})};
 `)
+const feedback=save(name('feedback'),ts.transpileModule(readFileSync(new URL('../src/AnswerPronunciation.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/from ['"]\.\/studentSpeech['"]/g,"from './"+name('stub')+"'"))
 let code=ts.transpileModule(readFileSync(new URL('../src/StageGameHubs.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText
-code=code.replace(/import ['"]\.\/[^'"]+\.css['"];?\n/g,'').replace(/from ['"]\.\/[^'"]+['"]/g,"from './"+name('stub')+"'")
+code=code.replace(/import ['"]\.\/[^'"]+\.css['"];?\n/g,'').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/(?!\.verified-bot-)[^'"]+['"]/g,"from './"+name('stub')+"'")
 const component=save(name('component'),code)
 let root
 try{
@@ -39,7 +40,7 @@ try{
  assert.equal(svc.logs[0],'start');assert.equal(svc.logs.some(x=>x?.cancel==='verified'),false);assert.match(document.body.textContent,/Question 0/)
  await act(async()=>byText('Right').click())
  assert.deepEqual(svc.logs[1],{id:'verified',p:0,a:'1'})
- await act(async()=>new Promise(r=>setTimeout(r,700)))
+ await act(async()=>new Promise(r=>setTimeout(r,1300)))
  assert.match(document.body.textContent,/حظاً أوفر/);assert.match(document.body.textContent,/server-key/)
  await act(async()=>byText('العودة للألعاب').click())
  await act(async()=>root.render(h(StrictMode,null,h(Game,{...base,flags:[]}))))
