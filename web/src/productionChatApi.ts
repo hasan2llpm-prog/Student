@@ -21,7 +21,7 @@ export async function tick(thread:string,typing:boolean){await Promise.allSettle
 export const markRead=(thread:string,_id:string)=>rpc('student_mark_conversation_read',{p_conversation:thread})
 export const pin=(thread:string,id:string|null)=>rpc('student_pin_chat_beta',{p_kind:'direct',p_thread:thread,p_message:id})
 export const manage=(id:string,operation:'edit'|'delete',body?:string)=>operation==='edit'?rpc('student_edit_message',{p_message:id,p_body:body??''}):rpc('student_delete_message',{p_message:id})
-export const createThread=(kind:ChatKind,title:string,peer:string|null)=>kind==='direct'?rpc<string>('student_start_direct_chat',{p_other_user:peer}):rpc<string>(NEW+'create',{p_kind:kind,p_title:title,p_peer:peer})
+export const createThread=(kind:ChatKind,title:string,peer:string|null)=>kind==='direct'?rpc<string>('student_preview_chat_start_direct_v1',{p_other_user:peer}):rpc<string>(NEW+'create',{p_kind:kind,p_title:title,p_peer:peer})
 export const invite=(thread:string,peer:string)=>rpc(NEW+'member',{p_thread:thread,p_target:peer,p_operation:'invite'})
 export const moderateMember=(thread:string,member:string,operation:'promote'|'demote'|'mute'|'unmute'|'ban'|'unban')=>rpc(NEW+'member',{p_thread:thread,p_target:member,p_operation:operation})
 export const manageThread=(thread:string,operation:'rename'|'leave'|'remove',title?:string,member?:string)=>operation==='leave'?rpc('student_leave_conversation',{p_conversation:thread}):operation==='remove'?rpc(NEW+'member',{p_thread:thread,p_target:member,p_operation:'remove'}):rpc(NEW+'rename',{p_thread:thread,p_title:title})
