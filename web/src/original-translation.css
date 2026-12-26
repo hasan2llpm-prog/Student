@@ -19,3 +19,4 @@
 .tr-preferences{gap:11px;padding:14px;max-height:65dvh}.tr-preferences .tr-data{font-size:13px;padding:6px 2px;min-height:28px}.tr-privacy{font-size:11px;color:var(--student-muted,var(--muted));line-height:1.55}
 .tr-page .ed-output-note{margin:0;padding:5px 8px;font-size:12px;line-height:1.4}
 .tr-page .ed-primary{min-height:40px;padding:8px 10px}.tr-page .ed-translate-card textarea{resize:none}
+.tr-submit{touch-action:manipulation;cursor:pointer;min-height:44px!important;position:relative;z-index:1}

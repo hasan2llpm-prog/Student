@@ -3,10 +3,16 @@ import {Pause,Play} from 'lucide-react'
 import './home-news-ticker.css'
 
 // The editor stores one real headline per line; no empty or synthetic news.
-export const homeNewsItems=(text?:string)=>(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,30)
+export function homeNewsItems(text?:string,activity:readonly string[]=[]){
+ const news=(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).slice(0,30)
+ const wins=activity.slice(0,8),items:string[]=[]
+ // Keep every configured headline and interleave recent wins. Never overwrite admin news.
+ for(let i=0;i<Math.max(news.length,wins.length);i++){if(news[i])items.push(news[i]);if(wins[i])items.push(wins[i])}
+ return items
+}
 
-export default function HomeNewsTicker({text}:{text?:string}){
- const items=homeNewsItems(text),signature=items.join('\n'),group=useRef<HTMLDivElement>(null),[paused,setPaused]=useState(false),[seconds,setSeconds]=useState(25);
+export default function HomeNewsTicker({text,activity}:{text?:string;activity?:readonly string[]}){
+ const items=homeNewsItems(text,activity),signature=items.join('\n'),group=useRef<HTMLDivElement>(null),[paused,setPaused]=useState(false),[seconds,setSeconds]=useState(25);
  useLayoutEffect(()=>{
    const el=group.current;if(!el)return;
    const size=()=>setSeconds(Math.max(12,el.scrollWidth/43));

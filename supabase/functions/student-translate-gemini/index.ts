@@ -16,6 +16,8 @@ const tooLong=()=>fail("TRANSLATION_TOO_LONG","النص طويل. قسّمه إ�
 const unauthorized=()=>fail("UNAUTHORIZED","سجّل الدخول لاستخدام الترجمة الأونلاين.",401);
 let cooldownUntil=0;
 let cooldownRate=false;
+let configReported=false;
+function reportConfig(){if(configReported)return;configReported=true;console.info('STUDENT_GEMINI_CONFIG '+JSON.stringify({keyConfigured:!!Deno.env.get('GEMINI_API_KEY')?.trim(),freeTierConfirmed:Deno.env.get('GEMINI_FREE_TIER_CONFIRMED')==='true'}));}
 
 async function readSmallJson(req:Request):Promise<unknown>{
  if(Number(req.headers.get("content-length")||0)>16384||!req.body)throw Error("invalid_body");
@@ -53,7 +55,7 @@ function candidateText(data:any):{answer:string;blocked:boolean}{
 }
 
 Deno.serve(async(req)=>{
- if(req.method==="OPTIONS")return new Response("ok",{headers:CORS});
+ if(req.method==="OPTIONS"){reportConfig();return new Response("ok",{headers:CORS});}
  if(req.method!=="POST")return fail("METHOD_NOT_ALLOWED","طريقة الطلب غير متاحة.",405);
  const token=(req.headers.get("Authorization")||"").match(/^Bearer\s+(\S+)$/i)?.[1];
  if(!token)return unauthorized();
@@ -69,7 +71,7 @@ Deno.serve(async(req)=>{
   // This is a deliberate fail-closed operator acknowledgement, not an automatic billing check.
   // Configure only after checking that the dedicated Google project remains Free/unbilled.
   const key=Deno.env.get("GEMINI_API_KEY")?.trim();
-  if(!key||Deno.env.get("GEMINI_FREE_TIER_CONFIRMED")!=="true")return disabled();
+  if(!key||Deno.env.get("GEMINI_FREE_TIER_CONFIRMED")!=="true"){reportConfig();return disabled();}
   let body:any;
   try{body=await readSmallJson(req);}catch(_){return fail("TRANSLATION_INVALID_TEXT","أدخل نصاً صالحاً للترجمة.",400);}
   if(!body||typeof body.text!=="string"||!body.text.trim())return fail("TRANSLATION_INVALID_TEXT","أدخل نصاً صالحاً للترجمة.",400);
@@ -80,7 +82,7 @@ Deno.serve(async(req)=>{
   if(cooldownUntil>Date.now())return cooldownRate?rate():unavailable();
   if(signal.aborted)return unavailable();
   const {data:reservation,error:reserveError}=await admin.rpc("student_translation_gemini_reserve_v1",{p_user:identity.user.id,p_chars:chars});
-  if(reserveError||!reservation)return unavailable();
+  if(reserveError||!reservation){console.warn("STUDENT_GEMINI_RESERVATION_ERROR");return unavailable();}
   if(!reservation.allowed){
    if(reservation.reason==="quota")return quota();
    if(reservation.reason==="unauthorized")return unauthorized();
@@ -103,6 +105,7 @@ Deno.serve(async(req)=>{
    cooldownRate=true;cooldownUntil=Date.now()+30000;return rate();
   }
   if(!response.ok||data?.error||!data){
+   console.warn("STUDENT_GEMINI_PROVIDER_STATUS "+response.status);
    if(response.status===404||response.status===503){cooldownRate=false;cooldownUntil=Date.now()+20000;}
    return unavailable();
   }
@@ -112,3 +115,4 @@ Deno.serve(async(req)=>{
   return json({ok:true,answer:parsed.answer,engine:"Gemini"});
  }catch(_){return unavailable();} // Avoid logging auth headers, prompt/body, URL or provider errors.
 });
+

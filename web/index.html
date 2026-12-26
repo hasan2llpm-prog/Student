@@ -7,11 +7,12 @@
     <meta name="description" content="Student Preview — مساحة التعلم والتواصل للطلاب" />
     <title>Student</title>
     <script>
-      // Match the stored interface theme on the very first paint.
+      // Use the same light-default preference as Settings from the first paint.
+      // The v2 key intentionally ignores the pre-OTA51 dark-default preference.
       (function () {
-        var choice = 'dark';
-        try { choice = localStorage.getItem('student-interface-theme-v1') || 'dark'; } catch (_) {}
-        var theme = choice === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (choice === 'light' ? 'light' : 'dark');
+        var choice = 'light';
+        try { choice = localStorage.getItem('student-interface-theme-v2') || 'light'; } catch (_) {}
+        var theme = choice === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (choice === 'dark' ? 'dark' : 'light');
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
       }());

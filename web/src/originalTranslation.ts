@@ -135,7 +135,7 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
   onFallback?.(reason)
  }
  const fallback=mode!=='offline',finish=(r:TranslationResult)=>({...r,fallback,fallbackReason:reason||undefined})
- const exact=await dictionary();if(exact)return finish(exact)
+ const exact=await bounded(dictionary(),900).catch(()=>null);abortCheck(signal);if(exact)return finish(exact)
  if(isNative&&online()&&!prepared)void prepareOfflineModels(allowMobile)
  if(isNative&&(prepared||directions.has(source)||previouslyPrepared()||!preparing))try{return finish(await local())}catch{abortCheck(signal)}
  throw Error(preparing?'جاري تجهيز الترجمة دون إنترنت. حاول بعد قليل.':'لم تتوفر ترجمة لهذا النص الآن. حاول مرة أخرى.')

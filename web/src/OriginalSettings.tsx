@@ -1,11 +1,11 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {ArrowRight,Bell,Check,ChevronLeft,Clock3,Headphones,Info,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
+import {ArrowRight,Bell,Check,ChevronLeft,Clock3,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
 import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
 import './original-settings.css'
 
-type Props={uid:string;notice:(s:string)=>void;onProfile:()=>void;onAbout:()=>void;onSupport?:()=>void;onLogout:()=>void|Promise<void>}
+type Props={uid:string;notice:(s:string)=>void;onProfile:()=>void;onLogout:()=>void|Promise<void>}
 type Confirmation={kind:'logout'|'reset'}|{kind:'unblock';person:BlockedAccount}
 
 function Row({icon,label,subtitle,action,extra,danger=false,disabled=false}:{icon:ReactNode;label:string;subtitle?:string;action?:()=>void;extra?:ReactNode;danger?:boolean;disabled?:boolean}){
@@ -18,7 +18,7 @@ const themes:{value:ThemeMode;title:string;icon:typeof Sun}[]=[{value:'light',ti
 const errorText=(e:unknown,fallback:string)=>e instanceof Error&&/[\u0600-\u06ff]/.test(e.message)?e.message:fallback
 function BlockAvatar({person}:{person:BlockedAccount}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[person.avatar]);return <span className="os-avatar" aria-hidden="true">{person.avatar&&!failed?<img src={person.avatar} alt="" loading="lazy" onError={()=>setFailed(true)}/>:person.name[0]}</span>}
 
-export default function OriginalSettings({uid,notice,onProfile,onAbout,onSupport,onLogout}:Props){
+export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
  const [theme,setTheme]=useState<ThemeMode>(getStoredTheme),[prefs,setPrefs]=useState<AccountPreferences|null>(null),[prefsError,setPrefsError]=useState(false),[phonePush,setPhonePush]=useState<boolean|null>(null),[pushError,setPushError]=useState(false)
  const [page,setPage]=useState<'root'|'blocks'>('root'),[blocks,setBlocks]=useState<BlockedAccount[]|null>(null),[blockError,setBlockError]=useState(false),[busy,setBusy]=useState<string|null>(null),[confirmation,setConfirmation]=useState<Confirmation|null>(null)
  const live=useRef(false),current=useRef(uid),busyRef=useRef(false),generation=useRef(0)
@@ -77,8 +77,7 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onSupport
        <Row icon={<Clock3 size={19}/>} label="تذكير التعلم اليومي" subtitle="تذكيرك بمواصلة الدراسة" extra={prefs?<Switch label="تذكير التعلم اليومي" value={prefs.dailyReminder} disabled={disabled} onChange={saveReminder}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
        {prefsError&&<div className="os-state"><button type="button" onClick={()=>void load()} disabled={disabled}><RefreshCw size={15}/> إعادة تحميل إعدادات الحساب</button></div>}
      </div></section>
-     <section className="os-group"><h2>المساعدة</h2><div className="os-card">
-       {onSupport&&<Row icon={<Headphones size={19}/>} label="الدعم والتواصل" subtitle="واتساب، تلغرام أو محادثة داخل التطبيق" action={onSupport}/>}<Row icon={<Info size={19}/>} label="معلومات التطبيق" subtitle="التحديثات والشروط" action={onAbout}/>
+     <section className="os-group"><h2>الجلسة</h2><div className="os-card">
        <Row icon={<LogOut size={19}/>} label="تسجيل الخروج" action={()=>setConfirmation({kind:'logout'})} danger disabled={disabled}/>
      </div></section>
    </>}

@@ -4,14 +4,16 @@ import {originalPushEnabled,enableOriginalPush,disableOriginalPush} from './orig
 import type {VerificationFields} from './VerifiedBadge'
 
 export type ThemeMode='light'|'dark'|'system'
-const THEME_KEY='student-interface-theme-v1'
+// Reset the legacy dark-default preference once for OTA51. Only a choice
+// made from Settings after this rollout is persisted under the new key.
+const THEME_KEY='student-interface-theme-v2'
 let themeChoice:ThemeMode|undefined
 let bound=false
 const darkMedia=()=>typeof window!=='undefined'&&typeof window.matchMedia==='function'?window.matchMedia('(prefers-color-scheme: dark)'):null
 export function getStoredTheme():ThemeMode{
  if(themeChoice)return themeChoice
  try{const value=localStorage.getItem(THEME_KEY);if(value==='light'||value==='dark'||value==='system')return value}catch{}
- return 'dark'
+ return 'light'
 }
 function renderTheme(){
  if(typeof document==='undefined')return

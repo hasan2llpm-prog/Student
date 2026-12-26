@@ -6,6 +6,7 @@ import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
 import {CosmeticName,useCosmeticNames} from './StudentCosmetics'
 import {changeFollow,followChangeEvent,type FollowChange,type FollowStatus as Status} from './followActions'
 import './home-suggestions.css'
+import {isEducationalBot} from './educationBots'
 
 type Suggestion=VerificationFields&{id:string;full_name:string|null;username:string|null;avatar_url:string|null;is_private:boolean;follow_status:Status;common_reasons:string[];online_until?:string|null}
 type XpRow={user_id:string;level:number}
@@ -111,10 +112,10 @@ export default function HomeSuggestions({uid,notice,onProfile,requireComplete=tr
        <button type="button" className="home-suggestion-dismiss" aria-label={'إخفاء اقتراح '+name} onClick={()=>dismiss(p.id)}><X size={14}/></button>
        <button type="button" className="home-suggestion-identity" disabled={!onProfile} onClick={()=>onProfile?.(p.id)} aria-label={'فتح الملف الشخصي لـ '+name}>
          <Avatar person={p} strict={requireComplete} onUnavailable={()=>setPhotoReady(old=>{const next={...old};delete next[p.id];return next})} online={navigator.onLine&&Boolean(p.online_until&&Date.parse(p.online_until)>now)}/>
-         <strong className="home-suggestion-name" title={name}><CosmeticName userId={p.id} name={name} decoration={decorations[p.id]} fetch={false}/><VerifiedBadge person={decorations[p.id]?.verification??p} visible={decorations[p.id]?.verification_visible===true} size={14}/>{xp[p.id]!==undefined&&<small dir="ltr" className="home-suggestion-level" aria-label={'المستوى '+xp[p.id]}>{xp[p.id]}</small>}</strong>
+         <strong className="home-suggestion-name" title={name}><CosmeticName userId={p.id} name={name} decoration={decorations[p.id]} fetch={false}/><VerifiedBadge person={decorations[p.id]?.verification??p} visible={decorations[p.id]?.verification_visible===true} size={14}/>{!isEducationalBot(p)&&xp[p.id]!==undefined&&<small dir="ltr" className="home-suggestion-level" aria-label={'المستوى '+xp[p.id]}>{xp[p.id]}</small>}</strong>
          {p.username&&<small className="home-suggestion-username" dir="ltr">@{p.username.replace(/^@/,'')}</small>}
        </button>
-       <small className="home-suggestion-reason">{p.is_private?'حساب خاص':p.common_reasons?.[0]||'مقترح لك'}</small>
+       <small className="home-suggestion-reason">{isEducationalBot(p)?'بوت تعليمي آلي':p.is_private?'حساب خاص':p.common_reasons?.[0]||'مقترح لك'}</small>
        <button type="button" className={'home-follow '+p.follow_status} disabled={busy.has(p.id)} onClick={()=>void toggle(p)} aria-label={p.follow_status==='following'?'إلغاء متابعة '+name:p.follow_status==='requested'?'إلغاء طلب متابعة '+name:'متابعة '+name}>
          {p.follow_status==='following'?<Check size={15}/>:p.follow_status==='requested'?<Clock3 size={15}/>:<UserPlus size={15}/>}
          {busy.has(p.id)?'…':p.follow_status==='following'?'تمت المتابعة':p.follow_status==='requested'?'تم الطلب':'متابعة'}

@@ -1,0 +1,9 @@
+// Original deterministic illustrated robot faces. No photos of real people.
+export function makeBotAvatar(slot) {
+ if(!Number.isInteger(slot)||slot<1||slot>50)throw new Error('invalid_slot');
+ const h=(slot*137.508)%360, h2=(h+46)%360;
+ const eye=slot%3, shape=slot%5, accent=slot%2?'#ffffff':'#11283f';
+ const ears=shape%2?`<rect x="16" y="48" width="16" height="28" rx="6"/><rect x="96" y="48" width="16" height="28" rx="6"/>`:`<circle cx="24" cy="61" r="12"/><circle cx="104" cy="61" r="12"/>`;
+ const eyes=eye===0?'<circle cx="48" cy="56" r="6"/><circle cx="80" cy="56" r="6"/>':eye===1?'<rect x="42" y="50" width="12" height="12" rx="3"/><rect x="74" y="50" width="12" height="12" rx="3"/>':'<path d="M42 59 Q48 47 54 59 M74 59 Q80 47 86 59" fill="none" stroke="#14324a" stroke-width="5" stroke-linecap="round"/>';
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Educational robot ${slot}"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="hsl(${h.toFixed(1)} 65% 45%)"/><stop offset="1" stop-color="hsl(${h2.toFixed(1)} 70% 22%)"/></linearGradient></defs><rect width="128" height="128" rx="32" fill="url(#bg)"/><circle cx="64" cy="16" r="5" fill="white"/><path d="M64 21v13" stroke="#fff" stroke-width="4" stroke-linecap="round"/><g fill="#e3eef6">${ears}</g><rect x="30" y="32" width="68" height="62" rx="${11+shape*4}" fill="#f8fbff"/><rect x="38" y="43" width="52" height="29" rx="10" fill="hsl(${h.toFixed(1)} 65% 79%)"/><g fill="#14324a">${eyes}<path d="M55 79h18" fill="none" stroke="#14324a" stroke-width="4" stroke-linecap="round"/></g><rect x="43" y="100" width="42" height="18" rx="9" fill="${accent}"/><text x="64" y="113" text-anchor="middle" fill="${accent==='#ffffff'?'#11283f':'#ffffff'}" font-size="10" font-family="sans-serif" font-weight="bold">BOT ${String(slot).padStart(2,'0')}</text></svg>`;
+}
