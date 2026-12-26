@@ -13,7 +13,7 @@ public class StudentOtaPlugin extends Plugin {
         JSObject out=new JSObject();out.put("ok",StudentOtaManager.get(getContext()).ready(sequence));call.resolve(out);
     }
     @PluginMethod public void info(PluginCall call){
-        StudentOtaManager m=StudentOtaManager.get(getContext());JSObject out=new JSObject();out.put("sequence",m.sequence());out.put("pending",m.pending());call.resolve(out);
+        StudentOtaManager m=StudentOtaManager.get(getContext());JSObject out=new JSObject();out.put("sequence",m.sequence());out.put("pending",m.pending());out.put("phase",m.updatePhase());out.put("downloadedBytes",m.downloadedBytes());out.put("totalBytes",m.totalBytes());call.resolve(out);
     }
     @PluginMethod public void check(PluginCall call){
         StudentOtaManager m=StudentOtaManager.get(getContext());

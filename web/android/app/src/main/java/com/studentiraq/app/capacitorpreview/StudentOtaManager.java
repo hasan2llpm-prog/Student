@@ -44,6 +44,11 @@ final class StudentOtaManager {
     private long launchSequence = -1;
     private File launchPath;
     private long lastCheck;
+    private volatile String updatePhase="idle";
+    private volatile long downloadedBytes=0,totalBytes=0;
+    String updatePhase(){return updatePhase;}
+    long downloadedBytes(){return downloadedBytes;}
+    long totalBytes(){return totalBytes;}
     private StudentOtaManager(Context c) {
         context=c;
         root=new File(c.getFilesDir(),"student-ota-student-v1");
@@ -151,11 +156,12 @@ final class StudentOtaManager {
     }
     private static String hex(byte[] v){StringBuilder b=new StringBuilder(v.length*2);for(byte x:v)b.append(String.format(java.util.Locale.US,"%02x",x&255));return b.toString();}
     private static boolean safePath(String p){if(p.length()<1||p.length()>200||!p.matches("[A-Za-z0-9_.@/+-]+")||p.startsWith("/")||p.endsWith("/"))return false;for(String part:p.split("/"))if(part.isEmpty()||part.equals(".")||part.equals(".."))return false;return true;}
-    private static boolean writeVerified(InputStream input,File dest,String expected,long size)throws Exception{
+    private static boolean writeVerified(InputStream input,File dest,String expected,long size)throws Exception{return writeVerified(input,dest,expected,size,null);}
+    private static boolean writeVerified(InputStream input,File dest,String expected,long size,java.util.function.LongConsumer onBytes)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");long total=0;byte[] buffer=new byte[32768];
         dest.getParentFile().mkdirs();
         try(InputStream in=input;FileOutputStream out=new FileOutputStream(dest)){
-            int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);}out.getFD().sync();
+            int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);if(onBytes!=null)onBytes.accept(total);}out.getFD().sync();
         }
         return total==size&&hex(md.digest()).equals(expected);
     }
@@ -168,21 +174,21 @@ final class StudentOtaManager {
     }
     private void download(String hash,long size,File target)throws Exception{
         File cache=new File(objects,hash);
-        if(copyVerified(cache,target,hash,size)){cache.setLastModified(System.currentTimeMillis());return;}
+        final long completed=downloadedBytes;
         HttpsURLConnection http=connect("objects/"+hash);
         File temporary=new File(objects,hash+".tmp");
         try{
             if(http.getResponseCode()!=200)throw new IOException("asset HTTP "+http.getResponseCode());
-            if(!writeVerified(http.getInputStream(),temporary,hash,size))throw new SecurityException("Update file checksum does not match");
+            if(!writeVerified(http.getInputStream(),temporary,hash,size,received->downloadedBytes=completed+received))throw new SecurityException("Update file checksum does not match");
             if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
             if(!temporary.renameTo(cache))throw new IOException("cache install failed");
-            if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
+            if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");downloadedBytes=completed+size;
         }finally{http.disconnect();temporary.delete();}
     }
     /** Runs on a single worker; all changed files are staged and verified before pointer commit. */
     String check(){ 
         synchronized(this){if(System.currentTimeMillis()-lastCheck<60000)return "wait";lastCheck=System.currentTimeMillis();}
-        File stage=null;
+        File stage=null;downloadedBytes=0;totalBytes=0;updatePhase="checking";
         try{
             byte[] raw=manifest();if(raw==null)return "no-update";
             JSONObject m=verifiedManifest(raw);
@@ -198,18 +204,23 @@ final class StudentOtaManager {
             }
             if(!paths.contains("index.html")||!paths.contains("student-ota-meta.json"))throw new SecurityException("missing update entry");
             stage=new File(bundles,seq+".staging");deleteTree(stage);if(!stage.mkdirs())throw new IOException("cannot create staging");
+            updatePhase="preparing";java.util.List<JSONObject> missing=new java.util.ArrayList<>();java.util.Set<String> missingHashes=new java.util.HashSet<>();long needed=0;
             for(int i=0;i<files.length();i++){
                 JSONObject f=files.getJSONObject(i);String path=f.getString("path"),hash=f.getString("sha256");long bytes=f.getLong("bytes");File target=new File(stage,path);
                 File old=launchPath==null?null:new File(launchPath,path);
                 if(copyVerified(old,target,hash,bytes)||reuseAsset(path,target,hash,bytes))continue;
-                if(target.exists())target.delete();download(hash,bytes,target);
+                File cache=new File(objects,hash);if(copyVerified(cache,target,hash,bytes)){cache.setLastModified(System.currentTimeMillis());continue;}
+                if(target.exists())target.delete();missing.add(f);if(missingHashes.add(hash))needed+=bytes;
             }
+            totalBytes=needed;updatePhase=needed>0?"downloading":"verifying";
+            for(JSONObject f:missing){String hash=f.getString("sha256");long bytes=f.getLong("bytes");File target=new File(stage,f.getString("path"));if(!copyVerified(new File(objects,hash),target,hash,bytes))download(hash,bytes,target);}
+            updatePhase="verifying";
             JSONObject meta=new JSONObject(new String(readFile(new File(stage,"student-ota-meta.json"),8192),StandardCharsets.UTF_8));
             if(meta.getLong("sequence")!=seq||!CHANNEL.equals(meta.getString("channel"))||!context.getPackageName().equals(meta.getString("appId")))throw new SecurityException("bundle identity mismatch");
             File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
             synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
-            return "staged";
+            updatePhase="ready";return "staged";
         }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
-        finally{if(stage!=null)deleteTree(stage);}
+        finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase))updatePhase="idle";}
     }
 }
