@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {Check,Clock3,RefreshCw,UserPlus,Users,X} from 'lucide-react'
+import {unchanged} from './stableRefresh'
 import {production,rpc,imageUrl} from './productionClient'
 import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
 import {CosmeticName,useCosmeticNames} from './StudentCosmetics'
@@ -26,20 +27,30 @@ function Avatar({person,online,onUnavailable,strict}:{person:Suggestion;online:b
 export default function HomeSuggestions({uid,notice,onProfile,requireComplete=true}:Props){
  const [rows,setRows]=useState<Suggestion[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState<Set<string>>(()=>new Set())
  const [dismissals,setDismissals]=useState(()=>({uid,ids:readDismissed(uid)})),[xp,setXp]=useState<Record<string,number>>({}),[now,setNow]=useState(Date.now())
- const [photoReady,setPhotoReady]=useState<Record<string,string>>({});const active=useRef(false),generation=useRef(0),pending=useRef(new Set<string>()),currentUid=useRef(uid)
+ const [photoReady,setPhotoReady]=useState<Record<string,string>>({});const active=useRef(false),generation=useRef(0),pending=useRef(new Set<string>()),currentUid=useRef(uid),readyPhotoRef=useRef(photoReady);readyPhotoRef.current=photoReady
  currentUid.current=uid
  const refresh=useCallback(async()=>{
    const token=++generation.current
    try{
      const next=await rpc<Suggestion[]>('student_preview_follow_suggestions_v1',{p_limit:24})
      if(!active.current||token!==generation.current)return
+     // Preload new complete profiles before replacing the visible batch.
+     // Keep the previous list mounted while network images arrive.
+     const loaded=requireComplete?await Promise.all(next.filter(p=>!!imageUrl(p.avatar_url)&&!!p.full_name?.trim()).slice(0,24).map(p=>new Promise<[string,string]|null>(resolve=>{
+       const src=imageUrl(p.avatar_url);if(!src){resolve(null);return}
+       if(readyPhotoRef.current[p.id]===src){resolve([p.id,src]);return}
+       const img=new Image();let done=false;const finish=(value:[string,string]|null)=>{if(done)return;done=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(value)}
+       const timer=window.setTimeout(()=>finish(null),1400);img.onload=()=>finish(img.naturalWidth?[p.id,src]:null);img.onerror=()=>finish(null);img.src=src;if(img.complete&&img.naturalWidth)finish([p.id,src])
+     }))):[]
+     if(!active.current||token!==generation.current)return
+     setPhotoReady(old=>unchanged(old,{...old,...Object.fromEntries(loaded.filter((v):v is [string,string]=>!!v))}))
      setRows(old=>{
        const oldMap=new Map(old.map(p=>[p.id,p]))
-       return next.map(p=>pending.current.has(p.id)?oldMap.get(p.id)||p:p)
+       return unchanged(old,next.map(p=>pending.current.has(p.id)?oldMap.get(p.id)||p:p))
      })
    }catch{/* Keep any genuine rows already loaded; never fabricate profiles. */}
    finally{if(active.current&&token===generation.current)setLoading(false)}
- },[uid])
+ },[uid,requireComplete])
  useEffect(()=>{
    active.current=true;setRows([]);setPhotoReady({});setLoading(true);setDismissals({uid,ids:readDismissed(uid)});setXp({});pending.current=new Set();setBusy(new Set());void refresh()
    const onFocus=()=>void refresh()
@@ -49,13 +60,13 @@ export default function HomeSuggestions({uid,notice,onProfile,requireComplete=tr
    window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus)
    const sync=(e:Event)=>{const d=(e as CustomEvent<FollowChange>).detail;if(active.current&&d?.me===uid){generation.current++;setRows(old=>old.map(p=>p.id===d.peer?{...p,follow_status:d.status}:p))}}
    window.addEventListener(followChangeEvent,sync)
-   const channel=production.channel('preview-follow-suggestions-'+uid+'-'+Math.random().toString(36).slice(2))
-     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles'},()=>{if(!pending.current.size)void refresh()}).subscribe()
-   return()=>{active.current=false;generation.current++;window.clearInterval(timer);window.clearInterval(clock);window.removeEventListener('offline',connectivity);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener(followChangeEvent,sync);void production.removeChannel(channel)}
+   let profileTimer:number|undefined;const schedule=()=>{if(profileTimer!==undefined||pending.current.size)return;profileTimer=window.setTimeout(()=>{profileTimer=undefined;void refresh()},600)};const channel=production.channel('preview-follow-suggestions-'+uid+'-'+Math.random().toString(36).slice(2))
+     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles'},schedule).subscribe()
+   return()=>{active.current=false;generation.current++;if(profileTimer!==undefined)clearTimeout(profileTimer);window.clearInterval(timer);window.clearInterval(clock);window.removeEventListener('offline',connectivity);window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus);window.removeEventListener(followChangeEvent,sync);void production.removeChannel(channel)}
  },[uid,refresh])
  const dismissed=dismissals.uid===uid?dismissals.ids:[]
  const photoKey=rows.filter(p=>(p.full_name||'').trim().length>=2&&imageUrl(p.avatar_url)).map(p=>p.id+'|'+imageUrl(p.avatar_url)).join('\n')
- useEffect(()=>{if(!requireComplete||!photoKey)return;let live=true;const cancel: (()=>void)[]=[];for(const row of photoKey.split('\n')){const i=row.indexOf('|'),id=row.slice(0,i),src=row.slice(i+1);if(!src)continue;const img=new Image();const timeout=window.setTimeout(()=>{img.onload=null;img.onerror=null},7000);const cleanup=()=>{clearTimeout(timeout);img.onload=null;img.onerror=null};cancel.push(cleanup);img.onload=()=>{cleanup();if(live&&img.naturalWidth>0)setPhotoReady(old=>({...old,[id]:src}))};img.onerror=cleanup;img.src=src}return()=>{live=false;cancel.forEach(f=>f())}},[photoKey,requireComplete,uid])
+ useEffect(()=>{if(!requireComplete||!photoKey)return;let live=true;const cancel: (()=>void)[]=[];for(const row of photoKey.split('\n')){const i=row.indexOf('|'),id=row.slice(0,i),src=row.slice(i+1);if(!src||readyPhotoRef.current[id]===src)continue;const img=new Image();const timeout=window.setTimeout(()=>{img.onload=null;img.onerror=null},7000);const cleanup=()=>{clearTimeout(timeout);img.onload=null;img.onerror=null};cancel.push(cleanup);img.onload=()=>{cleanup();if(live&&img.naturalWidth>0)setPhotoReady(old=>({...old,[id]:src}))};img.onerror=cleanup;img.src=src}return()=>{live=false;cancel.forEach(f=>f())}},[photoKey,requireComplete,uid])
  const visible=dismissals.uid===uid?rows.filter(p=>!dismissed.includes(p.id)&&(!requireComplete||((p.full_name||'').trim().length>=2&&!!imageUrl(p.avatar_url)&&photoReady[p.id]===imageUrl(p.avatar_url)))).slice(0,12):[]
  const batch=visible.map(p=>p.id).sort().join(',')
  const decorations=useCosmeticNames(visible.map(p=>p.id),true)
@@ -67,7 +78,7 @@ export default function HomeSuggestions({uid,notice,onProfile,requireComplete=tr
      const levels:Record<string,number>={}
      for(const item of items||[])if(Number.isInteger(item.level)&&item.level>=0)levels[item.user_id]=item.level
      setXp(levels)
-   }).catch(()=>{if(live)setXp({})})
+   }).catch(()=>{})
    return()=>{live=false}
  },[uid,batch])
  function dismiss(id:string){

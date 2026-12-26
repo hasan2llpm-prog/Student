@@ -27,3 +27,4 @@
 /* Chat scrolls are intentionally synchronous; CSS smooth scrolling would
    restart while the IME or a new message changes the stream height. */
 .sc-chat-active .dm-stream{scroll-behavior:auto}
+.sc-chat{position:relative}.sc-chat>.sc-offline{position:absolute;z-index:5;top:4px;left:50%;transform:translateX(-50%);max-width:90%;border-radius:10px;padding:5px 10px;pointer-events:none;box-shadow:0 2px 7px #0002}

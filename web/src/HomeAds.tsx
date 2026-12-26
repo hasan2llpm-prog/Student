@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {ImagePlus,Plus,Pencil,Eye,EyeOff,X} from 'lucide-react'
 import {production,rpc,imageUrl} from './productionClient'
 import {subscribeAdmin,adminError} from './previewAdminApi'
+import {unchanged} from './stableRefresh'
 import {getStored,putStored} from './vocabularyCache'
 import './home-ads.css'
 
@@ -12,10 +13,32 @@ type Ad={id:string;title:string;image_url:string;image_path:string;link_url:stri
 const active=(a:Ad,now=Date.now())=>a.is_active&&(!a.starts_at||Date.parse(a.starts_at)<=now)&&(!a.ends_at||Date.parse(a.ends_at)>now)
 async function readAds(admin=false){let q=production.from(TABLE).select('id,title,image_url,image_path,link_url,sort_order,is_active,starts_at,ends_at,updated_at').order('sort_order').order('id').limit(100);if(!admin)q=q.eq('is_active',true);const r=await q;if(r.error)throw r.error;return r.data as Ad[]}
 function safeLink(link?:string|null){try{const u=new URL(link||'');return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}}
-function useHomeAds(admin=false){const [rows,setRows]=useState<Ad[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(false),[revision,setRevision]=useState(0);useEffect(()=>{let live=true,fresh=false;if(!admin)void getStored('preview-home-ads').then(x=>{if(live&&!fresh&&Array.isArray(x))setRows(x)}).catch(()=>{});const refresh=()=>{void readAds(admin).then(x=>{if(!live)return;fresh=true;setRows(x);setError(false);if(!admin)void putStored('preview-home-ads',x.filter(a=>active(a))).catch(()=>{})}).catch(()=>{if(live)setError(true)}).finally(()=>{if(live)setLoading(false)})};refresh();const stop=subscribeAdmin(refresh,TABLE);return()=>{live=false;stop()}},[admin,revision]);return {rows,loading,error,refresh:()=>setRevision(r=>r+1)}}
+function useHomeAds(admin=false){const [rows,setRows]=useState<Ad[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(false),[revision,setRevision]=useState(0);useEffect(()=>{let live=true,fresh=false;if(!admin)void getStored('preview-home-ads').then(x=>{if(live&&!fresh&&Array.isArray(x))setRows(x)}).catch(()=>{});const refresh=()=>{void readAds(admin).then(x=>{if(!live)return;fresh=true;setRows(old=>unchanged(old,x));setError(false);if(!admin)void putStored('preview-home-ads',x.filter(a=>active(a))).catch(()=>{})}).catch(()=>{if(live)setError(true)}).finally(()=>{if(live)setLoading(false)})};refresh();const stop=subscribeAdmin(refresh,TABLE);return()=>{live=false;stop()}},[admin,revision]);return {rows,loading,error,refresh:()=>setRevision(r=>r+1)}}
 
 // The same original images are shown without stretching, one card at a time.
-export function HomeAds(){const {rows}=useHomeAds();const [index,setIndex]=useState(0),[bad,setBad]=useState<Set<string>>(()=>new Set()),[visible,setVisible]=useState(true),[now,setNow]=useState(Date.now());const touch=useRef<number|null>(null),root=useRef<HTMLElement>(null);useEffect(()=>{const node=root.current;if(!node||!window.IntersectionObserver)return;const o=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting));o.observe(node);return()=>o.disconnect()},[rows.length]);useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000*30);return()=>clearInterval(timer)},[]);const ads=rows.filter(a=>active(a,now)&&imageUrl(a.image_url)&&!bad.has(a.image_url));const i=ads.length?index%ads.length:0;const current=ads[i];useEffect(()=>{if(ads.length<2||!visible)return;const id=window.setInterval(()=>{if(document.visibilityState==='visible')setIndex(x=>(x+1)%ads.length)},4500);return()=>clearInterval(id)},[ads.length,visible,index]);if(!current)return null;const next=(step:number)=>setIndex((i+step+ads.length)%ads.length);const url=imageUrl(current.image_url);const link=safeLink(current.link_url);return <section ref={root} className="home-ads" aria-label="إعلانات الرئيسية"><div className="home-ad-card" onTouchStart={e=>touch.current=e.touches[0].clientX} onTouchEnd={e=>{if(touch.current===null)return;const dx=e.changedTouches[0].clientX-touch.current;touch.current=null;if(Math.abs(dx)>45)next(dx>0?1:-1)}}>{link?<a href={link} target="_blank" rel="noopener noreferrer"><img key={url} src={url} alt={current.title} onError={()=>setBad(old=>new Set(old).add(url))}/></a>:<img key={url} src={url} alt={current.title} onError={()=>setBad(old=>new Set(old).add(url))}/>}</div>{ads.length>1&&<div className="home-ad-dots">{ads.map((a,n)=><button key={a.id} aria-label={'إعلان '+(n+1)} aria-current={n===i} className={n===i?'active':''} type="button" onClick={()=>setIndex(n)}/>)}</div>}</section>}
+export function HomeAds(){
+ const {rows}=useHomeAds(),[requested,setRequested]=useState<string|null>(null),[shown,setShown]=useState<{id:string;url:string;ratio:number}|null>(null),[bad,setBad]=useState<Set<string>>(()=>new Set()),[visible,setVisible]=useState(true),[now,setNow]=useState(Date.now())
+ const touch=useRef<number|null>(null),root=useRef<HTMLElement>(null)
+ const ads=rows.filter(a=>active(a,now)&&imageUrl(a.image_url)&&!bad.has(imageUrl(a.image_url))),key=ads.map(a=>a.id+':'+imageUrl(a.image_url)).join('|')
+ const candidate=ads.find(a=>a.id===requested)||ads[0],nextUrl=candidate?imageUrl(candidate.image_url):''
+ const current=ads.find(a=>a.id===shown?.id&&imageUrl(a.image_url)===shown.url)
+ useEffect(()=>{const node=root.current;if(!node||!window.IntersectionObserver)return;const o=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting));o.observe(node);return()=>o.disconnect()},[!!current])
+ useEffect(()=>{const t=window.setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(t)},[])
+ useEffect(()=>{if(!candidate||!nextUrl||shown?.id===candidate.id&&shown.url===nextUrl)return
+  let live=true;const img=new Image(),finish=()=>{if(live&&img.naturalWidth&&img.naturalHeight)setShown({id:candidate.id,url:nextUrl,ratio:img.naturalWidth/img.naturalHeight})}
+  img.onload=finish;img.onerror=()=>{if(live)setBad(old=>new Set(old).add(nextUrl))};img.src=nextUrl
+  if(img.complete&&img.naturalWidth)finish()
+  return()=>{live=false;img.onload=img.onerror=null}
+ },[candidate?.id,nextUrl,shown?.id,shown?.url])
+ useEffect(()=>{if(ads.length<2||!visible||!current)return
+  const timer=window.setInterval(()=>{if(document.visibilityState==='visible'){const i=ads.findIndex(a=>a.id===current.id);setRequested(ads[(i+1)%ads.length].id)}},4500)
+  return()=>clearInterval(timer)
+ },[key,visible,current?.id])
+ if(!current||!shown)return null
+ const i=ads.findIndex(a=>a.id===current.id),next=(step:number)=>setRequested(ads[(i+step+ads.length)%ads.length].id),link=safeLink(current.link_url)
+ const photo=<img src={shown.url} alt={current.title} style={{aspectRatio:String(shown.ratio)}}/>
+ return <section ref={root} className="home-ads" aria-label="إعلانات الرئيسية"><div className="home-ad-card" onTouchStart={e=>touch.current=e.touches[0].clientX} onTouchEnd={e=>{if(touch.current===null)return;const dx=e.changedTouches[0].clientX-touch.current;touch.current=null;if(Math.abs(dx)>45)next(dx>0?1:-1)}}>{link?<a href={link} target="_blank" rel="noopener noreferrer">{photo}</a>:photo}</div>{ads.length>1&&<div className="home-ad-dots">{ads.map((a,n)=><button key={a.id} aria-label={'إعلان '+(n+1)} aria-current={a.id===current.id} className={a.id===current.id?'active':''} type="button" onClick={()=>setRequested(a.id)}/>)}</div>}</section>
+}
 
 const localTime=(v?:string|null)=>v?new Date(Date.parse(v)-new Date(v).getTimezoneOffset()*60000).toISOString().slice(0,16):''
 const iso=(v:string)=>v?new Date(v).toISOString():null
