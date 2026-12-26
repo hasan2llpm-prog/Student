@@ -1,0 +1,41 @@
+.student-mobile-auth.sa-screen{padding-inline:16px}
+.sa-content{max-width:420px;gap:12px;padding-top:8px}
+.sa-screen .student-auth-brand{gap:5px;padding:0}
+.sa-screen .student-auth-brand img{width:56px;height:56px}
+.sa-screen .student-auth-brand h1{font-size:23px;margin:0}
+.sa-screen .student-auth-brand>span{font-size:11px}
+.sa-tabs button{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;min-height:43px}
+.sa-panel{display:grid;gap:13px;min-width:0}
+.sa-intro{display:grid;gap:4px;min-width:0}
+.sa-intro h2{font-size:18px;margin:0;color:var(--student-text,#16202e)}
+.sa-intro p,.sa-note p{font-size:12px;line-height:1.65;margin:0;color:var(--student-muted,#426071)}
+.sa-screen .student-auth-form{gap:11px}
+.sa-screen .student-auth-form label{gap:5px}
+.sa-screen .student-auth-form input:not([type=checkbox]){min-height:43px;padding-block:10px}
+.sa-screen .student-auth-submit{min-height:44px;font-size:14px;margin-top:0;width:100%}
+.sa-screen .student-auth-status{overflow-wrap:anywhere}
+.sa-error{border:1px solid #cf546655;background:#fae9ef!important;color:#952d49!important}
+[data-theme=dark] .sa-error{background:#492537!important;color:#ffc6d3!important}
+.sa-recovery{border:1px solid var(--student-line,#dbe4ee);background:var(--student-surface,#fff);border-radius:13px;padding:9px;display:grid;gap:4px}
+.sa-recovery h3{font-size:13px;margin:0 3px 3px;color:var(--student-text,#16202e)}
+.sa-recovery button{display:flex;align-items:center;gap:8px;text-align:start;border:0;background:var(--student-soft,#f5f7f9);color:var(--student-text,#16202e);border-radius:10px;padding:8px;font:inherit;min-height:52px}
+.sa-recovery button>span:last-child{display:grid;gap:3px}
+.sa-recovery b{font-size:12px}.sa-recovery small{font-size:11px;color:var(--student-muted,#426071)}
+.sa-recovery-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:8px;color:var(--student-accent,#1976d2);background:var(--student-surface,#fff)}
+.sa-return{justify-self:start;display:flex;align-items:center;gap:5px;color:var(--student-accent,#1976d2);background:none;border:0;font:inherit;font-size:13px;padding:4px}
+.sa-note,.sa-instructions{background:var(--student-surface,#f5f7f9);border:1px solid var(--student-line,#dbe4ee);padding:9px;border-radius:12px;min-width:0}
+.sa-note b{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--student-text,#16202e);margin-bottom:5px}
+.sa-instructions summary{font-size:12px;font-weight:700;cursor:pointer;color:var(--student-accent,#1976d2)}
+.sa-steps{list-style:none;display:grid;gap:8px;padding:0;margin:8px 0 0}
+.sa-steps li{display:flex;align-items:start;gap:7px;min-width:0}
+.sa-steps li>span{width:21px;height:21px;flex:0 0 21px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--student-soft,#eaf4ff);color:var(--student-accent,#1976d2)}
+.sa-steps li>div{display:grid;gap:2px}.sa-steps b{font-size:12px;color:var(--student-text,#16202e)}.sa-steps small{font-size:11px;line-height:1.55;color:var(--student-muted,#426071)}
+.sa-screen .student-auth-form label.sa-check{display:flex;align-items:start;gap:8px;font-size:12px;line-height:1.6;cursor:pointer}
+.sa-screen .student-auth-form .sa-check input{height:17px;width:17px;min-height:17px;padding:0;flex:0 0 17px;margin:3px 0 0;accent-color:var(--student-accent,#1976d2)}
+.sa-confirm{padding:13px;border-radius:15px;border:1px solid var(--student-line,#dbe4ee);background:var(--student-surface,#fff)}
+.sa-confirm-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:var(--student-soft,#eaf4ff);color:var(--student-accent,#1976d2)}
+.sa-email{overflow-wrap:anywhere;text-align:start;display:block;font-size:13px}
+.sa-screen .student-auth-switch:disabled{opacity:.55}
+.keyboard-open .sa-content{gap:8px;padding-top:2px}
+.keyboard-open .sa-screen .student-auth-brand img{width:40px;height:40px}
+.keyboard-open .sa-screen .student-auth-brand h1{font-size:20px}
