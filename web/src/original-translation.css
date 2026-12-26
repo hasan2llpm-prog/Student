@@ -13,3 +13,9 @@
 .tr-model-state{flex-wrap:wrap;line-height:1.5}
 .tr-model-retry{font:inherit;font-size:12px;color:var(--student-accent);border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:5px 9px;margin-inline-start:auto}
 .tr-model-retry:disabled{opacity:.55}
+.tr-toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.tr-mode-pill{display:flex;align-items:center;gap:7px;min-height:34px;border:1px solid var(--student-line,var(--line));border-radius:11px;padding:6px 10px;background:var(--student-soft,var(--surface-2));color:var(--student-accent,var(--text));font:inherit;font-size:12px;font-weight:650}
+.tr-options-button{min-width:36px;min-height:36px;border-radius:11px}
+.tr-preferences{gap:11px;padding:14px;max-height:65dvh}.tr-preferences .tr-data{font-size:13px;padding:6px 2px;min-height:28px}.tr-privacy{font-size:11px;color:var(--student-muted,var(--muted));line-height:1.55}
+.tr-page .ed-output-note{margin:0;padding:5px 8px;font-size:12px;line-height:1.4}
+.tr-page .ed-primary{min-height:40px;padding:8px 10px}.tr-page .ed-translate-card textarea{resize:none}

@@ -32,3 +32,21 @@ export async function chooseFreeProvider<T>(enabled:boolean,primary:()=>Promise<
  check();const result=await secondary();check();return result
 }
 export function geminiTextFits(text:string){return utf8.encode(text).byteLength<=4000&&[...text].length<=2000}
+
+/** For short requests, grant Gemini the first chance; start the backup only
+ * if the first is slow/unavailable. The first valid response wins. Abort the
+ * other task and do not start a backup after cancellation or a successful primary. */
+export function fastFreeProvider<T>(enabled:boolean,primary:(signal:AbortSignal)=>Promise<T>,secondary:(signal:AbortSignal)=>Promise<T>,parent?:AbortSignal,delay=850):Promise<T>{
+ return new Promise<T>((resolve,reject)=>{
+  const first=new AbortController(),second=new AbortController()
+  let finished=false,startedBackup=false,firstFailed=!enabled,secondFailed=false,timer:ReturnType<typeof setTimeout>|undefined
+  const cleanup=()=>{if(timer!==undefined)clearTimeout(timer);parent?.removeEventListener('abort',cancel);first.abort();second.abort()}
+  const settle=(ok:boolean,result:unknown)=>{if(finished)return;finished=true;cleanup();ok?resolve(result as T):reject(result)}
+  const cancel=()=>settle(false,new DOMException('Aborted','AbortError'))
+  const startBackup=()=>{if(finished||startedBackup)return;startedBackup=true;if(timer!==undefined)clearTimeout(timer);Promise.resolve().then(()=>{if(second.signal.aborted)throw new DOMException('Aborted','AbortError');return secondary(second.signal)}).then(r=>settle(true,r),e=>{secondFailed=true;if(firstFailed)settle(false,e)})}
+  if(parent?.aborted){cancel();return}parent?.addEventListener('abort',cancel,{once:true})
+  if(!enabled){startBackup();return}
+  timer=setTimeout(startBackup,delay)
+  Promise.resolve().then(()=>{if(first.signal.aborted)throw new DOMException('Aborted','AbortError');return primary(first.signal)}).then(r=>settle(true,r),e=>{firstFailed=true;if(secondFailed)settle(false,e);else startBackup()})
+ })
+}
