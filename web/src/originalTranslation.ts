@@ -1,9 +1,11 @@
 import {production} from './productionClient'
+import {normalizeTranslationText,splitMyMemory,validMemoryAnswer,chooseFreeProvider,geminiTextFits} from './myMemoryTranslation'
+import {findMyMemory,saveMyMemory} from './myMemoryCache'
 import {nativeTranslate,isNative} from './mobileRuntime'
 import {baselineVocabulary,getStored,putStored,type Word} from './vocabularyCache'
 export type Language='en'|'ar'
 export type TranslationMode='auto'|'offline'|'online'
-export type TranslationResult={answer:string;engine:'ML Kit'|'Online'|'Dictionary';cached:boolean;fallback?:boolean}
+export type TranslationResult={answer:string;engine:'ML Kit'|'Online'|'Dictionary';provider?:'Gemini'|'MyMemory';cached:boolean;fallback?:boolean;fallbackReason?:string}
 export function detectLanguage(s:string):Language{return /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/u.test(s)?'ar':'en'}
 export function opposite(s:Language):Language{return s==='ar'?'en':'ar'}
 export function splitTranslation(text:string,limit:number){let remaining=text.trim(),parts:{text:string;separator:string}[]=[];while(remaining.length>limit){const sample=remaining.slice(0,limit+1);let boundary=-1;for(const m of sample.matchAll(/\n\s*\n|[.!?؟]\s+|\s+/gu)){const p=(m.index??0)+m[0].length;if(p<=limit&&p>=Math.floor(limit*.65))boundary=p}if(boundary<1)boundary=limit;if(boundary>0&&/[\uD800-\uDBFF]/.test(remaining.charAt(boundary-1)))boundary--;const raw=remaining.slice(0,boundary),tail=raw.match(/\s+$/u)?.[0]??'';parts.push({text:raw.trim(),separator:tail.includes('\n')?'\n\n':' '});remaining=remaining.slice(boundary).trimStart()}if(remaining)parts.push({text:remaining,separator:''});return parts}
@@ -56,51 +58,75 @@ export function startTranslationWarmup(){if(warming||!isNative)return;warming=tr
  const warm=()=>{if(document.visibilityState==='visible'&&online()&&!prepared)void prepareOfflineModels(translationMobileData())}
  window.addEventListener('online',warm);document.addEventListener('visibilitychange',warm);window.setTimeout(warm,2500);window.setInterval(warm,60000)
 }
-/** One deadline for the entire online request, including multiple chunks. Late replies are ignored. */
-export async function withinOnlineDeadline<T>(task:(signal:AbortSignal)=>Promise<T>,ms=ONLINE_DEADLINE_MS):Promise<T>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([task(controller.signal),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('online_timeout'))},ms)})])}finally{if(timer!==undefined)clearTimeout(timer)}}
-export async function onlineText(text:string,mode:'translate'|'ask'='translate',signal?:AbortSignal){const r=await production.functions.invoke('student-ai',{body:{mode,text,prompt:text},signal});if(r.error){const code=(r.error as {context?:Response}).context?.status;if(code===401)throw Error('انتهت جلسة الحساب. سجّل الدخول مرة أخرى.');if(code===429)throw Error('انتهت حصة الترجمة الأونلاين لهذا اليوم.');throw Error('تعذر الوصول لخدمة الترجمة الأونلاين.')}const answer=String(r.data?.answer??'').trim();if(!answer)throw Error('لم تصل نتيجة الترجمة.');return answer}
-export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:()=>void}):Promise<TranslationResult>{
- const clean=text.trim();if(!clean||clean.length>20000)throw Error('أدخل نصاً بين حرف واحد و20 ألف حرف.')
- const [localKey,onlineKey,cache]=await Promise.all([keyFor(source,'offline',clean),keyFor(source,'online',clean),entries(uid)])
- const localCached=localKey?cache.find(e=>e.key===localKey):undefined,onlineCached=onlineKey?cache.find(e=>e.key===onlineKey):undefined
- // The old app displayed previously saved translations immediately, including offline.
- const cached=mode==='online'?onlineCached||localCached:localCached||onlineCached
- if(cached)return {answer:cached.answer,engine:cached.engine,cached:true}
- let localAttempted=false
- const canUseLocal=()=>isNative&&(prepared||directions.has(source)||previouslyPrepared())
- async function dictionary():Promise<TranslationResult|null>{const words=await baselineVocabulary().catch(()=>[]);const q=clean.toLowerCase();const match=source==='en'?words.find(w=>w.word.toLowerCase().split(' / ').includes(q)):words.find(w=>w.meaning_ar.trim()===clean);if(!match)return null;return {answer:source==='en'?match.meaning_ar:match.word,engine:'Dictionary',cached:false}}
+function abortCheck(signal?:AbortSignal){if(signal?.aborted)throw new DOMException('Aborted','AbortError')}
+/** Abort on cancellation or deadline, including when native/network reply arrives late. */
+export async function withinOnlineDeadline<T>(task:(signal:AbortSignal)=>Promise<T>,ms=ONLINE_DEADLINE_MS,parent?:AbortSignal):Promise<T>{
+ abortCheck(parent);const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined
+ let rejectAbort:(reason:unknown)=>void=()=>{};const canceled=new Promise<never>((_,reject)=>{rejectAbort=reject})
+ const cancel=()=>{controller.abort();rejectAbort(new DOMException('Aborted','AbortError'))};parent?.addEventListener('abort',cancel,{once:true})
+ try{return await Promise.race([task(controller.signal),canceled,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('خدمة الترجمة بطيئة الآن.'))},ms)})])}
+ finally{if(timer!==undefined)clearTimeout(timer);parent?.removeEventListener('abort',cancel)}
+}
+const remoteMessages:Record<string,string>={TRANSLATION_QUOTA:'نفدت حصة الترجمة المجانية اليوم.',TRANSLATION_RATE_LIMIT:'طلبات الترجمة كثيرة الآن. حاول لاحقاً.',TRANSLATION_PROVIDER_UNAVAILABLE:'خدمة الترجمة MyMemory غير متاحة الآن.',TRANSLATION_TOO_LONG:'النص يتجاوز حجم طلب الترجمة.',UNAUTHORIZED:'انتهت جلسة الحساب. سجّل الدخول مرة أخرى.',TRANSLATION_INVALID_LANGUAGE:'لغة الترجمة غير مدعومة.',TRANSLATION_DISABLED:'خدمة الترجمة متوقفة حالياً.',TRANSLATION_INVALID_TEXT:'النص غير صالح للترجمة.'}
+async function providerText(text:string,source:Language,provider:'Gemini'|'MyMemory',signal?:AbortSignal){
+ const r=await production.functions.invoke(provider==='Gemini'?'student-translate-gemini':'student-translate',{body:{text,source,target:opposite(source)},signal})
+ abortCheck(signal)
+ let body=r.data
+ if(r.error){const response=(r.error as {context?:Response}).context;try{if(response)body=await response.clone().json()}catch{/* status is sufficient */}
+  throw Error(remoteMessages[String(body?.error??'')]||(response?.status===429?remoteMessages.TRANSLATION_RATE_LIMIT:response?.status===401?remoteMessages.UNAUTHORIZED:remoteMessages.TRANSLATION_PROVIDER_UNAVAILABLE))}
+ if(body?.ok!==true||body?.engine!==provider||!validMemoryAnswer(body.answer))throw Error(remoteMessages[String(body?.error??'')]||remoteMessages.TRANSLATION_PROVIDER_UNAVAILABLE)
+ return body.answer.trim() as string
+}
+/** Ask AI remains separate; text translation never uses the old AI gateway. */
+export async function onlineText(text:string,mode:'ask'='ask',signal?:AbortSignal){const r=await production.functions.invoke('student-ai',{body:{mode,text,prompt:text},signal});if(r.error)throw Error('تعذر الوصول لخدمة السياق.');const answer=String(r.data?.answer??'').trim();if(!answer)throw Error('لم تصل نتيجة.');return answer}
+async function cachedGeminiEnabled(){try{const rows=await bounded(getStored('preview-flags'),350);if(!Array.isArray(rows))return false;const flag=rows.find(x=>x?.feature_key==='translation_gemini');return flag?.state==='active'||(flag?.state==='scheduled'&&Number.isFinite(Date.parse(flag.launch_at))&&Date.parse(flag.launch_at)<=Date.now())}catch{return false}}
+export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback,signal,geminiEnabled}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:(reason:string)=>void;signal?:AbortSignal;geminiEnabled?:boolean}):Promise<TranslationResult>{
+ const clean=normalizeTranslationText(text),target=opposite(source);abortCheck(signal);if(!clean||text.length>20000)throw Error('أدخل نصاً بين حرف واحد و20 ألف حرف.')
+ const newCached=await findMyMemory(uid,clean,source,target);abortCheck(signal);if(newCached)return {answer:newCached,engine:'Online',cached:true}
+ // Retain original cache entries, including keys made before whitespace normalization.
+ const [localKey,onlineKey,oldLocalKey,oldOnlineKey,cache]=await Promise.all([keyFor(source,'offline',clean),keyFor(source,'online',clean),keyFor(source,'offline',text.trim()),keyFor(source,'online',text.trim()),entries(uid)])
+ abortCheck(signal)
+ const localCached=cache.find(e=>e.key===localKey||e.key===oldLocalKey),onlineCached=cache.find(e=>e.key===onlineKey||e.key===oldOnlineKey)
+ const cached=mode==='offline'?localCached||onlineCached:onlineCached||localCached
+ if(cached&&validMemoryAnswer(cached.answer))return {answer:cached.answer,engine:cached.engine,cached:true}
+ async function dictionary():Promise<TranslationResult|null>{const words=await baselineVocabulary().catch(()=>[]);abortCheck(signal);const q=clean.toLowerCase();const match=source==='en'?words.find(w=>w.word.toLowerCase().split(' / ').includes(q)):words.find(w=>w.meaning_ar.trim()===clean);if(!match)return null;return {answer:source==='en'?match.meaning_ar:match.word,engine:'Dictionary',cached:false}}
  async function local():Promise<TranslationResult>{
-  if(!isNative||localAttempted)throw Error('not_native');localAttempted=true
-  const parts=splitTranslation(clean,4800)
-  let answer=''
-  for(let i=0;i<parts.length;i++){onProgress?.(i+1,parts.length);const result=await bounded(nativeTranslate(parts[i].text,source,opposite(source),allowMobile),LOCAL_DEADLINE_MS);if(!result.trim())throw Error('empty_translation');directions.add(source);answer+=result.trim()+parts[i].separator}
+  abortCheck(signal);if(!isNative)throw Error('not_native')
+  const parts=splitTranslation(clean,4800);let answer=''
+  for(let i=0;i<parts.length;i++){abortCheck(signal);onProgress?.(i+1,parts.length);const result=await bounded(nativeTranslate(parts[i].text,source,target,allowMobile),LOCAL_DEADLINE_MS);abortCheck(signal);if(!result.trim())throw Error('empty_translation');directions.add(source);answer+=result.trim()+parts[i].separator}
   if(directions.size===2)setPrepared(true)
   answer=answer.trim();if(localKey)void save(uid,localKey,answer,'ML Kit');return {answer,engine:'ML Kit',cached:false}
  }
- async function remote():Promise<TranslationResult>{
-  if(!online())throw Error('offline')
-  const answer=await withinOnlineDeadline(async signal=>{let translated='';const parts=splitTranslation(clean,6800);for(let i=0;i<parts.length;i++){if(signal.aborted)throw Error('online_timeout');onProgress?.(i+1,parts.length);translated+=(await onlineText(parts[i].text,'translate',signal)).trim()+parts[i].separator}return translated.trim()})
-  if(onlineKey)void save(uid,onlineKey,answer,'Online');return {answer,engine:'Online',cached:false}
+ let reason=''
+ if(mode!=='offline'){
+  if(!online())reason='لا يوجد اتصال بالإنترنت.'
+  else try{
+   // Only enable Gemini when the server-controlled flag is explicitly active. Missing flags fail closed.
+   // Reader callers without a prop use the last public flag cache; server independently validates it.
+   const enabled=geminiEnabled??await cachedGeminiEnabled()
+   abortCheck(signal)
+   return await chooseFreeProvider<TranslationResult>(enabled&&geminiTextFits(clean),async()=>{
+     onProgress?.(1,1)
+     const answer=await withinOnlineDeadline(s=>providerText(clean,source,'Gemini',s),ONLINE_DEADLINE_MS,signal)
+     abortCheck(signal);void saveMyMemory(uid,clean,answer,source,target)
+     return {answer,engine:'Online',provider:'Gemini',cached:false}
+   },async()=>{
+   const parts=splitMyMemory(clean),start=Date.now();let answer=''
+   for(let i=0;i<parts.length;i++){
+    abortCheck(signal);onProgress?.(i+1,parts.length);const part=parts[i];let result=await findMyMemory(uid,part.text,source,target)
+    abortCheck(signal);if(!result){if(Date.now()-start>=30000)throw Error('استغرقت ترجمة النص الطويل وقتاً طويلاً.');result=await withinOnlineDeadline(s=>providerText(part.text,source,'MyMemory',s),ONLINE_DEADLINE_MS,signal);abortCheck(signal);void saveMyMemory(uid,part.text,result,source,target)}
+    answer+=result+part.separator
+   }
+   abortCheck(signal);if(!validMemoryAnswer(answer))throw Error(remoteMessages.TRANSLATION_PROVIDER_UNAVAILABLE)
+   void saveMyMemory(uid,clean,answer,source,target);return {answer:answer.trim(),engine:'Online',provider:'MyMemory',cached:false}
+   },signal)
+  }catch(e){abortCheck(signal);reason=(e as Error).message||remoteMessages.TRANSLATION_PROVIDER_UNAVAILABLE}
+  onFallback?.(reason)
  }
- // Start preparation opportunistically, without waiting for model downloads in the foreground.
+ const fallback=mode!=='offline',finish=(r:TranslationResult)=>({...r,fallback,fallbackReason:reason||undefined})
+ const exact=await dictionary();if(exact)return finish(exact)
  if(isNative&&online()&&!prepared)void prepareOfflineModels(allowMobile)
- if(mode==='auto'){
-  const exact=await dictionary();if(exact)return exact
-  if(canUseLocal()){try{return await local()}catch{/* use the same server only if available */}}
-  if(online()){try{return await remote()}catch{}}
-  onFallback?.()
-  if(isNative&&!preparing&&!localAttempted){try{return {...await local(),fallback:true}}catch{}}
- }else if(mode==='online'){
-  if(online()){try{return await remote()}catch{}}
-  onFallback?.()
-  if(canUseLocal()){try{return {...await local(),fallback:true}}catch{}}
-  const word=await dictionary();if(word)return {...word,fallback:true}
-  if(isNative&&!preparing&&!localAttempted){try{return {...await local(),fallback:true}}catch{}}
- }else{
-  const word=await dictionary();if(word)return word
-  if(canUseLocal()){try{return await local()}catch{}}
-  if(isNative&&!preparing&&!localAttempted){try{return await local()}catch{}}
- }
- throw Error(preparing?'جاري تنزيل نموذج العربية والإنجليزية. يمكنك ترجمة كلمات القاموس الآن، أما الجمل فجرّب بعد انتهاء التنزيل.':'نموذج الترجمة المحلي يحتاج تنزيل مرة واحدة. فعّل الإنترنت واضغط تنزيل النموذج، ثم جرّب الجمل بدون إنترنت.')
+ if(isNative&&(prepared||directions.has(source)||previouslyPrepared()||!preparing))try{return finish(await local())}catch{abortCheck(signal)}
+ throw Error((reason?reason+' ':'')+(preparing?'جاري تنزيل نموذج العربية والإنجليزية. يمكن ترجمة كلمات القاموس الآن، أما الجمل فجرّب بعد انتهاء التنزيل.':'لا توجد ترجمة محلية لهذا النص بعد. نزّل نموذج الترجمة مرة واحدة عبر الإنترنت لتستخدمه دون اتصال.'))
 }
 export async function contextCard(word:string,rows:Word[],online:boolean){const local=dictionaryWord(word,rows);const fallback=local?[local.meaning_ar,local.part_of_speech,local.level].filter(Boolean).join(' · '):'لا توجد بطاقة لهذه الكلمة في القاموس المحلي.';if(!online||!navigator.onLine||!/^[a-z'-]{2,40}$/i.test(word))return {text:fallback,online:false};try{return {text:await withinOnlineDeadline(signal=>onlineText("Give a compact English-learning context card for the English word '"+word+"': Arabic meaning, two synonyms, one American example and one British example, each with Arabic translation. Short lines only.",'ask',signal)),online:true}}catch{return {text:fallback,online:false}}}
