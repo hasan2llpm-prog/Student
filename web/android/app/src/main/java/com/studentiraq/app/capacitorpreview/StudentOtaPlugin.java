@@ -7,7 +7,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name="StudentOta")
 public class StudentOtaPlugin extends Plugin {
     @PluginMethod public void ready(PluginCall call){
-        Long sequence=call.getLong("sequence");
+        Object raw=call.getData().opt("sequence");
+        Long sequence=raw instanceof Number?((Number)raw).longValue():null;
         if(sequence==null){call.reject("إصدار غير صالح");return;}
         JSObject out=new JSObject();out.put("ok",StudentOtaManager.get(getContext()).ready(sequence));call.resolve(out);
     }

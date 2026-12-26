@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StudentOtaPlugin.class);
         registerPlugin(StudentTranslationPlugin.class);
         registerPlugin(StudentSpeechPlugin.class);
+        registerPlugin(StudentApkPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(bridge!=null&&bridge.getWebView()!=null){

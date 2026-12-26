@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Student Preview</string>
-    <string name="title_activity_main">Student Preview</string>
+    <string name="app_name">Student</string>
+    <string name="title_activity_main">Student</string>
     <string name="package_name">com.studentiraq.app.capacitorpreview</string>
     <string name="custom_url_scheme">com.studentiraq.app.capacitorpreview</string>
 </resources>

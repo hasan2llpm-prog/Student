@@ -27,8 +27,8 @@ import java.util.concurrent.Executors;
  * The preview channel is deliberately independent of the legacy Android updater. */
 final class StudentOtaManager {
     private static final String TAG = "StudentOTA";
-    private static final String CHANNEL = "preview";
-    private static final String HOST = "https://raw.githubusercontent.com/hasan2llpm-prog/Student/student-ota-preview/";
+    private static final String CHANNEL = "student";
+    private static final String HOST = "https://raw.githubusercontent.com/hasan2llpm-prog/Student/student-ota-student/";
     private static final byte[] DOMAIN = ("StudentOTA-v1"+Character.toString((char)0)).getBytes(StandardCharsets.UTF_8);
     private static final int MAX_FILES = 3000, MAX_MANIFEST = 768 * 1024;
     private static final long MAX_FILE = 24L * 1024 * 1024, MAX_TOTAL = 80L * 1024 * 1024;
@@ -46,9 +46,9 @@ final class StudentOtaManager {
     private long lastCheck;
     private StudentOtaManager(Context c) {
         context=c;
-        root=new File(c.getFilesDir(),"student-ota-v1");
+        root=new File(c.getFilesDir(),"student-ota-student-v1");
         bundles=new File(root,"bundles"); objects=new File(root,"objects");
-        prefs=c.getSharedPreferences("student_ota_pointer_v1", Context.MODE_PRIVATE);
+        prefs=c.getSharedPreferences("student_ota_pointer_student_v1", Context.MODE_PRIVATE);
         bundles.mkdirs(); objects.mkdirs();
     }
     private long nativeCode() {
@@ -128,7 +128,7 @@ final class StudentOtaManager {
         HttpsURLConnection http=connect("version.json");
         try{int code=http.getResponseCode();if(code==404)return null;if(code!=200)throw new IOException("HTTP "+code);try(InputStream stream=http.getInputStream()){return readBounded(stream,MAX_MANIFEST);}}finally{http.disconnect();}
     }
-    private PublicKey signingPublicKey()throws Exception{
+    PublicKey signingPublicKey()throws Exception{
         PackageManager pm=context.getPackageManager();
         android.content.pm.Signature[] signers;
         if(Build.VERSION.SDK_INT>=28){

@@ -39,7 +39,7 @@ public class StudentMessagingService extends MessagingService {
         int code=id==null?(int)System.currentTimeMillis():id.hashCode();
         PendingIntent pending=PendingIntent.getActivity(this,code,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         String safeTitle=title.substring(0,Math.min(title.length(),120)),safeBody=body.substring(0,Math.min(body.length(),1000));
-        NotificationCompat.Builder builder=new NotificationCompat.Builder(this,channel).setSmallIcon(R.drawable.ic_student_notice).setContentTitle(safeTitle).setContentText(safeBody).setStyle(new NotificationCompat.BigTextStyle().bigText(safeBody)).setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH);
+        NotificationCompat.Builder builder=new NotificationCompat.Builder(this,channel).setSmallIcon(R.drawable.ic_student_notice).setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(),R.mipmap.ic_launcher)).setContentTitle(safeTitle).setContentText(safeBody).setStyle(new NotificationCompat.BigTextStyle().bigText(safeBody)).setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH);
         try{NotificationManagerCompat.from(this).notify(code,builder.build());}catch(SecurityException ignored){}
     }
 }

@@ -50,7 +50,7 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onLogout}
  const savePush=(v:boolean)=>void run('push',async()=>{try{const enabled=await changePhonePush(uid,v);if(live.current&&current.current===uid){setPhonePush(enabled);notice(enabled?'تم ربط إشعارات الهاتف':'تم إيقاف إشعارات هذا الهاتف')}}finally{await loadPush()}},'تعذر تغيير إشعارات الهاتف.')
  const confirm=()=>{const c=confirmation;if(!c||busyRef.current)return;void run('confirm',async()=>{
     if(c.kind==='logout'){setConfirmation(null);await onLogout();return}
-    if(c.kind==='reset'){await sendOwnPasswordReset(uid);if(live.current&&current.current===uid)notice('تم طلب رابط استعادة كلمة المرور. تحقق من بريدك. افتح الرابط في التطبيق الأصلي إن لزم.')}
+    if(c.kind==='reset'){await sendOwnPasswordReset(uid);if(live.current&&current.current===uid)notice('تم طلب رابط استعادة كلمة المرور. تحقق من بريدك. افتح الرابط في تطبيق Student.')}
     if(c.kind==='unblock'){try{await removeOwnBlocks(uid,c.person);if(live.current&&current.current===uid)notice('تم إلغاء الحظر.')}finally{await loadBlocks()}}
     if(live.current&&current.current===uid)setConfirmation(null)
  },'تعذر تنفيذ الطلب. حاول مجدداً.')}

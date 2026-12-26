@@ -1,11 +1,14 @@
 import { Component, StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './StagingApp'
+import OriginalAccountPreview from './OriginalAccountPreview'
+import ReleaseRecoveryGate from './ReleaseRecoveryGate'
+import ApkUpdatePanel from './ApkUpdatePanel'
 import './styles.css'
 import './native-lab.css'
 import './stage-theme.css'
 import './mobile-shell.css'
-import {initializeMobile,markMobileReady} from './mobileRuntime'
+import {initializeMobile,markMobileReady,isStudentRelease} from './mobileRuntime'
 import {applyStoredTheme} from './originalSettingsApi'
 
 // A rendering failure must never leave a student facing a blank page.
@@ -30,7 +33,7 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
   }
 }
 
-function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return <App/>}
+function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/></ReleaseRecoveryGate>:<App/>}
 applyStoredTheme()
 void initializeMobile()
 createRoot(document.getElementById('root')!).render(

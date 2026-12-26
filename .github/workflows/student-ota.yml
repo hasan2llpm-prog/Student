@@ -1,0 +1,61 @@
+name: Student Silent OTA Release
+on:
+  push:
+    branches: [capacitor-student-ota-source]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: student-release-ota
+  cancel-in-progress: false
+jobs:
+  publish-student:
+    if: github.ref == 'refs/heads/capacitor-student-ota-source'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build web assets only
+        working-directory: web
+        run: |
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+          pnpm build:mobile
+      - name: Sign and publish content-addressed Student files
+        env:
+          KEYSTORE_B64: ${{ secrets.STUDENT_KEYSTORE_B64 }}
+          STUDENT_KEYSTORE_PASSWORD: ${{ secrets.STUDENT_KEYSTORE_PASSWORD }}
+          STUDENT_KEY_ALIAS: ${{ secrets.STUDENT_KEY_ALIAS }}
+          STUDENT_KEY_PASSWORD: ${{ secrets.STUDENT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$STUDENT_KEYSTORE_PASSWORD" && test -n "$STUDENT_KEY_ALIAS" && test -n "$STUDENT_KEY_PASSWORD"
+          export STUDENT_KEYSTORE_PATH="$RUNNER_TEMP/ota-signing.jks"
+          trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
+          (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$STUDENT_KEYSTORE_PATH")
+          unset KEYSTORE_B64
+          git config user.name "Student OTA"
+          git config user.email "actions@users.noreply.github.com"
+          DEST="$RUNNER_TEMP/student-ota-student"
+          if git ls-remote --exit-code --heads origin student-ota-student >/dev/null 2>&1; then
+            git fetch --depth=1 origin student-ota-student:refs/remotes/origin/student-ota-student
+            git worktree add -B student-ota-student "$DEST" origin/student-ota-student
+          else
+            git worktree add --detach "$DEST" HEAD
+            git -C "$DEST" checkout --orphan student-ota-student
+            git -C "$DEST" rm -rf .
+          fi
+          cd "$GITHUB_WORKSPACE/web"
+          node scripts/publish-ota.mjs "$DEST"
+          git -C "$DEST" add version.json objects/
+          git -C "$DEST" commit -m "Publish signed Student Student OTA"
+          git -C "$DEST" push origin HEAD:refs/heads/student-ota-student
