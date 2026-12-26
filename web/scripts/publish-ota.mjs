@@ -1,3 +1,4 @@
+import {stampStartupVersion} from './startup-version.mjs'
 import {mkdir,readFile,writeFile,readdir,stat,copyFile,access} from 'node:fs/promises'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
@@ -15,6 +16,7 @@ let sections=[]
 try{const note=JSON.parse(await readFile('ota-release-notes.json','utf8'));if(note.revision===displayRevision&&Array.isArray(note.sections))sections=note.sections.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.slice(0,100)).slice(0,8)}catch{}
 const meta={schema:1,sequence:seq,displayRevision,sections,channel:'student',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
 await writeFile(path.join(dist,'student-ota-meta.json'),JSON.stringify(meta)+'\n')
+await stampStartupVersion(dist,displayRevision)
 const files=[]
 let total=0,newObjects=0
 async function walk(dir){for(const entry of await readdir(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Symlink forbidden');if(entry.isDirectory()){await walk(p);continue}if(!entry.isFile())throw Error('Unsupported asset');const rel=path.relative(dist,p).replaceAll(path.sep,'/');if(!/^[A-Za-z0-9_.@/+-]{1,200}$/.test(rel)||rel.split('/').some(x=>x==='..'||x==='.'||!x))throw Error('Unsafe asset path');const bytes=await readFile(p);total+=bytes.length;if(bytes.length>24*1024*1024||total>80*1024*1024)throw Error('Bundle size exceeds safety limit');const hash=createHash('sha256').update(bytes).digest('hex');const target=path.join(objects,hash);try{await access(target);const existing=await readFile(target);if(createHash('sha256').update(existing).digest('hex')!==hash)throw Error('Existing object has invalid hash')}catch(e){if(e.code!=='ENOENT')throw e;await copyFile(p,target);newObjects++}files.push({path:rel,sha256:hash,bytes:bytes.length})}}

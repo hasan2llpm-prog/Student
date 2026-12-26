@@ -1,19 +1,42 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-student-ota-revision="">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f7fb" />
     <meta name="description" content="Student Preview — مساحة التعلم والتواصل للطلاب" />
-    <title>Student Preview</title>
+    <title>Student</title>
+    <script>
+      // Match the stored interface theme on the very first paint.
+      (function () {
+        var choice = 'dark';
+        try { choice = localStorage.getItem('student-interface-theme-v1') || 'dark'; } catch (_) {}
+        var theme = choice === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (choice === 'light' ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      }());
+    </script>
+    <style>
+      html[data-theme=dark] { --startup-bg:#0f172a; --startup-text:#eef4fb; --startup-muted:#94a3b8; }
+      html[data-theme=light] { --startup-bg:#f4f7fb; --startup-text:#17334c; --startup-muted:#52667b; }
+      body { margin:0; }
+      .student-startup { box-sizing:border-box; min-height:100vh; min-height:100dvh; width:100%; display:grid; align-content:center; justify-items:center; gap:12px; background:var(--startup-bg,#0f172a); color:var(--startup-text,#eef4fb); padding:24px; font-family:system-ui,sans-serif; text-align:center; }
+      .student-startup-logo { width:92px; height:92px; border-radius:23px; object-fit:contain; }
+      .student-startup strong { font-size:27px; letter-spacing:.2px; line-height:1.2; }
+      .student-startup p { margin:0; font-size:13px; color:var(--startup-muted,#94a3b8); }
+      .student-startup-version { font-size:12px; font-variant-numeric:tabular-nums; color:var(--startup-muted,#94a3b8); min-height:1em; }
+      .student-startup button { padding:12px 22px; border:0; border-radius:12px; background:#1768c7; color:white; font:inherit; cursor:pointer; }
+    </style>
     
 </head>
   <body>
     <div id="root">
-      <main id="student-startup" style="min-height:100vh;display:grid;place-content:center;gap:12px;text-align:center;padding:24px;font-family:system-ui,sans-serif;color:#17334c">
-        <strong style="font-size:28px">Student</strong>
+      <main id="student-startup" class="student-startup">
+        <img class="student-startup-logo" src="/student-auth-logo.png" width="92" height="92" alt="" fetchpriority="high" />
+        <strong>Student</strong>
+        <small id="student-startup-version" class="student-startup-version" dir="ltr"></small>
         <p id="student-startup-message" role="status">جاري فتح Student…</p>
-        <button id="student-startup-retry" type="button" hidden style="padding:12px 24px;border:0;border-radius:10px;background:#1768c7;color:white;font:inherit">إعادة المحاولة</button>
+        <button id="student-startup-retry" type="button" hidden>إعادة المحاولة</button>
         <noscript>فعّل JavaScript في المتصفح ثم أعد فتح الموقع.</noscript>
       </main>
     </div>
@@ -22,6 +45,9 @@
         var root = document.getElementById('student-startup');
         var message = document.getElementById('student-startup-message');
         var retry = document.getElementById('student-startup-retry');
+        var revision = document.documentElement.dataset.studentOtaRevision;
+        var version = document.getElementById('student-startup-version');
+        if (/^[1-9][0-9]*$/.test(revision || '')) version.textContent = 'OTA ' + revision;
         function showFailure() {
           if (!root || !root.isConnected) return;
           message.textContent = 'تعذر تحميل واجهة Student. أعد المحاولة. إذا استمرت المشكلة سيُستعاد آخر إصدار سليم.';

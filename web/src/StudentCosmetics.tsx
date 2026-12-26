@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef,type CSSProperties} from 'react'
-import {Sparkles,ChevronLeft,ArrowRight,Check,LockKeyhole,Palette,RefreshCw,Plus,Archive,Gift,Search} from 'lucide-react'
+import {Sparkles,ChevronLeft,ArrowRight,Check,LockKeyhole,Palette,RefreshCw,Plus,Archive,Gift,Search,ChevronDown,Type} from 'lucide-react'
 import {StableInput} from './StableField'
 import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
 import {rpc} from './productionClient'
@@ -12,7 +12,7 @@ type Sticker='VIP'|'نجم'|'متميز'|'مجتهد'
 type Category='name'|'sticker'
 type Decoration={kind:Kind;color1:string;color2:string|null;sticker:Sticker|null}
 type NameFont='normal'|'bold'|'heavy'|'book'|'decorative'
-const nameFonts:Record<NameFont,string>={normal:'الخط العادي',bold:'سميك',heavy:'عريض جداً',book:'كلاسيكي',decorative:'مزخرف'}
+const nameFonts:Record<NameFont,string>={normal:'الخط العادي',bold:'نسخ عصري (Sans)',heavy:'كوفي',book:'نسخ كلاسيكي',decorative:'نستعليق'}
 export type CosmeticDecoration={font?:NameFont;name?:Decoration;sticker?:Decoration;verification?:VerificationFields}
 type Item=Decoration&{id:string;title:string;min_xp:number;owned:boolean;equipped:boolean;active?:boolean}
 type Catalog={enabled:boolean;owner:boolean;xp:number;items:Item[]}
@@ -42,10 +42,10 @@ export function AccountName({userId,name,decoration,person,productionMode=true,s
 }
 // A separate cosmetic preference; never modifies locked profile fields.
 export function NameFontPicker({uid,name,notice}:{uid:string;name:string;notice:(s:string)=>void}){
- const map=useCosmeticNames([uid]),[busy,setBusy]=useState(false),[chosen,setChosen]=useState<NameFont|null>(null);
+ const map=useCosmeticNames([uid]),[busy,setBusy]=useState(false),[chosen,setChosen]=useState<NameFont|null>(null),[open,setOpen]=useState(false);
  const selected=chosen??map[uid]?.font??'normal';
- async function choose(font:NameFont){if(busy||font===selected)return;setBusy(true);try{const saved=await rpc<NameFont>('student_name_font_set_v1',{p_font:font});setChosen(saved);window.dispatchEvent(new Event(changedEvent));notice('تم تغيير خط اسمك مجاناً')}catch{notice('تعذر تغيير الخط. حاول مجدداً.')}finally{setBusy(false)}}
- return <section className="scos-font-picker" dir="rtl"><strong>خط اسمك · مجاناً</strong><small>غيّر مظهر اسمك في أي وقت</small><div>{(Object.keys(nameFonts) as NameFont[]).map(font=><button type="button" key={font} disabled={busy} aria-pressed={selected===font} onClick={()=>void choose(font)}><span className={'scos-font-'+font}>{name}</span><small>{nameFonts[font]} {selected===font&&<Check size={12}/>}</small></button>)}</div></section>
+ async function choose(font:NameFont){if(busy||font===selected)return;setBusy(true);try{const saved=await rpc<NameFont>('student_name_font_set_v1',{p_font:font});setChosen(saved);setOpen(false);window.dispatchEvent(new Event(changedEvent));notice('تم تغيير خط اسمك مجاناً')}catch{notice('تعذر تغيير الخط. حاول مجدداً.')}finally{setBusy(false)}}
+ return <section className="scos-font-picker" dir="rtl"><button type="button" className="scos-font-trigger" onClick={()=>setOpen(v=>!v)} aria-expanded={open} aria-controls="scos-name-font-options"><Type size={17}/><strong>خط الاسم</strong><span className={'scos-font-'+selected}>{name}</span><ChevronDown size={16} className={open?'open':''}/></button>{open&&<div className="scos-font-options" id="scos-name-font-options">{(Object.keys(nameFonts) as NameFont[]).map(font=><button type="button" key={font} disabled={busy} aria-pressed={selected===font} onClick={()=>{if(selected===font){setOpen(false);return}void choose(font)}}><span className={'scos-font-'+font}>{name}</span><small>{nameFonts[font]}</small>{selected===font&&<Check size={13}/>}</button>)}</div>}</section>
 }
 function Preview({item}:{item:Decoration}){const d:CosmeticDecoration=item.kind==='sticker'?{sticker:item}:{name:item};return <NameDecoration name="اسم Student" decoration={d}/>}
 function userError(e:unknown){const m=(e as Error)?.message??'';return m.includes('insufficient_xp')?'لم تبلغ نقاط XP المطلوبة بعد.':m.includes('feature_disabled')?'المكافآت غير متاحة حالياً.':m.includes('cosmetic_not_found')?'لم تعد هذه الزينة متاحة.':'تعذّر تنفيذ العملية. حاول مجدداً.'}

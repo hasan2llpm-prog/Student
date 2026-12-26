@@ -7,7 +7,7 @@ import HomeNewsTicker,{homeNewsItems} from './HomeNewsTicker'
 import './student-home.css'
 
 // One presentation layer for both the site's Lab and the Android original-account preview.
-export type Route='home'|'search'|'store'|'reels'|'messages'|'menu'|'notifications'|'community'|'profile'|'admin'|'wallet'|'translation'|'vocabulary'|'grammar'|'verbs'|'skills'|'reports'|'rooms'|'file_reader'|'game_hub'|'entertainment'|'ask_ai'|'about'|'settings'|'placement'|'verification_center'|'support'
+export type Route='home'|'search'|'store'|'reels'|'messages'|'menu'|'notifications'|'community'|'profile'|'admin'|'wallet'|'translation'|'vocabulary'|'grammar'|'verbs'|'skills'|'reports'|'rooms'|'file_reader'|'game_hub'|'entertainment'|'ask_ai'|'about'|'settings'|'placement'|'verification_center'|'support'|'offline_mode'
 export type Nav={id:Route;title:string;icon:typeof Home}
 export const features:Nav[]=[{id:'translation',title:'الترجمة',icon:Languages},{id:'vocabulary',title:'المفردات',icon:BookOpen},{id:'placement',title:'اختبر مستواي',icon:TrendingUp},{id:'grammar',title:'القواعد',icon:SpellCheck},{id:'verbs',title:'الأفعال',icon:Repeat2},{id:'skills',title:'مهارات اللغة',icon:Headphones},{id:'file_reader',title:'قارئ الملفات',icon:FileText},{id:'game_hub',title:'ساحة التحديات',icon:Gamepad2},{id:'entertainment',title:'التسلية التعليمية',icon:Gamepad2}]
 export const nav:Nav[]=[{id:'home',title:'الرئيسية',icon:Home},{id:'search',title:'البحث',icon:Search},{id:'store',title:'المتجر',icon:ShoppingBag},{id:'reels',title:'Reels',icon:PlaySquare},{id:'messages',title:'الرسائل',icon:Send}]
