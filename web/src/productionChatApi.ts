@@ -16,7 +16,14 @@ export async function history(thread:string,before?:Message){try{const detail=aw
 const fields='id,conversation_id,sender_id,body,message_type,media_url,file_name,file_size,reply_to,forwarded_from,edited_at,deleted_at,created_at'
 export async function message(thread:string,id:string){const r=await production.from('chat_messages').select(fields).eq('conversation_id',thread).eq('id',id).is('deleted_at',null).maybeSingle();const row=checked(r) as Omit<Message,'forwarded_from'>|null;const m=row?{...row,forwarded_from:(row as Message).forwarded_from??null}:null;if(m)remember([m]);return m}
 export async function members(thread:string){const r=await production.from('chat_members').select('user_id,role,last_read_at,is_banned,muted_until,joined_at').eq('conversation_id',thread).order('joined_at',{ascending:true});return checked(r) as Member[]}
-export async function activity(thread:string){let presence:Activity[]=[];try{const p=await production.from('student_preview_chat_presence').select('user_id,typing_until,seen_at').eq('conversation_id',thread).limit(100);if(!p.error)presence=p.data??[]}catch{}const rows=await rpc<{user_id:string;expires_at:string}[]>('student_get_chat_typing_beta',{p_kind:'direct',p_thread:thread})??[];return [...new Map([...presence,...rows.map(r=>({user_id:r.user_id,typing_until:r.expires_at,seen_at:new Date(Date.parse(r.expires_at)-8000).toISOString()} satisfies Activity))].map(r=>[r.user_id,r])).values()]}
+export async function activity(thread:string){
+ try{return await rpc<Activity[]>('student_preview_chat_app_activity_v1',{p_thread:thread})??[]}catch{
+  // Older deployments can still show genuine chat typing, but must never
+  // masquerade conversation activity as an app-wide last-seen timestamp.
+  const rows=await rpc<{user_id:string;expires_at:string}[]>('student_get_chat_typing_beta',{p_kind:'direct',p_thread:thread})??[];
+  return rows.map(r=>({user_id:r.user_id,typing_until:r.expires_at,seen_at:null,online_until:null} satisfies Activity));
+ }
+}
 export async function tick(thread:string,typing:boolean){await Promise.allSettled([rpc('student_set_chat_typing_beta',{p_kind:'direct',p_thread:thread,p_typing:typing}),rpc(NEW+'tick',{p_thread:thread,p_typing:typing})])}
 export const markRead=(thread:string,_id:string)=>rpc('student_mark_conversation_read',{p_conversation:thread})
 export const pin=(thread:string,id:string|null)=>rpc('student_pin_chat_beta',{p_kind:'direct',p_thread:thread,p_message:id})

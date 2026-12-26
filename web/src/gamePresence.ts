@@ -9,7 +9,9 @@ export const setGamePresence=(online:boolean)=>rpc<void>('student_preview_game_p
 export function useGamePresence(uid?:string){
  useEffect(()=>{
   if(!uid)return
-  let live=true,nativeActive=true,running=false,queued=false,wasOnline=false
+  // Native launch can be background (for example a push); wait for the
+  // actual application state before recording a foreground heartbeat.
+  let live=true,nativeActive=!isNative,running=false,queued=false,wasOnline=false
   const available=()=>nativeActive&&document.visibilityState==='visible'&&navigator.onLine
   const sync=async()=>{
    if(!live)return

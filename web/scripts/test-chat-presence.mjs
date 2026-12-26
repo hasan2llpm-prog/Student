@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {appPresenceSubtitle} from '../src/chatPresenceText.ts';
+const now=Date.parse('2026-12-26T13:00:00Z');
+const peer={seen_at:'2026-12-26T12:50:00Z',online_until:'2026-12-26T13:00:12Z'};
+assert.equal(appPresenceSubtitle(peer,now),'متصل الآن');
+assert.match(appPresenceSubtitle(peer,now,true),/^آخر ظهور اليوم/);
+assert.match(appPresenceSubtitle(peer,now+13_000),/^آخر ظهور اليوم/);
+assert.match(appPresenceSubtitle({seen_at:'2026-12-25T12:50:00Z'},now),/^آخر ظهور أمس/);
+assert.match(appPresenceSubtitle({seen_at:'2026-11-30T12:50:00Z'},now),/^آخر ظهور /);
+assert.equal(appPresenceSubtitle({seen_at:null,online_until:null},now),'محادثة خاصة');
+assert.equal(appPresenceSubtitle({seen_at:'invalid'},now),'محادثة خاصة');
+assert.equal(appPresenceSubtitle({seen_at:'2027-01-01T00:00:00Z'},now),'محادثة خاصة');
+console.log('App presence labels: 8 regressions passed.');

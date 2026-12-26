@@ -5,7 +5,7 @@ export type ChatKind='direct'|'group'|'channel'
 export type Thread={id:string;kind:ChatKind;title:string|null;created_by:string;avatar_url:string|null;pinned_message_id:string|null;last_body:string|null;last_type:string|null;last_file_name:string|null;last_at:string;last_sender_id:string|null;unread_count:number;other_user_id:string|null;my_role:string;member_count:number;read_by_other:boolean;can_send:boolean}
 export type Message={id:string;conversation_id:string;sender_id:string;body:string;message_type:string;media_url:string|null;file_name:string|null;file_size:number|null;reply_to:string|null;forwarded_from:string|null;edited_at:string|null;deleted_at:string|null;created_at:string}
 export type Member={user_id:string;role:string;last_read_at:string|null;is_banned:boolean;muted_until:string|null;joined_at:string}
-export type Activity={user_id:string;typing_until:string;seen_at:string}
+export type Activity={user_id:string;typing_until:string;seen_at:string|null;online_until?:string|null}
 const fields='id,conversation_id,sender_id,body,message_type,media_url,file_name,file_size,reply_to,forwarded_from,edited_at,deleted_at,created_at'
 export const PAGE=20
 export function messagePreview(m:Pick<Message,'body'|'file_name'|'message_type'>){return m.body||m.file_name||(m.message_type==='audio'?'تسجيل صوتي':'مرفق')}
