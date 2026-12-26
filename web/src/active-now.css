@@ -1,0 +1,19 @@
+.student-active-now{flex:0 0 auto;margin:8px 12px 10px;padding:10px 0 8px;border:1px solid var(--line,#dfe8ef);border-radius:16px;min-width:0;background:var(--surface,#fff);color:var(--text,#192737)}
+.student-active-now header{display:flex;align-items:center;gap:7px;padding:0 12px 8px;color:var(--text,#192737)}
+.student-active-now header strong{font-size:14px;white-space:nowrap}
+.student-active-now header small{margin-inline-start:auto;color:var(--muted,#64748b);font-size:11px}
+.student-active-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#18bf6c;box-shadow:0 0 0 2px #18bf6c27;flex:none}
+.student-active-row{display:flex;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;gap:7px;padding:3px 10px 5px}
+.student-active-person{display:flex;flex:0 0 68px;align-items:center;flex-direction:column;gap:4px;padding:3px 1px 0;border:0;background:transparent;color:inherit;min-width:0;font-family:inherit}
+.student-active-person:disabled{opacity:.6;cursor:default}
+.student-active-avatar{position:relative;display:grid;place-items:center;flex:none;width:52px;height:52px;border:1px solid var(--line,#dce6ed);border-radius:50%;background:var(--surface-2,#eaf2f7);color:#2797ef;font-weight:800;font-size:19px}
+.student-active-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.student-active-avatar img[hidden]{display:none}
+.student-active-avatar i{position:absolute;bottom:0;right:0;border:2px solid var(--surface,#fff);width:12px;height:12px;box-sizing:content-box}
+.student-active-name{display:flex;gap:2px;align-items:center;max-width:100%;font-size:11px}
+.student-active-name b,.student-active-username{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.student-active-username{font-size:10px;color:var(--muted,#64748b)}
+.student-active-empty{margin:0;padding:8px 12px;color:var(--muted,#64748b);font-size:12px;text-align:center}
+.gh-active-challenge{margin:5px 12px 10px;padding:12px;border:1px solid var(--line,#dfe8ef);border-radius:14px;background:var(--surface,#fff)}
+.gh-active-challenge>header{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:var(--text,#192737)}.gh-active-challenge>header strong{min-width:0;flex:1;overflow-wrap:anywhere}.gh-active-challenge>header button{border:0;background:transparent;color:inherit;padding:3px}
+.gh-active-challenge-list{display:flex;flex-wrap:wrap;gap:7px}.gh-active-challenge-list button{display:flex;align-items:center;gap:4px;padding:7px 10px;border-radius:12px;border:1px solid var(--line,#dfe8ef);background:var(--surface-2,#eef6fd);color:var(--text,#192737);font-size:12px;font-weight:700}
