@@ -1,5 +1,6 @@
 // On-device OCR for image files and scanned PDF pages. The pinned local Tesseract worker,
-// LSTM core and models are copied into the signed Student bundle; no image leaves this device.
+// LSTM core and models are downloaded on demand and SHA-256 verified; no image leaves this device.
+import {OCR_PACK,readOcrPack,type OcrPackPart} from './readerOcrPack'
 import type {ReaderTextSection} from './readerDocumentWorker'
 export type OcrLanguage='eng'|'ara'|'eng+ara'
 type Options={language?:OcrLanguage;signal?:AbortSignal;onProgress?:(p:number)=>void}
@@ -92,15 +93,33 @@ export class ReaderOcr{
   })
  }
  private async initialize(language:OcrLanguage,signal:AbortSignal,onProgress?:Options['onProgress']){
-  if(this.worker&&this.language===language)return
+  if(this.worker&&this.language===language){onProgress?.(.6);return}
   this.stopWorker()
-  this.worker=new Worker(asset('worker.min.js'))
-  await this.job('load',{options:{lstmOnly:true,corePath:asset('tesseract-core-lstm.wasm.js'),logging:false}},signal,undefined,[],30000)
-  await this.job('loadLanguage',{langs:language,options:{langPath:asset('lang'),cacheMethod:'none',gzip:true,lstmOnly:true}},signal,undefined,[],45000)
+  const langs=language.split('+') as ('eng'|'ara')[]
+  const needed:OcrPackPart[]=['core',...langs],total=needed.reduce((n,k)=>n+OCR_PACK[k].bytes,0)
+  let loaded=0
+  const loadPart=async(part:OcrPackPart)=>{const data=await readOcrPack(part,signal,(n)=>onProgress?.(.58*(loaded+n)/total));loaded+=data.byteLength;return data}
+  const core=await loadPart('core');check(signal)
+  // Bootstrap the same pinned OCR worker with the signed core bytes. The
+  // dedicated worker creates its own Blob URL, avoiding cross-origin scripts.
+  const worker=new Worker(asset('bootstrap.js'));this.worker=worker
+  await new Promise<void>((resolve,reject)=>{
+   let done=false;const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.onmessage=worker.onerror=worker.onmessageerror=null;this.pendingReject=null;error?reject(error):resolve()}
+   const cancel=()=>this.stopWorker(aborted());this.pendingReject=finish
+   const timer=setTimeout(()=>this.stopWorker(Error('تعذّر تجهيز قارئ الصور.')),45000)
+   worker.onmessage=e=>{if(e.data?.type==='student-ocr-bootstrap'){if(e.data.ok)finish();else this.stopWorker(Error('تعذّر تجهيز قارئ الصور.'))}}
+   worker.onerror=worker.onmessageerror=()=>this.stopWorker(Error('تعذر تشغيل قارئ النصوص على هذا الجهاز.'))
+   signal.addEventListener('abort',cancel,{once:true});if(signal.aborted){cancel();return}
+   try{worker.postMessage({type:'student-ocr-bootstrap',core},[core])}catch(e){this.stopWorker(e)}
+  })
+  await this.job('load',{options:{lstmOnly:true,corePath:asset('bootstrap.js'),logging:false}},signal,undefined,[],30000)
+  const models:{code:string;data:Uint8Array<ArrayBuffer>}[]=[]
+  for(const code of langs){const bytes=await loadPart(code);models.push({code,data:new Uint8Array(bytes)})}
+  check(signal)
+  await this.job('loadLanguage',{langs:models,options:{langPath:asset('disabled'),cacheMethod:'none',gzip:true,lstmOnly:true}},signal,undefined,models.map(l=>l.data.buffer),45000)
   await this.job('initialize',{langs:language,oem:1,config:{}},signal,undefined,[],45000)
-  // Page segmentation automatic: paragraphs/columns in student scans are handled by Tesseract.
   await this.job('setParameters',{params:{tessedit_pageseg_mode:'3',preserve_interword_spaces:'0'}},signal,undefined,[],10000)
-  this.language=language;onProgress?.(0)
+  this.language=language;onProgress?.(.6)
  }
  recognize(source:Blob|HTMLCanvasElement,opts:Options={}):Promise<string[]>{
   if(this.lifetime.signal.aborted||opts.signal?.aborted)return Promise.reject(aborted())
@@ -112,7 +131,7 @@ export class ReaderOcr{
    // Terminate active OCR if this page is closed or scrolled away.
    const stop=()=>this.stopWorker(aborted());signal.addEventListener('abort',stop,{once:true})
    try{const bytes=await prepareImage(source,signal);check(signal);await this.initialize(language,signal,opts.onProgress);check(signal)
-    const data=await this.job('recognize',{image:bytes,options:{},output:{text:true}},signal,opts.onProgress,[bytes.buffer])
+    const data=await this.job('recognize',{image:bytes,options:{},output:{text:true}},signal,n=>opts.onProgress?.(.6+.4*n),[bytes.buffer])
     check(signal);return ocrTextLines((data as {text?:unknown})?.text)
    }catch(e){this.stopWorker(e);throw e}
    finally{signal.removeEventListener('abort',stop)}
