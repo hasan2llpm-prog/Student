@@ -27,3 +27,12 @@
 .os-confirm{padding:12px}.os-confirm p{margin:12px 0}
 .os-profile .sn-target{height:auto;min-height:240px;color:var(--text);background:var(--surface)}
 .os-profile .sn-target-content{background:var(--surface)}
+.os-person-result{display:flex;align-items:center;text-align:right;gap:12px;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);font:inherit;min-width:0}
+.os-person-result>span:nth-child(2){display:grid;gap:3px;flex:1;min-width:0}
+.os-person-result b{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:14px}
+.os-person-result small{text-align:right;color:var(--muted);font-size:12px}
+.os-person-result .nl-avatar{width:46px;height:46px}
+.os-profile-detail{display:grid;gap:10px;padding:8px 0}
+.os-detail-card{display:grid;justify-items:center;gap:9px;padding:24px 12px;border:1px solid var(--line);border-radius:15px;color:var(--text);background:var(--surface)}
+.os-detail-card .nl-avatar{width:86px;height:86px;font-size:30px}.os-detail-card h2{display:flex;align-items:center;gap:6px;font-size:20px;margin:0}.os-detail-card p,.os-detail-card small{margin:0;color:var(--muted)}
+.os-back{border:0;border-radius:12px;padding:9px;color:var(--student-accent);background:var(--surface);font:inherit;text-align:right}

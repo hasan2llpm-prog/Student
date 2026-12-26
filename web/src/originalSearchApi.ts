@@ -10,7 +10,7 @@ export type SearchMode='people'|'words'|'materials'
 // Keep LIKE wildcards literal and quote PostgREST's filter grammar.
 export function literalFilter(input:string,columns:string[]){const term=input.trim().slice(0,120);const pattern='%'+term.replace(/[\\%_*]/g,c=>'\\'+c)+'%';return columns.map(c=>c+'.ilike.'+JSON.stringify(pattern)).join(',')}
 export async function searchPeople(term:string,signal:AbortSignal){
- const r=await production.from('profiles').select('id,full_name,username,avatar_url,governorate,role,is_verified,verification_color').or(literalFilter(term.replace(/^@/,''),['full_name','username'])).order('username').limit(30).abortSignal(signal)
+ const r=await production.rpc('student_search_accounts_v1',{p_term:term.replace(/^@/,'')}).abortSignal(signal)
  if(r.error)throw r.error;return (r.data??[]) as SearchPerson[]
 }
 export async function searchMaterials(term:string,signal:AbortSignal){const r=await production.from('education_materials').select('id,title,description,material_type,file_url,external_url,file_name,mime_type').eq('status','published').or(literalFilter(term,['title','description'])).order('created_at',{ascending:false}).limit(40).abortSignal(signal);if(r.error)throw r.error;return (r.data??[]) as SearchMaterial[]}

@@ -185,6 +185,22 @@ final class StudentOtaManager {
             if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");downloadedBytes=completed+size;
         }finally{http.disconnect();temporary.delete();}
     }
+    /** Notify only after all signed files have passed verification and are staged. */
+    private void notifyReady(JSONObject meta,long seq){
+        try{
+            if(Build.VERSION.SDK_INT>=33&&androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
+            String channel="student_interface_updates";
+            if(Build.VERSION.SDK_INT>=26){android.app.NotificationManager nm=(android.app.NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new android.app.NotificationChannel(channel,"تحديثات Student",android.app.NotificationManager.IMPORTANCE_DEFAULT));}
+            JSONArray sections=meta.optJSONArray("sections");StringBuilder title=new StringBuilder("تم تحديث");
+            if(sections!=null&&sections.length()>0){for(int i=0;i<Math.min(sections.length(),8);i++){String label=sections.optString(i,"");if(!label.isEmpty())title.append(i==0?" ":" و").append(label.substring(0,Math.min(label.length(),100)));}}
+            else title.append(" Student");
+            String body="أغلق التطبيق كلياً وافتحه وجرب المزايا الجديدة.";
+            android.content.Intent intent=new android.content.Intent(context,MainActivity.class).setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP|android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent pi=android.app.PendingIntent.getActivity(context,Long.hashCode(seq),intent,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
+            androidx.core.app.NotificationCompat.Builder n=new androidx.core.app.NotificationCompat.Builder(context,channel).setSmallIcon(R.drawable.ic_student_notice).setContentTitle(title.toString()).setContentText(body).setStyle(new androidx.core.app.NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true);
+            androidx.core.app.NotificationManagerCompat.from(context).notify(Long.hashCode(seq),n.build());
+        }catch(Exception e){Log.w(TAG,"Update is staged, notification unavailable",e);}
+    }
     /** Runs on a single worker; all changed files are staged and verified before pointer commit. */
     String check(){ 
         synchronized(this){if(System.currentTimeMillis()-lastCheck<60000)return "wait";lastCheck=System.currentTimeMillis();}
@@ -219,7 +235,7 @@ final class StudentOtaManager {
             if(meta.getLong("sequence")!=seq||!CHANNEL.equals(meta.getString("channel"))||!context.getPackageName().equals(meta.getString("appId")))throw new SecurityException("bundle identity mismatch");
             File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
             synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
-            updatePhase="ready";return "staged";
+            updatePhase="ready";notifyReady(meta,seq);return "staged";
         }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
         finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase))updatePhase="idle";}
     }

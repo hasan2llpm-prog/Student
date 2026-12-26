@@ -11,7 +11,9 @@ try{const old=JSON.parse(await readFile(path.join(out,'version.json'),'utf8'));c
 // Capacitor Android PluginCall.getLong rejects JSON numbers parsed as Integer. Keep the signed monotonic preview sequence above int32, so installed v1 shells receive a Long. This preserves rollback protection.
 seq=Math.max(seq,2147483648)
 if(!Number.isSafeInteger(seq)||seq<2||!Number.isSafeInteger(displayRevision))throw Error('Invalid update sequence')
-const meta={schema:1,sequence:seq,displayRevision,channel:'student',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
+let sections=[]
+try{const note=JSON.parse(await readFile('ota-release-notes.json','utf8'));if(note.revision===displayRevision&&Array.isArray(note.sections))sections=note.sections.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.slice(0,100)).slice(0,8)}catch{}
+const meta={schema:1,sequence:seq,displayRevision,sections,channel:'student',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
 await writeFile(path.join(dist,'student-ota-meta.json'),JSON.stringify(meta)+'\n')
 const files=[]
 let total=0,newObjects=0
@@ -23,7 +25,7 @@ const gradle=await readFile('android/app/build.gradle','utf8')
 const nativeCode=Number(gradle.match(/versionCode\s+(\d+)/)?.[1])
 const nativeMin=Number(process.env.STUDENT_NATIVE_MIN||nativeCode),nativeMax=Number(process.env.STUDENT_NATIVE_MAX||nativeCode)
 if(!Number.isSafeInteger(nativeMin)||!Number.isSafeInteger(nativeMax)||nativeMin<100||nativeMax<nativeMin)throw Error('Invalid native compatibility')
-const payload=JSON.stringify({schema:1,appId:meta.appId,channel:'student',nativeMin,nativeMax,sequence:seq,displayRevision,files})
+const payload=JSON.stringify({schema:1,appId:meta.appId,channel:'student',nativeMin,nativeMax,sequence:seq,displayRevision,sections,files})
 const tmp=process.env.RUNNER_TEMP||'/tmp'
 const payloadPath=path.join(tmp,'student-ota-payload.json'),signaturePath=path.join(tmp,'student-ota-signature.txt')
 await writeFile(payloadPath,payload)
