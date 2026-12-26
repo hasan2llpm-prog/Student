@@ -5,6 +5,7 @@ import OriginalAccountPreview from './OriginalAccountPreview'
 import ReleaseRecoveryGate from './ReleaseRecoveryGate'
 import ApkUpdatePanel from './ApkUpdatePanel'
 import OtaReadyNotice from './OtaReadyNotice'
+import {startTranslationWarmup} from './originalTranslation'
 import './styles.css'
 import './native-lab.css'
 import './stage-theme.css'
@@ -37,6 +38,7 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
 function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/><OtaReadyNotice/></ReleaseRecoveryGate>:<App/>}
 applyStoredTheme()
 void initializeMobile()
+startTranslationWarmup()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <StartupBoundary><HealthyApp/></StartupBoundary>
