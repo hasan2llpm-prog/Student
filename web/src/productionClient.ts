@@ -29,3 +29,14 @@ export function imageUrl(s:string|null|undefined){if(!s)return '';try{const u=ne
 export function authMessage(e:unknown){const m=(e as Error)?.message?.toLowerCase()||'';if(m.includes('invalid login')||m.includes('invalid credentials'))return 'البريد أو كلمة المرور غير صحيحة.';if(m.includes('email not confirmed'))return 'أكد بريدك الإلكتروني أولاً.';if(m.includes('network')||m.includes('fetch'))return 'تحقق من اتصال الإنترنت.';if(m.includes('rate limit')||m.includes('too many'))return 'انتظر قليلاً ثم أعد المحاولة.';return 'تعذر إكمال العملية. حاول مجدداً.'}
 export function cleanEmail(s:string){return s.normalize('NFKC').replace(/[\s\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,'')}
 export function validEmail(s:string){return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)}
+
+// Username authentication uses the original Auth service through an isolated password-verifying endpoint.
+export async function signInWithUsername(username:string,password:string){
+ const result=await fetch(PROD_URL+'/functions/v1/student-username-login',{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify({username,password}),signal:AbortSignal.timeout(25000)});
+ if(result.status===429)throw Error('rate limit');
+ if(result.status===400||result.status===401)throw Error('invalid credentials');
+ if(!result.ok)throw Error('network');
+ const data=await result.json();
+ if(typeof data.access_token!=='string'||typeof data.refresh_token!=='string')throw Error('invalid credentials');
+ return production.auth.setSession({access_token:data.access_token,refresh_token:data.refresh_token});
+}
