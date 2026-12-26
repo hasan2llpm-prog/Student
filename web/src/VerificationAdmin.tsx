@@ -1,6 +1,7 @@
 import {StableInput} from './StableField'
 import {useEffect,useRef,useState} from 'react'
-import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
+import type {VerificationFields} from './VerifiedBadge'
+import {AccountName,useCosmeticNames} from './StudentCosmetics'
 import {rpc} from './productionClient'
 import {adminError,subscribeAdmin} from './previewAdminApi'
 
@@ -8,6 +9,7 @@ type Row=VerificationFields&{id:string;full_name:string|null;username:string|nul
 const pageSize=30
 export default function VerificationAdmin({notice}:{notice:(text:string)=>void}){
  const [query,setQuery]=useState(''),[page,setPage]=useState(0),[rows,setRows]=useState<Row[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[actionError,setActionError]=useState(''),[loading,setLoading]=useState(true),[target,setTarget]=useState<Row|null>(null),[revision,setRevision]=useState(0)
+ const decorations=useCosmeticNames(rows.map(p=>p.id),true)
  const operation=useRef(false),confirmButton=useRef<HTMLButtonElement>(null)
  useEffect(()=>{
   let alive=true,id=0
@@ -56,10 +58,10 @@ export default function VerificationAdmin({notice}:{notice:(text:string)=>void})
   {rows.map(p=>{
    const selected=target?.id===p.id,protectedAccount=p.role?.toLowerCase()==='admin'
    return <article className="va-row" key={p.id}>
-    <span><strong>{p.full_name||p.username||'حساب Student'}<VerifiedBadge person={p}/></strong><small dir="ltr">@{p.username||'—'}</small><small>{p.is_verified?'موثّق':'غير موثّق'}</small></span>
+    <span><strong><AccountName userId={p.id} name={p.full_name||p.username||'حساب Student'} decoration={decorations[p.id]} person={p}/></strong><small dir="ltr">@{p.username||'—'}</small><small>{p.is_verified?'موثّق':'غير موثّق'}</small></span>
     {protectedAccount?<small>حساب إدارة محمي</small>:<button type="button" aria-expanded={selected} disabled={!!busy} onClick={()=>selected?cancel():select(p)}>{p.is_verified?'إلغاء التوثيق':'توثيق'}</button>}
     {selected&&<div className="va-confirm" role="group" aria-label="تأكيد تغيير التوثيق">
-     <strong>تأكيد {target.is_verified?'إلغاء توثيق':'توثيق'} {target.full_name||target.username}؟</strong>
+     <strong>تأكيد {target.is_verified?'إلغاء توثيق':'توثيق'} <AccountName userId={target.id} name={target.full_name||target.username||'حساب Student'} decoration={decorations[target.id]} person={target}/>؟</strong>
      <div className="va-confirm-actions">
       <button type="button" ref={confirmButton} disabled={!!busy} onClick={()=>void update()}>{busy===p.id?'جارٍ التنفيذ…':'تأكيد'}</button>
       <button type="button" disabled={!!busy} onClick={cancel}>إلغاء</button>

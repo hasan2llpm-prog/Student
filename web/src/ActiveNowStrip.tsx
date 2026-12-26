@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {App} from '@capacitor/app'
-import VerifiedBadge,{type VerificationFields} from './VerifiedBadge'
+import type {VerificationFields} from './VerifiedBadge'
+import {AccountName,useCosmeticNames} from './StudentCosmetics'
 import {production,imageUrl} from './productionClient'
 import {isNative} from './mobileRuntime'
 import './active-now.css'
@@ -44,6 +45,7 @@ export function useActiveNow(uid:string|undefined,section:ActiveNowSection,enabl
 type Props={uid:string|undefined;section:ActiveNowSection;enabled:boolean;busy?:boolean;onSelect:(p:ActiveNowPeer)=>void|Promise<void>}
 export default function ActiveNowStrip({uid,section,enabled,busy=false,onSelect}:Props){
  const {rows,loading,error}=useActiveNow(uid,section,enabled)
+ const decorations=useCosmeticNames(rows.map(p=>p.id),enabled&&!!uid)
  if(!enabled||!uid)return null
  return <section className="student-active-now" dir="rtl" aria-label="نشط الآن">
    <header><span className="student-active-dot" aria-hidden="true"/><strong>نشط الآن</strong><small>{section==='messages'?'ابدأ محادثة':'اختر خصماً للتحدي'}</small></header>
@@ -51,7 +53,7 @@ export default function ActiveNowStrip({uid,section,enabled,busy=false,onSelect}
     const name=p.full_name||p.username;const uri=imageUrl(p.avatar_url)
     return <button key={p.id} type="button" disabled={busy} className="student-active-person" aria-label={(section==='messages'?'مراسلة ':'تحدي ')+name} onClick={()=>void onSelect(p)}>
       <span className="student-active-avatar"><span>{name.slice(0,1)||'S'}</span>{uri&&<img src={uri} alt="" loading="lazy" decoding="async" onError={e=>e.currentTarget.hidden=true}/>}<i className="student-active-dot" aria-label="متصل الآن"/></span>
-      <span className="student-active-name"><b>{name}</b><VerifiedBadge person={p} size={13}/></span>
+      <span className="student-active-name"><b><AccountName userId={p.id} name={name} decoration={decorations[p.id]} person={p} size={13}/></b></span>
       <small className="student-active-username" dir="ltr">@{p.username}</small>
     </button>
    })}</div>:<p className="student-active-empty">{loading?'جارٍ تحديث المتصلين…':error?'تعذّر تحديث المتصلين.':!navigator.onLine?'أنت غير متصل.':'لا يوجد مستخدمون نشطون الآن.'}</p>}

@@ -6,7 +6,7 @@
 .nl-home .nl-grid button>svg{width:20px;height:20px;flex-shrink:0}
 .nl-home .nl-grid button>span{font-size:10.5px;line-height:1.25;font-weight:600}
 .nl-home .home-ads{margin:0 8px 7px}
-.nl-home .home-ad-card{height:clamp(104px,35vw,176px);border-radius:10px}
+.nl-home .home-ad-card{height:auto;border-radius:10px}
 .nl-home .home-ad-dots{gap:2px;margin:0}
 .nl-home .home-ad-dots button{height:14px;width:16px}
 .nl-home .nl-stories{padding:7px 8px;gap:7px}
