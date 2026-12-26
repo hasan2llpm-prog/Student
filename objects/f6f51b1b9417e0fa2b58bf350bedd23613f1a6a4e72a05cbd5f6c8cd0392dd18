@@ -1,0 +1,6 @@
+Student local OCR uses:
+Tesseract.js 6.0.1 - https://github.com/naptha/tesseract.js - Apache-2.0.
+Tesseract.js-core 6.0.0 - https://github.com/naptha/tesseract.js-core - Apache-2.0.
+English and Arabic models: @tesseract.js-data/eng and /ara 1.0.0, 4.0.0_best_int.
+The models are the integerized Tessdata Best set from https://github.com/naptha/tessdata; upstream https://github.com/tesseract-ocr/tessdata_best (Apache-2.0). See Models-Apache-2.0-LICENSE.txt. Package wrapper metadata declares MIT; no wrapper code is shipped.
+The bundled browser worker was not modified. Optional core/model files are exact, pinned assets from Student OTA 48, verified before use and cached locally.
