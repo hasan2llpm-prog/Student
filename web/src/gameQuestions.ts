@@ -2,6 +2,7 @@
 // Context sentences and semantic groups below are original learning exercises,
 // not examples extracted from an Oxford edition.
 import type {Word} from './vocabularyCache'
+import {levelDistance,type Level} from './placementQuestions.ts'
 
 export type GameMode='guess'|'duel'|'context'|'listen'|'odd'|'wheel'|'truefalse'
 export type GameQuestion={prompt:string;options:string[];correct:number;word:string;meaning:string;kind:'choice'|'letters'|'truefalse';letters?:string[];hint?:string;seconds:number}
@@ -67,6 +68,42 @@ const contextItems:ContextItem[]=[
  {word:'history',sentence:'In ___ class, we study events from the past.',wrong:['breakfast','furniture','telephone']},
  {word:'exercise',sentence:'Regular physical ___ keeps your body healthy.',wrong:['passport','envelope','furniture']},
  {word:'appointment',sentence:'I have a dental ___ at nine tomorrow morning.',wrong:['umbrella','forest','passport']},
+ {"word":"afford","sentence":"I cannot ___ to buy the apartment on my current salary.","wrong":["announce","survive","investigate"]},
+ {"word":"announce","sentence":"The head teacher will ___ the exam results tomorrow.","wrong":["afford","survive","revise"]},
+ {"word":"confirm","sentence":"Please ___ your reservation before Friday.","wrong":["survive","afford","participate"]},
+ {"word":"encourage","sentence":"Good teachers ___ their students to ask questions.","wrong":["confirm","consume","revise"]},
+ {"word":"occur","sentence":"Earthquakes can ___ without warning.","wrong":["encourage","confirm","analyse"]},
+ {"word":"remind","sentence":"Could you ___ me to bring my passport tomorrow?","wrong":["consume","survive","determine"]},
+ {"word":"require","sentence":"Some courses ___ students to pass an entrance examination.","wrong":["announce","occur","explore"]},
+ {"word":"survive","sentence":"Many plants cannot ___ without water.","wrong":["confirm","announce","analyse"]},
+ {"word":"analyse","sentence":"The researchers will ___ the data before drawing conclusions.","wrong":["afford","consume","remind"]},
+ {"word":"determine","sentence":"The test helps doctors ___ the cause of the illness.","wrong":["afford","promote","consume"]},
+ {"word":"investigate","sentence":"The police will ___ the theft.","wrong":["afford","encourage","occur"]},
+ {"word":"revise","sentence":"Before the examination, students should ___ their notes.","wrong":["occur","survive","consume"]},
+ {"word":"assess","sentence":"Before approving the plan, the team must ___ the risks.","wrong":["cope","decline","distribute"]},
+ {"word":"clarify","sentence":"Could you ___ what you meant by that statement?","wrong":["consume","obtain","eliminate"]},
+ {"word":"contribute","sentence":"Every participant is expected to ___ something to the discussion.","wrong":["decline","distinguish","obtain"]},
+ {"word":"demonstrate","sentence":"The experiment will ___ how the new process works.","wrong":["cope","negotiate","retain"]},
+ {"word":"distinguish","sentence":"It is sometimes difficult to ___ between fact and opinion.","wrong":["distribute","obtain","decline"]},
+ {"word":"eliminate","sentence":"We must ___ unnecessary costs from the budget.","wrong":["interpret","negotiate","cope"]},
+ {"word":"evaluate","sentence":"The committee will ___ the effectiveness of the programme.","wrong":["distribute","retain","decline"]},
+ {"word":"implement","sentence":"The government plans to ___ the new policy next year.","wrong":["cope","distinguish","obtain"]},
+ {"word":"interpret","sentence":"The translator must ___ the speaker’s meaning accurately.","wrong":["decline","distribute","retain"]},
+ {"word":"justify","sentence":"The manager must ___ the extra expenditure with evidence.","wrong":["cope","consume","decline"]},
+ {"word":"negotiate","sentence":"The two sides will ___ the terms of the contract.","wrong":["eliminate","interpret","distinguish"]},
+ {"word":"resolve","sentence":"They need to ___ the disagreement through discussion.","wrong":["distribute","cope","retain"]},
+ {"word":"abolish","sentence":"The parliament voted to ___ the outdated law completely.","wrong":["cultivate","retrieve","evoke"]},
+ {"word":"allocate","sentence":"The committee will ___ additional funding to rural schools.","wrong":["concede","conceal","evoke"]},
+ {"word":"articulate","sentence":"She could ___ her concerns clearly and precisely.","wrong":["abolish","retrieve","consolidate"]},
+ {"word":"conceal","sentence":"The company tried to ___ evidence of its misconduct.","wrong":["cultivate","evoke","allocate"]},
+ {"word":"concede","sentence":"After seeing the evidence, he had to ___ that he was mistaken.","wrong":["cultivate","abolish","retrieve"]},
+ {"word":"consolidate","sentence":"The merger will ___ the two departments into a single unit.","wrong":["evoke","concede","conceal"]},
+ {"word":"deteriorate","sentence":"Without maintenance, the condition of the bridge will ___.","wrong":["allocate","retrieve","articulate"]},
+ {"word":"disclose","sentence":"The lawyer must ___ any conflict of interest.","wrong":["cultivate","evoke","consolidate"]},
+ {"word":"enact","sentence":"The legislature intends to ___ a new law.","wrong":["evoke","cultivate","retrieve"]},
+ {"word":"foster","sentence":"The programme aims to ___ cooperation among young researchers.","wrong":["retrieve","concede","abolish"]},
+ {"word":"undermine","sentence":"Repeated dishonesty can ___ public trust in an institution.","wrong":["retrieve","concede","allocate"]},
+ {"word":"verify","sentence":"The editor must ___ the accuracy of every source.","wrong":["cultivate","evoke","abolish"]}
 ]
 
 const semanticGroups:readonly string[][]=[
@@ -100,6 +137,25 @@ const semanticGroups:readonly string[][]=[
  ['morning','afternoon','evening','night'],
  ['north','south','east','west'],
  ['happy','sad','angry','afraid','excited','nervous'],
+ ["treaty","alliance","coalition","delegation"],
+ ["legislation","amendment","referendum","ballot"],
+ ["verdict","prosecution","conviction","testimony"],
+ ["integrity","accountability","transparency","credibility"],
+ ["reliability","validity","precision","consistency"],
+ ["grief","guilt","compassion","affection"],
+ ["loyalty","dedication","integrity"],
+ ["choir","orchestra","opera","ballet"],
+ ["contract","regulation","resolution","motion"],
+ ["committee","panel","council","commission"],
+ ["oxygen","carbon","protein","hydrogen"],
+ ["bacteria","gene","species","evolution"],
+ ["drought","flood","earthquake","storm"],
+ ["anxiety","pride","regret","shame"],
+ ["election","campaign","debate","vote"],
+ ["judge","court","witness","jury"],
+ ["literature","poetry","narrative","fiction"],
+ ["sculpture","portrait","exhibition","sketch"],
+ ["accountant","analyst","investor","shareholder"]
 ]
 const definitions:Record<string,string>={
  apple:'A round fruit, often red or green.',airport:'A place where aircraft take off and land.',library:'A place where people can read or borrow books.',doctor:'A person trained to treat sick or injured people.',umbrella:'An object held above the head to protect against rain.',dictionary:'A book or resource that explains the meanings of words.',bicycle:'A vehicle with two wheels that you move by pedalling.',camera:'A device used to take photographs.',wallet:'A small case for carrying money and cards.',bridge:'A structure that allows people to cross a river or road.',island:'A piece of land surrounded by water.',desert:'A large, very dry area with little rain.',river:'A natural stream of water flowing towards the sea or a lake.',mountain:'A very high natural area of land.',thirsty:'Feeling that you need to drink.',hungry:'Feeling that you need to eat.',silent:'Making no sound.',empty:'Containing nothing.',repair:'To fix something that is broken.',borrow:'To take something for a short time and return it later.',celebrate:'To do something special because of a happy event.',protect:'To keep someone or something safe from harm.',pollution:'Damage to air, water or land caused by harmful substances.',temperature:'A measure of how hot or cold something is.',recipe:'A set of instructions for preparing food.',passport:'An official document used when travelling internationally.',envelope:'A paper container for a letter.',guitar:'A musical instrument with strings, usually played by hand.',piano:'A musical instrument with black and white keys.',winter:'The coldest season of the year.',breakfast:'The first meal of the day.',journey:'An act of travelling from one place to another.',advice:'An opinion or suggestion about what someone should do.',medicine:'A substance taken to treat an illness.',appointment:'An arrangement to meet someone at a particular time.'
@@ -128,4 +184,28 @@ export function generateQuestions(mode:GameMode,words:Word[],count=10):GameQuest
  const make=(w:Word)=>{const wrong=distractors(w,pool);if(wrong.length!==3)return;const english=mode==='guess'?definitions[key(w.word)]:undefined;return choose(w,[w.word,...wrong.map(x=>x.word)],english||w.meaning_ar,mode==='duel'?10:15,english?w.meaning_ar:undefined)}
  if(mode==='guess'){const visual=questionsFrom(pool.filter(w=>concrete.has(key(w.word))),Math.ceil(n*.7),make);const seen=new Set(visual.map(q=>key(q.word)));const remaining=questionsFrom(pool.filter(w=>!seen.has(key(w.word))),n-visual.length,make);return shuffle([...visual,...remaining])}
  return questionsFrom(pool,n,make)
+}
+
+/** Rank actual exercises by the student's estimated level; fall back to the closest
+ * available level only when the Oxford bank has too few questions. C2 uses C1 words. */
+export function generateLevelQuestions(mode:GameMode,words:Word[],level:Level|null,count=10):GameQuestion[]{
+ if(!level)return generateQuestions(mode,words,count)
+ const n=Math.min(100,Math.max(0,count));const lookup=new Map(words.map(w=>[key(w.word),w.level]))
+ const exact=words.filter(w=>levelDistance(w.level,level)===0)
+ if(mode==='odd'){
+  // Keep the answer at the learner's level even when a nearby semantic group
+  // supplies the three related nouns. The odd word is a distinct verb/adjective.
+  const map=new Map<string,Word>();for(const w of words)if(!map.has(key(w.word)))map.set(key(w.word),w)
+  const groups=semanticGroups.map(g=>g.map(x=>map.get(key(x))).filter((x):x is Word=>!!x)).filter(g=>g.length>=3).sort((a,b)=>a.reduce((v,w)=>v+levelDistance(w.level,level),0)/a.length-b.reduce((v,w)=>v+levelDistance(w.level,level),0)/b.length)
+  const answers=shuffle(exact.filter(w=>lexical(w.word)&&/verb|adjective/.test(w.category||'')&&arabic(w.meaning_ar)))
+  const out:GameQuestion[]=[],used=new Set<string>()
+  for(const group of groups){const trio=shuffle(group).slice(0,3);const outside=answers.find(w=>!used.has(key(w.word))&&!group.some(x=>relatedWords(x.word,w.word)||similarMeaning(x.meaning_ar,w.meaning_ar)));if(outside){used.add(key(outside.word));out.push(choose(outside,[outside.word,...trio.map(w=>w.word)],'أي كلمة لا تنتمي إلى المجموعة؟',10));if(out.length>=n)break}}
+  if(out.length===n)return shuffle(out)
+ }
+ const preferred=generateQuestions(mode,exact,n)
+ if(preferred.length===n)return preferred
+ const out=[...preferred],seen=new Set(out.map(q=>key(q.word)))
+ const candidates=generateQuestions(mode,words,100).sort((a,b)=>levelDistance(lookup.get(key(a.word))||'A1',level)-levelDistance(lookup.get(key(b.word))||'A1',level))
+ for(const q of candidates){if(out.length===n)break;if(!seen.has(key(q.word))){seen.add(key(q.word));out.push(q)}}
+ return shuffle(out)
 }

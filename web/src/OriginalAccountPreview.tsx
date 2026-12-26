@@ -4,6 +4,8 @@ import {ArrowRight,Eye,EyeOff,ShieldCheck,UserRound,MapPin,AtSign,Bell,BookOpen,
 import * as api from './productionClient'
 import OriginalVocabulary,{OriginalVerbs} from './OriginalLearningScreen'
 import OriginalTranslationScreen from './OriginalTranslationScreen'
+import PlacementScreen from './PlacementScreen'
+import {usePlacement} from './placementApi'
 import OriginalSettings from './OriginalSettings'
 import ApkUpdatePanel from './ApkUpdatePanel'
 import OtaUpdatePanel from './OtaUpdatePanel'
@@ -62,6 +64,7 @@ const unavailable=<p className="nl-unavailable">سيتوفر قريباً</p>
 export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const[session,setSession]=useState<Session|null>(null),[loading,setLoading]=useState(true),[profile,setProfile]=useState<Profile|null>(null),[editing,setEditing]=useState(false),[profileLoad,setProfileLoad]=useState(0),[admin,setAdmin]=useState(false),[route,setRoute]=useState<Route>('home'),[err,setErr]=useState(''),[notice,setNotice]=useState(''),[noticeCount,setNoticeCount]=useState(0),[startThread,setStartThread]=useState<string|null>(null),[chatOpen,setChatOpen]=useState(false),[learningDaily,setLearningDaily]=useState(false),[noticeTarget,setNoticeTarget]=useState<NoticeGroup|null>(null),[noticeFocus,setNoticeFocus]=useState<string|null>(null)
  useEffect(()=>{let live=true;void api.production.auth.getSession().then(r=>{if(live){setSession(r.data.session);setLoading(false)}}).catch(()=>{if(live)setLoading(false)});const{data}=api.production.auth.onAuthStateChange((_,s)=>{if(live){setSession(s);setLoading(false)}});return()=>{live=false;data.subscription.unsubscribe()}},[])
  const uid=session?.user.id
+ const placement=usePlacement(uid)
  useEffect(()=>{if(!uid)return;let last=0;const report=(code:string)=>{if(Date.now()-last<60000)return;last=Date.now();void mobileVersion().then(v=>api.rpc('student_report_client_error_v1',{p_code:code,p_component:'preview_web',p_app_version:String(v)})).catch(()=>{})};const error=(e:ErrorEvent)=>{if(e.error)report(e.error instanceof TypeError?'js_type_error':'js_runtime_error')};const rejection=()=>report('js_unhandled_rejection');window.addEventListener('error',error);window.addEventListener('unhandledrejection',rejection);return()=>{window.removeEventListener('error',error);window.removeEventListener('unhandledrejection',rejection)}},[uid]);
  const access=usePreviewAccess(uid),{flags,now}=usePreviewFlags(uid)
  const flag=(r:string)=>flags.find(f=>f.feature_key===r)
@@ -91,15 +94,16 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'messages':content=<Messages uid={uid} startThread={startThread} onConsumed={()=>setStartThread(null)} onActive={setChatOpen} onNotice={setNotice} readerEnabled={actualState(flag('file_reader'),now)==='active'} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'notifications':content=noticeTarget?<OriginalNoticeTarget key={noticeTarget.key} event={noticeTarget} me={uid} close={()=>setNoticeTarget(null)} message={direct}/>:<StageNotifications productionMode focusId={noticeFocus} me={uid} onBack={()=>go('home')} onNavigate={navigateNotice} onMessage={direct} onBadge={()=>void badge()} notice={setNotice}/>;break
  case 'search':content=<OriginalSearch key={uid} uid={uid} onMessage={direct} notice={setNotice} allowMessages={actualState(flag('messages'),now)==='active'} allowProfile={actualState(flag('profile'),now)==='active'} allowWords={actualState(flag('vocabulary'),now)==='active'} readerEnabled={actualState(flag('file_reader'),now)==='active'} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
- case 'profile':content=<ProfileBackendProvider productionMode><StageProfile profile={profile} avatar={avatar} onEdit={()=>setEditing(true)} notice={setNotice} allowRequests={actualState(flag('profile_edit_requests'),now)==='active'}/></ProfileBackendProvider>;break
+ case 'profile':content=<ProfileBackendProvider productionMode>{actualState(flag('placement'),now)==='active'&&<button className="nl-outline" onClick={()=>go('placement')}>{placement.level?'مستواك التقديري: '+placement.level:'اختبر مستواك'}</button>}<StageProfile profile={profile} avatar={avatar} onEdit={()=>setEditing(true)} notice={setNotice} allowRequests={actualState(flag('profile_edit_requests'),now)==='active'}/></ProfileBackendProvider>;break
  case 'store':content=<OriginalMarket uid={uid} admin={access.role==='owner'} onNotice={setNotice} onMessage={direct}/>;break
  case 'admin':content=access.role?<Suspense fallback={<p className="ad-empty">جاري تحميل لوحة التحكم…</p>}><ProductionAdmin me={uid} access={access} notice={setNotice} onMessage={direct}/></Suspense>:unavailable;break
  case 'translation':content=<OriginalTranslationScreen me={uid} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
- case 'vocabulary':content=<OriginalVocabulary uid={uid} notice={setNotice} initialDaily={learningDaily} speechEnabled={actualState(flag('speech'),now)==='active'} reviewEnabled={actualState(flag('daily_review'),now)==='active'}/>;break
+ case 'placement':content=<PlacementScreen {...placement} onWords={()=>{setLearningDaily(true);go('vocabulary')}} onGames={()=>go('game_hub')}/>;break
+ case 'vocabulary':content=<OriginalVocabulary levelPreference={placement.level} uid={uid} notice={setNotice} initialDaily={learningDaily} speechEnabled={actualState(flag('speech'),now)==='active'} reviewEnabled={actualState(flag('daily_review'),now)==='active'}/>;break
  case 'verbs':content=<OriginalVerbs uid={uid} notice={setNotice} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'file_reader':content=<ReaderLauncher uid={uid} notice={setNotice} onClose={()=>go('home')} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
- case 'game_hub':content=<StageGameHubs kind="challenges" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
- case 'entertainment':content=<StageGameHubs kind="entertainment" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
+ case 'game_hub':content=<StageGameHubs levelPreference={placement.level} kind="challenges" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
+ case 'entertainment':content=<StageGameHubs levelPreference={placement.level} kind="entertainment" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'settings':content=<OriginalSettings uid={uid} notice={setNotice} onProfile={()=>go('profile')} onAbout={()=>go('about')} onLogout={logout}/>;break
  case 'about':content=<OriginalAbout/>;break
  }
