@@ -124,14 +124,76 @@ final class StudentOtaManager {
         while((n=in.read(block))!=-1){total+=n;if(total>max)throw new IOException("size limit");out.write(block,0,n);}return out.toByteArray();
     }
     private static byte[] readFile(File f,int max)throws Exception{try(InputStream in=new FileInputStream(f)){return readBounded(in,max);}}
+    private static final int MAX_ATTEMPTS=4;
+    private static final long MAX_BACKOFF_MS=8000L;
+    private static final class RetryableFailure extends IOException {
+        final long retryAfterMs;
+        RetryableFailure(String message,long retryAfterMs,Throwable cause){super(message,cause);this.retryAfterMs=retryAfterMs;}
+    }
+    private static IOException networkFailure(IOException e){
+        // Never retry certificate/trust errors as ordinary network failure.
+        if(e instanceof javax.net.ssl.SSLHandshakeException||e instanceof javax.net.ssl.SSLPeerUnverifiedException)return e;
+        return new RetryableFailure("network failure",0,e);
+    }
+    private static long retryAfterMs(HttpsURLConnection http){
+        String value=http.getHeaderField("Retry-After");
+        if(value==null)return 0;
+        try{long seconds=Long.parseLong(value.trim());return seconds<=0?0:Math.min(seconds,MAX_BACKOFF_MS/1000)*1000;}
+        catch(NumberFormatException ignored){return 0;}
+    }
+    static boolean retryableHttp(int code){return code==408||code==429||(code>=500&&code<=599);}
+    static long retryDelayMs(int attempt,long retryAfter,double jitter){
+        long base=Math.min(MAX_BACKOFF_MS,500L*(1L<<Math.min(4,Math.max(0,attempt))));
+        long randomized=base+(long)(base*.5*Math.max(0,Math.min(1,jitter)));
+        return Math.min(MAX_BACKOFF_MS,Math.max(retryAfter,randomized));
+    }
+    private static void waitToRetry(int attempt,RetryableFailure failure)throws Exception{
+        if(attempt+1>=MAX_ATTEMPTS)throw failure;
+        long delay=retryDelayMs(attempt,failure.retryAfterMs,Math.random());
+        Log.w(TAG,"Transient OTA failure; retry "+(attempt+2)+"/"+MAX_ATTEMPTS+" in "+delay+" ms: "+failure.getMessage());
+        try{Thread.sleep(delay);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw interrupted;}
+    }
+    private static int response(HttpsURLConnection http)throws IOException{
+        try{return http.getResponseCode();}catch(IOException e){throw networkFailure(e);}
+    }
+    private static IOException httpFailure(HttpsURLConnection http,int code,String label){
+        String message=label+" HTTP "+code;
+        return retryableHttp(code)?new RetryableFailure(message,retryAfterMs(http),null):new IOException(message);
+    }
+    private static InputStream networkInput(HttpsURLConnection http)throws IOException{
+        final InputStream stream;
+        try{stream=http.getInputStream();}catch(IOException e){throw networkFailure(e);}
+        // Separate network reads from filesystem writes: disk errors do not trigger HTTP retries.
+        return new FilterInputStream(stream){
+            @Override public int read()throws IOException{try{return in.read();}catch(IOException e){throw networkFailure(e);}}
+            @Override public int read(byte[] b,int off,int len)throws IOException{try{return in.read(b,off,len);}catch(IOException e){throw networkFailure(e);}}
+        };
+    }
     private static HttpsURLConnection connect(String suffix)throws Exception{
-        HttpsURLConnection http=(HttpsURLConnection)new URL(HOST+suffix).openConnection();
+        HttpsURLConnection http;
+        try{http=(HttpsURLConnection)new URL(HOST+suffix).openConnection();}
+        catch(IOException e){throw networkFailure(e);}
         http.setConnectTimeout(9000);http.setReadTimeout(15000);http.setInstanceFollowRedirects(false);
         http.setUseCaches(false);http.setRequestProperty("Accept-Encoding","identity");return http;
     }
     private byte[] manifest()throws Exception{
-        HttpsURLConnection http=connect("version.json");
-        try{int code=http.getResponseCode();if(code==404)return null;if(code!=200)throw new IOException("HTTP "+code);try(InputStream stream=http.getInputStream()){return readBounded(stream,MAX_MANIFEST);}}finally{http.disconnect();}
+        for(int attempt=0;attempt<MAX_ATTEMPTS;attempt++){
+            try {
+                HttpsURLConnection http=connect("version.json");
+                try {
+                    int code=response(http);
+                    if(code==404)return null;
+                    if(code!=200)throw httpFailure(http,code,"manifest");
+                    try(InputStream stream=networkInput(http)){
+                        byte[] bytes=readBounded(stream,MAX_MANIFEST);
+                        int declared=http.getContentLength();
+                        if(declared>=0&&bytes.length<declared)throw new RetryableFailure("manifest truncated",0,null);
+                        return bytes;
+                    }
+                }finally{http.disconnect();}
+            }catch(RetryableFailure e){waitToRetry(attempt,e);}
+        }
+        throw new IOException("manifest retry exhausted");
     }
     PublicKey signingPublicKey()throws Exception{
         PackageManager pm=context.getPackageManager();
@@ -163,6 +225,7 @@ final class StudentOtaManager {
         try(InputStream in=input;FileOutputStream out=new FileOutputStream(dest)){
             int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);if(onBytes!=null)onBytes.accept(total);}out.getFD().sync();
         }
+        if(total<size&&onBytes!=null)throw new RetryableFailure("asset truncated",0,null);
         return total==size&&hex(md.digest()).equals(expected);
     }
     private boolean copyVerified(File source,File target,String hash,long size){
@@ -175,15 +238,30 @@ final class StudentOtaManager {
     private void download(String hash,long size,File target)throws Exception{
         File cache=new File(objects,hash);
         final long completed=downloadedBytes;
-        HttpsURLConnection http=connect("objects/"+hash);
         File temporary=new File(objects,hash+".tmp");
-        try{
-            if(http.getResponseCode()!=200)throw new IOException("asset HTTP "+http.getResponseCode());
-            if(!writeVerified(http.getInputStream(),temporary,hash,size,received->downloadedBytes=completed+received))throw new SecurityException("Update file checksum does not match");
-            if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
-            if(!temporary.renameTo(cache))throw new IOException("cache install failed");
-            if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");downloadedBytes=completed+size;
-        }finally{http.disconnect();temporary.delete();}
+        for(int attempt=0;attempt<MAX_ATTEMPTS;attempt++){
+            try{
+                HttpsURLConnection http=connect("objects/"+hash);
+                try{
+                    int code=response(http);
+                    if(code!=200)throw httpFailure(http,code,"asset");
+                    if(!writeVerified(networkInput(http),temporary,hash,size,received->downloadedBytes=completed+received))
+                        throw new SecurityException("Update file checksum does not match");
+                    if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
+                    if(!temporary.renameTo(cache))throw new IOException("cache install failed");
+                    if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
+                    cache.setLastModified(System.currentTimeMillis());
+                    downloadedBytes=completed+size;
+                    return;
+                }finally{http.disconnect();temporary.delete();}
+            }catch(RetryableFailure e){
+                // Only this incomplete transfer is discarded; verified objects stay reusable.
+                temporary.delete();
+                downloadedBytes=completed;
+                waitToRetry(attempt,e);
+            }
+        }
+        throw new IOException("asset retry exhausted");
     }
     /** Notify only after all signed files have passed verification and are staged. */
     private void notifyReady(JSONObject meta,long seq){
@@ -236,7 +314,8 @@ final class StudentOtaManager {
             File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
             synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
             updatePhase="ready";return "staged";
-        }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
-        finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase))updatePhase="idle";}
+        }catch(RetryableFailure e){updatePhase="network-error";Log.w(TAG,"OTA retry exhausted; keeping installed bundle",e);return "retained";}
+        catch(Exception e){updatePhase="error";Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
+        finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase)&&!"network-error".equals(updatePhase)&&!"error".equals(updatePhase))updatePhase="idle";}
     }
 }
