@@ -1,4 +1,5 @@
 import {recover59} from './recover-ota59.mjs'
+import {profile62} from './profile-css-62.mjs'
 import {stampStartupVersion} from './startup-version.mjs'
 import {mkdir,readFile,writeFile,readdir,stat,copyFile,access} from 'node:fs/promises'
 import path from 'node:path'
@@ -15,6 +16,7 @@ seq=Math.max(seq,2147483648)
 if(!Number.isSafeInteger(seq)||seq<2||!Number.isSafeInteger(displayRevision))throw Error('Invalid update sequence')
 // This exact revision reuses the verified previous release, not new build output.
 if(displayRevision===60){dist=await recover59(previous,objects);console.log('Transport recovery: OTA 59 contents retained, three object addresses refreshed')}
+if(displayRevision===62){dist=await profile62(previous,objects,dist);console.log('CSS-only profile release: exact 61 code retained')}
 let sections=[]
 try{const note=JSON.parse(await readFile('ota-release-notes.json','utf8'));if(note.revision===displayRevision&&Array.isArray(note.sections))sections=note.sections.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.slice(0,100)).slice(0,8)}catch{}
 const meta={schema:1,sequence:seq,displayRevision,sections,channel:'student',appId:'com.studentiraq.app.capacitorpreview',dictionarySha256:createHash('sha256').update(await readFile(path.join(dist,'chat-dictionary.json'))).digest('hex')}
