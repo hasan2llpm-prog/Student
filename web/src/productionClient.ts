@@ -20,10 +20,10 @@ export function getGoogleOAuth(){return googleClient??=createClient(PROD_URL,KEY
 }})}
 export function forgetGoogleSession(){googleMemory.clear()}
 export const GOOGLE_REDIRECT='student://reset-password?flow=google'
-export async function googleSignupAvailable(){
+export async function googleSignupAvailable(email?:string){
  try{
   const [flag,settings]=await Promise.all([
-   production.rpc('student_google_signup_ready_v1'),
+   email?production.rpc('student_google_signup_test_ready_v1',{p_email:email}):production.rpc('student_google_signup_ready_v1'),
    fetch(PROD_URL+'/auth/v1/settings',{headers:{apikey:KEY},signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null)
   ]);
   return !flag.error&&flag.data===true&&settings?.external?.google===true

@@ -25,6 +25,17 @@ await db.exec(readFileSync(new URL('../production-migration/student-google-refer
 const scalar=async (q,params=[])=>Object.values((await db.query(q,params)).rows[0])[0]
 const insert=async(id,email,provider)=>db.query("insert into auth.users values($1,$2,jsonb_build_object('provider',$3::text),now(),null)",[id,email,provider])
 assert.equal(await scalar('select public.student_google_signup_ready_v1()'),false)
+await db.exec(readFileSync(new URL('../production-migration/student-google-referral-qa.sql',import.meta.url),'utf8'))
+assert.equal(await scalar("select public.student_google_signup_test_ready_v1('student@example.test')"),false)
+await db.exec("insert into student_google_signup_private.test_allowlist values(sha256(convert_to('student@example.test','UTF8')),now()+interval '1 hour')")
+assert.equal(await scalar("select public.student_google_signup_test_ready_v1('Student@example.test')"),true)
+assert.equal(await scalar("select public.student_google_signup_test_ready_v1('stranger@example.test')"),false)
+assert.equal(await scalar("select public.student_google_signup_prepare_v1('stranger@example.test','1')"),false)
+assert.equal(await scalar("select public.student_google_signup_prepare_v1('student@example.test','1')"),true)
+await db.exec("update student_google_signup_private.test_allowlist set expires_at=now()-interval '1 second'")
+assert.equal(await scalar("select public.student_google_signup_test_ready_v1('student@example.test')"),false)
+await db.exec("delete from student_google_signup_private.intents")
+
 await assert.rejects(insert(uid,'student@example.test','google'),/student_google_signup_closed/)
 await insert(second,'legacy@example.test','email')
 await db.exec("update public.student_preview_flags_v1 set state='active' where feature_key='google_signup'")

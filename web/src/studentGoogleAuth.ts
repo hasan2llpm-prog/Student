@@ -10,16 +10,16 @@ const googleFailure='تعذر إكمال التسجيل بحساب Google. حا�
 class GoogleAuthError extends Error {}
 export const googleAuthMessage=(error:unknown)=>error instanceof GoogleAuthError?error.message:googleFailure
 export async function beginGoogle(email:string,rawCode:string,signup:boolean){
- if(!isStudentRelease||!await googleSignupAvailable())throw new GoogleAuthError('التسجيل بحساب Google غير متاح حالياً.')
  const code=normalizeReferralCode(rawCode),clean=email.trim().toLowerCase()
+ if(!isStudentRelease||!await googleSignupAvailable()&&(!clean||!await googleSignupAvailable(clean)))throw new GoogleAuthError('التسجيل بحساب Google غير متاح حالياً.')
  if(signup&&(!validReferralCode(code)||!await rpc<boolean>('student_google_signup_prepare_v1',{p_email:clean,p_code:code})))throw new GoogleAuthError('أدخل بريد Google ورمز إحالة صالحاً.')
  const old=await production.auth.getSession();if(old.data.session)throw new GoogleAuthError('سجّل الخروج أولاً.')
  const googleOAuth=getGoogleOAuth()
- localStorage.setItem(intentKey,JSON.stringify({at:Date.now(),email:signup?clean:'',code:signup?code:''}))
+ localStorage.setItem(intentKey,JSON.stringify({at:Date.now(),email:clean,code:signup?code:''}))
  try{
   const r=await googleOAuth.auth.signInWithOAuth({provider:'google',options:{
    redirectTo:GOOGLE_REDIRECT,skipBrowserRedirect:true,
-   queryParams:{prompt:'select_account',...(signup?{login_hint:clean}:{})}
+   queryParams:{prompt:'select_account',...(clean?{login_hint:clean}:{})}
   }})
   if(r.error||!r.data.url)throw new GoogleAuthError(googleFailure)
   const url=new URL(r.data.url)
