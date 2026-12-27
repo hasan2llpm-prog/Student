@@ -1,0 +1,28 @@
+name: Publish Student public information
+on:
+  push:
+    branches: [student-brand-public]
+permissions:
+  contents: read
+concurrency:
+  group: student-public-brand
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare separate free static Pages project
+        continue-on-error: true
+        run: npx --yes wrangler@4 pages project create student-brand-hasan2llpm --production-branch student-brand-public
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Publish only the Student information pages
+        run: npx --yes wrangler@4 pages deploy site --project-name student-brand-hasan2llpm --branch student-brand-public
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

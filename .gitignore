@@ -1,8 +1,0 @@
-
-services/youtube-caption-api/__pycache__/
-*.py[cod]
-
-# Keep packaged Android releases outside the source tree.
-/*.apk
-/*.aab
-/*-STABLE-PRODUCTION.zip

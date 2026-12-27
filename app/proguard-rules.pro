@@ -1,1 +1,0 @@
-# Student Native - initial rules
