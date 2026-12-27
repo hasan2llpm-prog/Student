@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {useEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react'
 import {ArrowRight,CheckCircle2,Eye,EyeOff,KeyRound,LogIn,Mail,ShieldCheck,UserPlus} from 'lucide-react'
 import * as api from './productionClient'
 import {StableInput} from './StableField'
@@ -27,6 +27,17 @@ function ReferralField(){
  useEffect(()=>{let active=true;void referralSignupEnabled().then(value=>{if(active)setEnabled(value===true)}).catch(()=>{});return()=>{active=false}},[])
  return enabled?<label>رمز الإحالة (إلزامي)<StableInput name="referral_code" dir="ltr" inputMode="numeric" required autoComplete="off" maxLength={19} placeholder="رمز الشخص الذي دعاك"/></label>:null
 }
+function GoogleAction({signup=false,enabled,busy,onClick}:{signup?:boolean;enabled:boolean;busy:boolean;onClick:(event:MouseEvent<HTMLButtonElement>)=>void}){
+ const label=signup?'إنشاء حساب باستخدام Google':'تسجيل الدخول باستخدام Google'
+ return <div className="sa-google-block">
+  <div className="sa-google-separator"><span/>أو<span/></div>
+  <button className="sa-google-button" type="button" disabled={busy||!enabled} onClick={onClick} aria-describedby={!enabled?'sa-google-pending':undefined}>
+   <img src="/student-google-g.png" alt="" width="20" height="20" draggable={false}/>
+   <span>{label}</span>
+  </button>
+  {!enabled&&<small className="sa-google-hint" id="sa-google-pending">قيد التفعيل</small>}
+ </div>
+}
 function ConfirmSteps(){return <ol className="sa-steps">
  <li><span>1</span><div><b>افتح بريدك الإلكتروني</b><small>ابحث عن رسالة تأكيد Student، وتحقق من الرسائل غير المرغوب فيها (Spam) أيضاً.</small></div></li>
  <li><span>2</span><div><b>اضغط رابط تأكيد البريد</b><small>انتظر ظهور نتيجة التأكيد في المتصفح. لا تشارك الرابط مع أحد.</small></div></li>
@@ -40,7 +51,14 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
  const activeGoogleEmail=api.cleanEmail(panel==='signup'?signupEmail:panel==='login'?loginId:'').toLowerCase()
  useEffect(()=>{setGoogleTestEmail('');if(!isStudentRelease||googleReady||!api.validEmail(activeGoogleEmail))return;let live=true;const t=setTimeout(()=>void api.googleSignupAvailable(activeGoogleEmail).then(ok=>{if(live&&ok)setGoogleTestEmail(activeGoogleEmail)}),500);return()=>{live=false;clearTimeout(t)}},[activeGoogleEmail,googleReady])
  const googleVisible=googleReady||!!googleTestEmail&&googleTestEmail===activeGoogleEmail
- async function googleStart(form:HTMLFormElement|null,signup:boolean){if(busy||locked.current)return;const f=form?new FormData(form):new FormData();locked.current=true;setBusy(true);status('');try{await beginGoogle(signup?field(f,'email'):api.validEmail(activeGoogleEmail)?activeGoogleEmail:'',field(f,'referral_code'),signup)}catch(e){status(googleAuthMessage(e),true)}finally{locked.current=false;setBusy(false)}}
+ async function googleStart(form:HTMLFormElement|null,signup:boolean){if(busy||locked.current)return;const f=form?new FormData(form):new FormData();
+  if(signup){
+   const email=api.cleanEmail(field(f,'email'))
+   if(!api.validEmail(email)){status('أدخل بريد Google الصحيح.',true);return}
+   if(!validReferralCode(normalizeReferralCode(field(f,'referral_code')))){status('أدخل رمز الإحالة الصالح أولاً.',true);return}
+   if(f.get('understood')!=='on'){status('أكّد قراءتك لشروط إنشاء الحساب.',true);return}
+  }
+  locked.current=true;setBusy(true);status('');try{await beginGoogle(signup?api.cleanEmail(field(f,'email')):api.validEmail(activeGoogleEmail)?activeGoogleEmail:'',field(f,'referral_code'),signup)}catch(e){status(googleAuthMessage(e),true)}finally{locked.current=false;setBusy(false)}}
  function status(text:string,error=false){setMessage(text);setIsError(error)}
  function switchTo(next:Panel){if(locked.current)return;status('');setPanel(next)}
  useEffect(()=>registerMobileBack(()=>{if(locked.current)return true;if(panel==='login')return false;switchTo('login');return true},25),[panel])
@@ -73,23 +91,23 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
  async function resend(){if(!api.validEmail(signupEmail)||Date.now()<resendAfter)return;await run(async()=>{const r=await api.production.auth.resend({type:'signup',email:signupEmail});if(r.error)throw r.error;setResendAfter(Date.now()+60000);setClock(Date.now());status('تم طلب إعادة إرسال رسالة التأكيد. افحص بريدك ومجلد Spam.')})}
  const rootPanel=panel==='login'||panel==='signup',remaining=Math.max(0,Math.ceil((resendAfter-clock)/1000))
  return <main className="student-mobile-auth sa-screen" dir="rtl"><section className="student-auth-content sa-content">
-  <header className="student-auth-brand"><img src="/student-auth-logo.png" alt="Student"/><h1>Student</h1><span>أهلاً بك</span></header>
+  <header className="student-auth-brand"><img src="/student-auth-brand.png" alt="Student"/><h1>Student</h1><span>أهلاً بك</span></header>
   {rootPanel?<div className="student-auth-tabs sa-tabs" role="tablist" aria-label="نوع الحساب">
-   <button type="button" role="tab" id="sa-login-tab" aria-controls="sa-login-panel" aria-selected={panel==='login'} disabled={busy} onClick={()=>switchTo('login')}><LogIn size={18}/> تسجيل الدخول</button>
-   <button type="button" role="tab" id="sa-signup-tab" aria-controls="sa-signup-panel" aria-selected={panel==='signup'} disabled={busy} onClick={()=>switchTo('signup')}><UserPlus size={18}/> إنشاء حساب</button>
+   <button type="button" role="tab" id="sa-login-tab" aria-controls="sa-login-panel" aria-selected={panel==='login'} disabled={busy} onClick={()=>switchTo('login')}><LogIn size={18}/> الحساب القديم</button>
+   <button type="button" role="tab" id="sa-signup-tab" aria-controls="sa-signup-panel" aria-selected={panel==='signup'} disabled={busy} onClick={()=>switchTo('signup')}><UserPlus size={18}/> إنشاء حساب جديد</button>
   </div>:<button className="sa-return" type="button" onClick={()=>switchTo('login')} disabled={busy}><ArrowRight size={18}/> تسجيل الدخول</button>}
   {panel==='login'&&<section role="tabpanel" id="sa-login-panel" aria-labelledby="sa-login-tab" className="sa-panel">
-   <div className="sa-intro"><h2>حساب Student الأصلي</h2><p>ادخل بحسابك السابق أو حسابك الجديد. حسابك القديم وبياناتك محفوظة، ولا تحتاج إلى إنشاء حساب آخر.</p></div>
+   <div className="sa-intro"><h2>حساب Student الأصلي</h2><p>سجّل دخولك بحساب Student الحالي؛ بياناتك وتقدمك محفوظان.</p></div>
    <form className="student-auth-form" noValidate onSubmit={login}>
     <label>اليوزر أو البريد الإلكتروني<StableInput name="login" value={loginId} onChange={e=>setLoginId(e.currentTarget.value)} autoComplete="username" dir="ltr" autoCapitalize="none" spellCheck={false} required/></label>
     <PasswordField/><button className="student-auth-submit" type="submit" disabled={busy}>{busy?'جارٍ تسجيل الدخول…':'دخول'}</button>
     <Status message={message} error={isError}/>
    </form>
-   {googleVisible&&<button className="student-auth-switch" type="button" disabled={busy} onClick={()=>void googleStart(null,false)}>الدخول بحساب Google</button>}
    <div className="sa-recovery"><h3>نسيت كلمة المرور؟</h3>
     <button type="button" disabled={busy} onClick={()=>{if(api.validEmail(loginId))setRecoveryEmail(loginId);switchTo('email-recovery')}}><span className="sa-recovery-icon"><Mail size={20}/></span><span><b>رابط استعادة بالبريد</b><small>إذا كان بإمكانك فتح بريدك الإلكتروني</small></span></button>
     <button type="button" disabled={busy} onClick={()=>switchTo('admin-recovery')}><span className="sa-recovery-icon"><KeyRound size={20}/></span><span><b>رمز استعادة من الإدارة</b><small>إذا تعذّر الوصول إلى بريدك</small></span></button>
    </div>
+   {isStudentRelease&&<GoogleAction enabled={googleVisible} busy={busy} onClick={()=>void googleStart(null,false)}/>}
   </section>}
   {panel==='signup'&&<section role="tabpanel" id="sa-signup-panel" aria-labelledby="sa-signup-tab" className="sa-panel">
    <div className="sa-intro"><h2>إنشاء حساب جديد</h2><p>هذا القسم للمستخدمين الجدد فقط. إذا لديك حساب قديم اختر تسجيل الدخول.</p></div>
@@ -98,8 +116,8 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
     <PasswordField newPassword/><PasswordField name="confirm" title="تأكيد كلمة المرور" newPassword showControl={false}/><ReferralField/>
     <div className="sa-note"><b><ShieldCheck size={17}/> شروط الحساب الجديد</b><p>كلمة مرور من 8 أحرف على الأقل، تأكيد البريد، رمز إحالة صالح عند اشتراطه، ثم إكمال الاسم الحقيقي واليوزر الفريد والصورة والمحافظة والجنس والمدرسة ونوع الحساب. تُثبّت البيانات الأساسية لمدة 14 يوماً.</p></div>
     <details className="sa-instructions" open><summary>ماذا أفعل بعد إنشاء الحساب؟</summary><ConfirmSteps/></details>
-    <label className="sa-check"><input name="understood" type="checkbox" required/><span>قرأت تعليمات التسجيل وتأكيد البريد الإلكتروني.</span></label>
-    <button type="submit" className="student-auth-submit" disabled={busy}>{busy?'جارٍ إنشاء الحساب…':'إنشاء الحساب'}</button>{googleVisible&&<button className="student-auth-switch" type="button" disabled={busy} onClick={e=>void googleStart(e.currentTarget.form,true)}>التسجيل بحساب Google</button>}<Status message={message} error={isError}/>
+    <label className="sa-check"><input name="understood" type="checkbox" required/><span>قرأت شروط إنشاء الحساب وتعليماته.</span></label>
+    <button type="submit" className="student-auth-submit" disabled={busy}>{busy?'جارٍ إنشاء الحساب…':'إنشاء الحساب'}</button>{isStudentRelease&&<><GoogleAction signup enabled={googleVisible} busy={busy} onClick={e=>void googleStart(e.currentTarget.form,true)}/>{googleVisible&&<small className="sa-google-hint">لحساب Google: البريد ورمز الإحالة وتأكيد قراءة الشروط فقط.</small>}</>}<Status message={message} error={isError}/>
    </form>
   </section>}
   {panel==='email-recovery'&&<section className="sa-panel"><div className="sa-intro"><h2>استعادة عبر البريد</h2><p>أرسل رابط تغيير كلمة المرور إلى بريد حسابك الأصلي.</p></div><form className="student-auth-form" noValidate onSubmit={resetEmail}><label>البريد الإلكتروني<StableInput name="email" type="email" inputMode="email" value={recoveryEmail} onChange={e=>setRecoveryEmail(e.currentTarget.value)} dir="ltr" autoComplete="email" required autoCapitalize="none" spellCheck={false}/></label><button className="student-auth-submit" type="submit" disabled={busy}>{busy?'جارٍ الإرسال…':'إرسال رابط الاستعادة'}</button><Status message={message} error={isError}/></form><button className="student-auth-switch" type="button" disabled={busy} onClick={()=>switchTo('admin-recovery')}>لا أستطيع فتح البريد · رمز الإدارة</button></section>}
