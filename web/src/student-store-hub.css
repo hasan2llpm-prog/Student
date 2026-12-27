@@ -1,0 +1,28 @@
+.student-store-hub,.student-store-market{min-width:0;width:100%;box-sizing:border-box}
+.student-store-head{display:flex;align-items:center;gap:12px;padding:8px 0 12px;font-size:1.05rem}
+.student-store-head button{border:1px solid rgba(128,128,128,.18);border-radius:13px;background:transparent;color:inherit;width:40px;height:40px;display:grid;place-items:center}
+.student-store-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 18px}
+.student-store-tile{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:12px 3px;border:0;border-radius:15px;color:var(--tile-text);background:var(--tile-bg);min-height:85px;cursor:pointer}
+.student-store-tile span{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;color:var(--tile-accent);background:rgba(255,255,255,.65)}
+.student-store-tile strong{font-size:12px;text-align:center;line-height:1.4}
+.student-store-tile.gold{--tile-bg:#f9edd8;--tile-accent:#bd780f;--tile-text:#805409}
+.student-store-tile.violet{--tile-bg:#eae2fa;--tile-accent:#8e56bd;--tile-text:#62388b}
+.student-store-tile.blue{--tile-bg:#deecfc;--tile-accent:#447fc5;--tile-text:#28558d}
+.student-store-tile.green{--tile-bg:#dfefe2;--tile-accent:#4a9464;--tile-text:#2d6942}
+.student-store-tile.pink{--tile-bg:#fbe4eb;--tile-accent:#c85e88;--tile-text:#973c62}
+.student-store-tile.orange{--tile-bg:#f9e8dc;--tile-accent:#c87d40;--tile-text:#935526}
+.student-store-tile.teal{--tile-bg:#dcefeb;--tile-accent:#398e80;--tile-text:#28685f}
+.student-store-tile:active{transform:scale(.98)}
+.student-store-list-title{font-size:15px;margin:4px 0 9px}
+.student-store-products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.student-store-products .mk-row{width:100%;min-width:0;margin:0;flex-direction:column;align-items:stretch;gap:7px;overflow:hidden;text-align:start;padding:8px;border-radius:14px}
+.student-store-products .mk-row>.mk-image{width:100%;height:auto;aspect-ratio:4/3;display:grid;place-items:center;overflow:hidden;border-radius:10px;flex:none}
+.student-store-products .mk-image img{width:100%;height:100%;object-fit:cover}
+.student-store-products .mk-row>div,.student-store-products .mk-row>aside{width:100%;min-width:0;max-width:100%}
+.student-store-products .mk-row>div b,.student-store-products .mk-row>div small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.student-store-products .mk-row>aside{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;text-align:start}
+.student-store-products .mk-row>aside strong{font-size:12px}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) .student-store-tile{color:#e6eef9;background:color-mix(in srgb,var(--tile-accent) 23%,#16213a)}}
+[data-theme=dark] .student-store-tile{color:#e6eef9;background:color-mix(in srgb,var(--tile-accent) 23%,#16213a)}
+[data-theme=dark] .student-store-tile span{background:rgba(255,255,255,.12);color:#dce8fb}
+@media(min-width:600px){.student-store-categories{grid-template-columns:repeat(4,minmax(0,1fr))}.student-store-products{grid-template-columns:repeat(3,minmax(0,1fr))}}

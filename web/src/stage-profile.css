@@ -28,3 +28,40 @@
 .pf-placement-link small{font-size:12px;color:var(--student-muted,var(--muted,#758397));margin-top:3px}
 .pf-account-links .vc-profile-link:last-child,.pf-account-links .pf-placement-link:last-child{border-bottom:0}
 @media(max-width:350px){.pf-page .pf-info-list{grid-template-columns:1fr}.pf-account-layout{padding-inline:8px}}
+
+/* Compact social layout, shared between personal and public accounts. */
+.pf-social-page{min-width:0;text-align:start}
+.pf-profile-top{padding:10px 15px 5px;font-size:17px;overflow-wrap:anywhere}
+.pf-social-hero{padding:8px 14px;display:flex;align-items:center;gap:12px}
+.pf-social-person{flex:0 1 96px;min-width:0;display:grid;justify-items:center;gap:7px}
+.pf-social-person .pf-avatar,.pf-social-person .student-avatar,.pf-social-person .nl-avatar,.pf-social-person .sc-avatar{width:80px;height:80px;flex:0 0 80px;border-radius:50%}
+.pf-social-person h2{margin:0;font-size:15px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px;overflow-wrap:anywhere;max-width:100%}
+.pf-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1;min-width:0;gap:4px;text-align:center}
+.pf-stat-grid>div{display:grid;gap:4px;min-width:0}
+.pf-stat-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
+.pf-stat-grid small{font-size:11px;overflow-wrap:anywhere;color:var(--student-muted,var(--muted,#64748b))}
+.pf-social-bio{padding:0 14px 10px;font-size:13px;line-height:1.6;display:grid;gap:4px;justify-items:start}
+.pf-social-bio p,.pf-education p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.pf-education{display:grid;gap:2px;max-width:100%}
+.pf-social-controls{display:flex;flex-wrap:wrap;gap:7px;padding:0 14px 10px;align-items:stretch}
+.pf-social-controls>button,.pf-peer-actions>button{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;font:inherit;font-size:13px;min-height:37px;padding:7px 9px;border-radius:8px;border:1px solid var(--student-line,var(--line,#e4e9ee));color:var(--student-text,var(--text,#172435));background:var(--student-soft,var(--surface-2,#f8fafc));font-weight:600}
+.pf-social-controls .pf-primary,.pf-peer-actions .sn-follow-back:not(.following):not(.requested){background:var(--student-accent,#5144e9);color:#fff}
+.pf-social-controls .pf-request,.pf-social-controls .pf-lock-note,.pf-social-controls .pf-status,.pf-social-controls>small,.pf-social-controls>p{flex-basis:100%;margin:0}
+.pf-peer-actions{display:contents}
+.pf-social-page .pf-info-list{grid-template-columns:1fr;padding:0 12px 10px;gap:5px}
+.pf-social-page .pf-info{min-height:38px;padding:5px 9px;gap:8px;display:flex;border-radius:8px}
+.pf-social-page .pf-info>div{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;flex:1}
+.pf-social-page .pf-info .pf-symbol{width:26px;height:26px}
+.pf-social-page .pf-info b{text-align:end}
+.pf-social-page .pf-info small{white-space:nowrap}
+.pf-posts{border-top:1px solid var(--student-line,var(--line,#e4e9ee));padding:8px 12px 12px}
+.pf-posts h3{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;margin:0 0 7px}
+.pf-posts>p{font-size:13px;text-align:center;color:var(--student-muted,var(--muted,#64748b))}
+.pf-post-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.pf-post-grid button{aspect-ratio:1;min-width:0;border:1px solid var(--student-line,var(--line,#e4e9ee));border-radius:5px;position:relative;background:var(--student-soft,var(--surface-2,#f8fafc));color:inherit;display:grid;align-content:center;justify-items:center;gap:4px;overflow:hidden;padding:4px}
+.pf-post-grid button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pf-post-grid button span{font-size:11px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pf-post-grid button:has(img:not([hidden])) span{display:none}
+@media(max-width:350px){.pf-social-hero{gap:7px;padding-inline:9px}.pf-social-person{flex-basis:75px}.pf-social-person .pf-avatar,.pf-social-person .student-avatar,.pf-social-person .nl-avatar,.pf-social-person .sc-avatar{width:65px;height:65px}.pf-stat-grid strong{font-size:16px}.pf-stat-grid small{font-size:10px}.pf-social-controls>button,.pf-peer-actions>button{font-size:11px}}
+
+.pf-social-person .nl-avatar{display:grid;place-items:center;overflow:hidden}.pf-social-person .nl-avatar img{width:100%;height:100%;object-fit:cover}
