@@ -3,3 +3,44 @@
 @media(max-height:560px){.vr-seats{max-height:150px;overflow:auto;flex-shrink:1}.vr-seat .vr-seat-circle{width:44px}.vr-stage{gap:4px}}
 .vr-request{display:flex;align-items:center;gap:8px;border-bottom:1px solid #fff2;padding-bottom:8px}.vr-request strong{flex:1;font-size:13px}
 .vr-stage .room-gift-backdrop{z-index:1160}.vr-stage .room-gift-grid button{display:grid}.vr-stage .room-gift-banner{position:absolute;z-index:1110;top:46%;left:5%;width:90%;pointer-events:none}
+/* Profile cosmetics use the actual equipped server presentation. The speaking ring
+   stays visible outside the cosmetic avatar frame and never overrides its tint. */
+.vr-title>.scos-avatar-frame{width:43px;height:43px;padding:2px;flex-shrink:0}.vr-title>.scos-avatar-frame>.nl-avatar{width:100%;height:100%}
+.vr-title-details{flex:1;min-width:0;overflow:hidden}.vr-title-details>.vr-owner-name{font-size:11px;line-height:16px;color:#dfd1f9;min-width:0}
+.vr-account-name{display:inline-flex;align-items:center;max-width:100%;min-width:0;gap:2px;vertical-align:middle}
+.vr-account-name .scos-account-label{min-width:0}.vr-account-name .vc-level-number{flex-shrink:0;color:#ffce7a;border-color:#d89e38;background:#332514}
+.vr-account-name .scos-sticker{margin-block:0;opacity:1;display:inline-block;font-size:9px!important}
+.vr-seat-circle>.scos-avatar-frame{width:100%;height:100%;padding:2px}.vr-seat-circle>.scos-avatar-frame>.nl-avatar{width:100%;height:100%;border:0;font-size:20px}
+.vr-seat-name{font-size:11px;line-height:16px;max-width:100%;min-width:0;display:flex;align-items:center;justify-content:center}
+.vr-seat-name .scos-sticker{font-size:8px!important;padding:0 2px;margin-inline-start:1px}.vr-seat-name .vc-level-number{font-size:9px}
+.vr-bubble>.scos-avatar-frame{width:25px;height:25px;padding:1px;flex-shrink:0}.vr-bubble>.scos-avatar-frame>.nl-avatar{width:100%;height:100%;font-size:11px}
+.vr-bubble .vr-bubble-text{font-size:13px;min-width:0;overflow-wrap:anywhere}.vr-bubble .vr-account-name,.vr-bubble .vr-account-name .scos-name-wrap>span{font-size:12px}
+.vr-member>.scos-avatar-frame{width:33px;height:33px;padding:2px;flex-shrink:0}.vr-member>.scos-avatar-frame>.nl-avatar{width:100%;height:100%}
+.vr-member-details{min-width:0}.vr-member-details>.vr-account-name{font-size:14px}
+.vr-stage .scos-avatar-frame>.nl-avatar>img{width:100%;height:100%;object-fit:cover;border-radius:50%}.vr-stage .scos-avatar-frame>.nl-avatar{overflow:hidden;border-radius:50%}
+.vr-bubble .vr-account-name .vc-level-number{font-size:10px}
+/* Room discovery: compact dark gallery independent of the app's global theme. */
+.vr-gallery{background:#12191d;color:#edf4f5;padding:12px 10px 20px;border-radius:15px;min-height:100%;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.vr-gallery .vr-gallery-top{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.vr-gallery .vr-gallery-tabs{background:#253136;border-radius:22px;padding:3px;display:flex;gap:2px;flex:1;min-width:0}
+.vr-gallery .vr-gallery-tabs button{border:0;border-radius:19px;background:transparent;color:#aebec3;padding:8px 10px;font-size:12px;font-weight:700;min-height:35px;flex:1;white-space:nowrap;cursor:pointer}
+.vr-gallery .vr-gallery-tabs button[aria-pressed=true]{background:linear-gradient(115deg,#51afad,#5ca8c5);color:#12252c;box-shadow:0 1px 8px #58b4be44}
+.vr-gallery header>.vr-create{min-height:36px;background:linear-gradient(105deg,#ff9b57,#ff6579);color:#fff;border-radius:22px;padding:7px 11px;font-size:12px;white-space:nowrap;box-shadow:0 4px 12px #f97c6537}
+.vr-gallery-search{display:flex;align-items:center;gap:7px;border-radius:15px;background:#1f292e;border:1px solid #41565e;color:#73bebc;min-height:37px;padding:3px 8px;box-sizing:border-box}
+.vr-gallery-search input{color:#eff2f2!important;background:transparent!important;border:0!important;outline:none!important;padding:6px 2px!important;font-size:13px!important;min-width:0;flex:1}
+.vr-gallery-search input::placeholder{color:#9caeb2}.vr-gallery-search button{background:transparent;border:0;color:inherit;padding:4px;display:grid;place-items:center;cursor:pointer}
+.vr-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:start}
+.vr-room-card{--vr-card-accent:#3f9d95;display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:6px;background:#202a30;color:#eef3f5;border:1.5px solid var(--vr-card-accent);box-shadow:0 0 7px color-mix(in srgb,var(--vr-card-accent) 40%,transparent);border-radius:17px;text-align:right;gap:5px;cursor:pointer}
+.vr-room-card.vr-card-1{--vr-card-accent:#986fb0}.vr-room-card.vr-card-2{--vr-card-accent:#6289ca}.vr-room-card.vr-card-3{--vr-card-accent:#b17858}
+.vr-room-card:disabled{opacity:.68}.vr-room-card:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.vr-cover-shell{position:relative;min-width:0}.vr-card-cover{display:grid;place-items:center;width:100%;aspect-ratio:1;overflow:hidden;border-radius:12px;background:#2f404a;color:#accbcb;flex-shrink:0}
+.vr-card-cover img{width:100%;height:100%;object-fit:cover;display:block}.vr-card-cover>span{font-size:clamp(38px,10vw,64px);font-weight:800;line-height:1;color:#b6d7d6}
+.vr-count,.vr-lock{position:absolute;top:6px;left:6px;background:#192023dd;border:1px solid #8da3aa66;border-radius:7px;padding:3px 6px;display:flex;gap:4px;align-items:center;font-size:10px;font-weight:700;white-space:nowrap;color:#fff}
+.vr-count i{width:6px;height:6px;background:#899397;border-radius:50%}.vr-count i.online{background:#59d989}.vr-lock{left:auto;right:6px;padding:4px}
+.vr-card-title{font-weight:800;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px 2px 1px;line-height:20px}
+.vr-card-meta{display:flex;align-items:center;gap:5px;font-weight:700;color:color-mix(in srgb,var(--vr-card-accent) 65%,#fff);font-size:11px;margin:2px 2px 4px}
+.vr-managed-error{font-size:12px;color:#e5bb9a}.vr-gallery .vr-empty{color:#bcd0d4}
+.vr-cover-settings{display:grid;gap:7px;grid-template-columns:80px 1fr;align-items:center}.vr-cover-settings .vr-card-cover{grid-row:span 2;width:80px;border:1px solid #fff3}.vr-cover-settings .vr-card-cover>span{font-size:28px}
+.vr-cover-pick{position:relative;display:flex!important;align-items:center;justify-content:center;gap:6px;overflow:hidden;border:1px solid #e3d9ff33;border-radius:12px;min-height:40px;padding:7px;background:#3b2949c2;color:#fff;cursor:pointer}
+.vr-cover-pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0!important}.vr-cover-pick:focus-within{outline:2px solid #fff}
+@media(min-width:650px){.vr-card-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}

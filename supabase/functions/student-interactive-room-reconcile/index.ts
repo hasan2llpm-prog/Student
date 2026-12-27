@@ -1,4 +1,5 @@
 import { clients, provider, roomPattern, validIdentity, permissionMatches, syncPermission, remove, close } from "./common.ts";
+import { cleanupCovers } from "./coverCleanup.ts";
 type Row={room_name:string;audio_identity:string|null;can_publish:boolean;expires_at:string};
 const reply=(body:unknown,status=200)=>Response.json(body,{status});
 Deno.serve(async(req)=>{
@@ -9,6 +10,7 @@ Deno.serve(async(req)=>{
     const {admin}=clients();
     const auth=await admin.rpc("student_rooms_v3_worker_authorize",{p_ts:Number(timestamp),p_signature:signature});
     if(auth.error||auth.data!==true)return reply({error:"unauthorized"},401);
+    const covers=await cleanupCovers(admin as unknown as Parameters<typeof cleanupCovers>[0]);
     const {service}=provider();
     const read=async()=>{
       const result=await admin.rpc("student_rooms_v3_reconcile");
@@ -40,6 +42,6 @@ Deno.serve(async(req)=>{
         }
       }catch{failures++;}
     }
-    return reply({inspected,closed,removed,synced,failures},failures?207:200);
+    return reply({inspected,closed,removed,synced,cover_deleted:covers.deleted,cover_failures:covers.failures,failures:failures+covers.failures},failures||covers.failures?207:200);
   }catch{return reply({error:"reconciliation_failed"},503);}
 });
