@@ -1,7 +1,7 @@
 import type {ReactNode} from 'react'
 import {AccountName,useCosmeticNames} from './StudentCosmetics'
 import type {VerificationFields} from './VerifiedBadge'
-import {Home,Search,ShoppingBag,PlaySquare,Send,Menu,ArrowRight,UserRound,Bell,Languages,BookOpen,SpellCheck,Repeat2,Headphones,FileText,Gamepad2,Users,Shield,LogOut,ChevronLeft,Settings as SettingsIcon,TrendingUp,Info} from 'lucide-react'
+import {Radio,Home,Search,ShoppingBag,PlaySquare,Send,Menu,ArrowRight,UserRound,Bell,Languages,BookOpen,SpellCheck,Repeat2,Headphones,FileText,Gamepad2,Users,Shield,LogOut,ChevronLeft,Settings as SettingsIcon,TrendingUp,Info} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 import {dispatchMobileBack} from './mobileBack'
 import HomeNewsTicker,{homeNewsItems} from './HomeNewsTicker'
@@ -11,7 +11,7 @@ import './student-home.css'
 // One presentation layer for both the site's Lab and the Android original-account preview.
 export type Route='home'|'search'|'store'|'reels'|'messages'|'menu'|'notifications'|'community'|'profile'|'admin'|'wallet'|'translation'|'vocabulary'|'grammar'|'verbs'|'skills'|'reports'|'rooms'|'file_reader'|'game_hub'|'entertainment'|'ask_ai'|'about'|'settings'|'placement'|'verification_center'|'support'|'offline_mode'
 export type Nav={id:Route;title:string;icon:typeof Home}
-export const features:Nav[]=[{id:'translation',title:'الترجمة',icon:Languages},{id:'vocabulary',title:'المفردات',icon:BookOpen},{id:'placement',title:'اختبر مستواي',icon:TrendingUp},{id:'grammar',title:'القواعد',icon:SpellCheck},{id:'verbs',title:'الأفعال',icon:Repeat2},{id:'skills',title:'مهارات اللغة',icon:Headphones},{id:'file_reader',title:'قارئ الملفات',icon:FileText},{id:'game_hub',title:'ساحة التحديات',icon:Gamepad2},{id:'entertainment',title:'التسلية التعليمية',icon:Gamepad2}]
+export const features:Nav[]=[{id:'translation',title:'الترجمة',icon:Languages},{id:'vocabulary',title:'المفردات',icon:BookOpen},{id:'placement',title:'اختبر مستواي',icon:TrendingUp},{id:'grammar',title:'القواعد',icon:SpellCheck},{id:'verbs',title:'الأفعال',icon:Repeat2},{id:'skills',title:'مهارات اللغة',icon:Headphones},{id:'file_reader',title:'قارئ الملفات',icon:FileText},{id:'game_hub',title:'ساحة التحديات',icon:Gamepad2},{id:'entertainment',title:'التسلية التعليمية',icon:Gamepad2},{id:'rooms',title:'الغرف الصوتية',icon:Radio}]
 export const nav:Nav[]=[{id:'home',title:'الرئيسية',icon:Home},{id:'search',title:'البحث',icon:Search},{id:'store',title:'المتجر',icon:ShoppingBag},{id:'reels',title:'Reels',icon:PlaySquare},{id:'messages',title:'الرسائل',icon:Send}]
 export const menuItems=(admin:boolean,withSettings=true):Nav[]=>[{id:'community',title:'المجتمع',icon:Users},...(withSettings?[{id:'settings' as Route,title:'الإعدادات',icon:SettingsIcon}]:[]),{id:'support',title:'الدعم والتواصل',icon:Headphones},{id:'about',title:'معلومات التطبيق',icon:Info},...(admin?[{id:'admin' as Route,title:'لوحة الأدمن',icon:Shield}]:[])]
 export function ChromeAvatar({name,src}:{name:string;src?:string}){return <span className="nl-avatar" style={{background:'#2563eb'}}>{src?<img alt={name} src={src} onError={e=>{e.currentTarget.hidden=true}}/>:name.slice(0,1).toUpperCase()||'S'}</span>}
