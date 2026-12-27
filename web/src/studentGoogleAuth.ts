@@ -1,0 +1,67 @@
+import {getGoogleOAuth,forgetGoogleSession,googleSignupAvailable,GOOGLE_REDIRECT,PROD_URL,production,rpc} from './productionClient'
+import {normalizeReferralCode,validReferralCode} from './studentReferral'
+import {isStudentRelease} from './mobileRuntime'
+const intentKey='student-google-registration-intent-v1'
+type GoogleIntent={at:number;email:string;code:string}
+function readIntent():GoogleIntent|null{
+ try{const p=JSON.parse(localStorage.getItem(intentKey)||'null');return p&&typeof p.at==='number'&&p.at<=Date.now()&&Date.now()-p.at<10*60*1000&&typeof p.email==='string'&&typeof p.code==='string'?p:null}catch{return null}
+}
+const googleFailure='تعذر إكمال التسجيل بحساب Google. حاول مجدداً.'
+class GoogleAuthError extends Error {}
+export const googleAuthMessage=(error:unknown)=>error instanceof GoogleAuthError?error.message:googleFailure
+export async function beginGoogle(email:string,rawCode:string,signup:boolean){
+ if(!isStudentRelease||!await googleSignupAvailable())throw new GoogleAuthError('التسجيل بحساب Google غير متاح حالياً.')
+ const code=normalizeReferralCode(rawCode),clean=email.trim().toLowerCase()
+ if(signup&&(!validReferralCode(code)||!await rpc<boolean>('student_google_signup_prepare_v1',{p_email:clean,p_code:code})))throw new GoogleAuthError('أدخل بريد Google ورمز إحالة صالحاً.')
+ const old=await production.auth.getSession();if(old.data.session)throw new GoogleAuthError('سجّل الخروج أولاً.')
+ const googleOAuth=getGoogleOAuth()
+ localStorage.setItem(intentKey,JSON.stringify({at:Date.now(),email:signup?clean:'',code:signup?code:''}))
+ try{
+  const r=await googleOAuth.auth.signInWithOAuth({provider:'google',options:{
+   redirectTo:GOOGLE_REDIRECT,skipBrowserRedirect:true,
+   queryParams:{prompt:'select_account',...(signup?{login_hint:clean}:{})}
+  }})
+  if(r.error||!r.data.url)throw new GoogleAuthError(googleFailure)
+  const url=new URL(r.data.url)
+  if(url.origin!==PROD_URL||url.pathname!=='/auth/v1/authorize')throw new GoogleAuthError(googleFailure)
+  // Capacitor Android Bridge.launchIntent sends non-allowlisted HTTPS origins
+  // through Android ACTION_VIEW, not the embedded WebView. Native test required.
+  location.assign(url.href)
+ }catch(e){localStorage.removeItem(intentKey);throw e}
+}
+let flight:Promise<void>|null=null,lastCallback=''
+export function finishGoogle(raw:string){
+ if(flight&&lastCallback===raw)return flight;
+ lastCallback=raw;flight=complete(raw);return flight
+}
+async function complete(raw:string){
+ const url=new URL(raw),intent=readIntent()
+ if(url.protocol!=='student:'||url.hostname!=='reset-password'||url.searchParams.get('flow')!=='google'||url.hash||!intent)throw new GoogleAuthError(googleFailure)
+ const code=url.searchParams.get('code')
+ if(!code||url.searchParams.get('error'))throw new GoogleAuthError(googleFailure)
+ localStorage.removeItem(intentKey)
+ let sessionTransferred=false;const googleOAuth=getGoogleOAuth()
+ try{
+  // Supabase checks the one-time authorization code against the PKCE verifier.
+  // Treat the verified session as authoritative; ignore any tokens in links.
+  const old=await production.auth.getSession();if(old.data.session)throw new GoogleAuthError('الحساب مفتوح بالفعل.')
+  const r=await googleOAuth.auth.exchangeCodeForSession(code)
+  if(r.error||!r.data.session||!r.data.user)throw new GoogleAuthError(googleFailure)
+  if(intent.email&&r.data.user.email?.toLowerCase()!==intent.email)throw new GoogleAuthError('اختر حساب Google الذي أدخلت بريده.')
+  const pending=await googleOAuth.rpc('student_google_referral_pending_v1')
+  if(pending.error)throw new GoogleAuthError(googleFailure)
+  if(pending.data===true){
+   if(!validReferralCode(intent.code))throw new GoogleAuthError('أكمل التسجيل أولاً باستخدام رمز الإحالة.')
+   const claim=await googleOAuth.rpc('student_google_referral_confirm_v1',{p_code:intent.code})
+   if(claim.error||claim.data!==true)throw new GoogleAuthError('رمز الإحالة غير صالح. أعد التسجيل.')
+  }
+  const now=await production.auth.getSession();if(now.data.session)throw new GoogleAuthError('الحساب مفتوح بالفعل.')
+  const transfer=await production.auth.setSession({access_token:r.data.session.access_token,refresh_token:r.data.session.refresh_token})
+  if(transfer.error||!transfer.data.session)throw new GoogleAuthError(googleFailure)
+  sessionTransferred=true
+ }finally{
+  // Do not call signOut after successful transfer (would revoke the same session).
+  if(!sessionTransferred)await googleOAuth.auth.signOut({scope:'local'}).catch(()=>{})
+  forgetGoogleSession()
+ }
+}

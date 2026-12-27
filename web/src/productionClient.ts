@@ -6,6 +6,30 @@ const KEY='sb_publishable_DDvBmb3o1x_VfArVUg-mzw_nbsR7rRA'
 export const production=createClient(PROD_URL,KEY,{auth:{storageKey:'student-original-live-v1',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}})
 export const recovery=createClient(PROD_URL,KEY,{auth:{storageKey:'student-recovery-ephemeral-v1',persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,flowType:'implicit'}})
 export const RECOVERY_REDIRECT='student://reset-password'
+// Separate PKCE client: only its verifier survives a process restart. Never
+// alter the password/email recovery session's current implicit-flow behavior.
+const googleStorageKey='student-google-pkce-v1',googleMemory=new Map<string,string>();
+let googleClient:typeof production|undefined;
+export function getGoogleOAuth(){return googleClient??=createClient(PROD_URL,KEY,{auth:{
+ storageKey:googleStorageKey,flowType:'pkce',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false,
+ storage:{
+  getItem:(key:string)=>key===googleStorageKey+'-code-verifier'?localStorage.getItem(key):googleMemory.get(key)??null,
+  setItem:(key:string,value:string)=>{if(key===googleStorageKey+'-code-verifier')localStorage.setItem(key,value);else googleMemory.set(key,value)},
+  removeItem:(key:string)=>{if(key===googleStorageKey+'-code-verifier')localStorage.removeItem(key);else googleMemory.delete(key)}
+ }
+}})}
+export function forgetGoogleSession(){googleMemory.clear()}
+export const GOOGLE_REDIRECT='student://reset-password?flow=google'
+export async function googleSignupAvailable(){
+ try{
+  const [flag,settings]=await Promise.all([
+   production.rpc('student_google_signup_ready_v1'),
+   fetch(PROD_URL+'/auth/v1/settings',{headers:{apikey:KEY},signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null)
+  ]);
+  return !flag.error&&flag.data===true&&settings?.external?.google===true
+ }catch{return false}
+}
+
 export type OriginalProfile={id:string;full_name:string|null;username:string|null;governorate:string|null;role:string|null;avatar_url:string|null}
 export type OriginalThread={conversation_id:string;kind:string;title:string|null;avatar_url:string|null;last_message:string|null;last_message_at:string|null;unread_count:number;my_role:string;other_user_id:string|null;pinned_message_id:string|null}
 export type OriginalMessage={id:string;conversation_id:string;sender_id:string;sender_name:string|null;body:string;message_type:string;media_url:string|null;file_name:string|null;created_at:string;deleted_at:string|null;read_count:number;reply_body:string|null}

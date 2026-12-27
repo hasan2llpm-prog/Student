@@ -5,6 +5,7 @@ import {StableInput} from './StableField'
 import {normalizeReferralCode,validReferralCode,referralSignupEnabled,validateReferralCode} from './studentReferral'
 import {isStudentRelease} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
+import {beginGoogle,googleAuthMessage} from './studentGoogleAuth'
 import './student-auth-flow.css'
 
 type Panel='login'|'signup'|'email-recovery'|'admin-recovery'|'confirm-email'|'admin-done'
@@ -34,7 +35,9 @@ function ConfirmSteps(){return <ol className="sa-steps">
 
 export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
  const [panel,setPanel]=useState<Panel>('login'),[loginId,setLoginId]=useState(''),[signupEmail,setSignupEmail]=useState(''),[recoveryEmail,setRecoveryEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[isError,setIsError]=useState(false),[resendAfter,setResendAfter]=useState(0),[clock,setClock]=useState(Date.now())
- const locked=useRef(false)
+ const locked=useRef(false),[googleReady,setGoogleReady]=useState(false)
+ useEffect(()=>{if(!isStudentRelease)return;let live=true;void api.googleSignupAvailable().then(value=>{if(live)setGoogleReady(value)});return()=>{live=false}},[])
+ async function googleStart(form:HTMLFormElement|null,signup:boolean){if(busy||locked.current)return;const f=form?new FormData(form):new FormData();locked.current=true;setBusy(true);status('');try{await beginGoogle(field(f,'email'),field(f,'referral_code'),signup)}catch(e){status(googleAuthMessage(e),true)}finally{locked.current=false;setBusy(false)}}
  function status(text:string,error=false){setMessage(text);setIsError(error)}
  function switchTo(next:Panel){if(locked.current)return;status('');setPanel(next)}
  useEffect(()=>registerMobileBack(()=>{if(locked.current)return true;if(panel==='login')return false;switchTo('login');return true},25),[panel])
@@ -79,6 +82,7 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
     <PasswordField/><button className="student-auth-submit" type="submit" disabled={busy}>{busy?'جارٍ تسجيل الدخول…':'دخول'}</button>
     <Status message={message} error={isError}/>
    </form>
+   {googleReady&&<button className="student-auth-switch" type="button" disabled={busy} onClick={()=>void googleStart(null,false)}>الدخول بحساب Google</button>}
    <div className="sa-recovery"><h3>نسيت كلمة المرور؟</h3>
     <button type="button" disabled={busy} onClick={()=>{if(api.validEmail(loginId))setRecoveryEmail(loginId);switchTo('email-recovery')}}><span className="sa-recovery-icon"><Mail size={20}/></span><span><b>رابط استعادة بالبريد</b><small>إذا كان بإمكانك فتح بريدك الإلكتروني</small></span></button>
     <button type="button" disabled={busy} onClick={()=>switchTo('admin-recovery')}><span className="sa-recovery-icon"><KeyRound size={20}/></span><span><b>رمز استعادة من الإدارة</b><small>إذا تعذّر الوصول إلى بريدك</small></span></button>
@@ -92,7 +96,7 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
     <div className="sa-note"><b><ShieldCheck size={17}/> شروط الحساب الجديد</b><p>كلمة مرور من 8 أحرف على الأقل، تأكيد البريد، رمز إحالة صالح عند اشتراطه، ثم إكمال الاسم الحقيقي واليوزر الفريد والصورة والمحافظة والجنس والمدرسة ونوع الحساب. تُثبّت البيانات الأساسية لمدة 14 يوماً.</p></div>
     <details className="sa-instructions" open><summary>ماذا أفعل بعد إنشاء الحساب؟</summary><ConfirmSteps/></details>
     <label className="sa-check"><input name="understood" type="checkbox" required/><span>قرأت تعليمات التسجيل وتأكيد البريد الإلكتروني.</span></label>
-    <button type="submit" className="student-auth-submit" disabled={busy}>{busy?'جارٍ إنشاء الحساب…':'إنشاء الحساب'}</button><Status message={message} error={isError}/>
+    <button type="submit" className="student-auth-submit" disabled={busy}>{busy?'جارٍ إنشاء الحساب…':'إنشاء الحساب'}</button>{googleReady&&<button className="student-auth-switch" type="button" disabled={busy} onClick={e=>void googleStart(e.currentTarget.form,true)}>التسجيل بحساب Google</button>}<Status message={message} error={isError}/>
    </form>
   </section>}
   {panel==='email-recovery'&&<section className="sa-panel"><div className="sa-intro"><h2>استعادة عبر البريد</h2><p>أرسل رابط تغيير كلمة المرور إلى بريد حسابك الأصلي.</p></div><form className="student-auth-form" noValidate onSubmit={resetEmail}><label>البريد الإلكتروني<StableInput name="email" type="email" inputMode="email" value={recoveryEmail} onChange={e=>setRecoveryEmail(e.currentTarget.value)} dir="ltr" autoComplete="email" required autoCapitalize="none" spellCheck={false}/></label><button className="student-auth-submit" type="submit" disabled={busy}>{busy?'جارٍ الإرسال…':'إرسال رابط الاستعادة'}</button><Status message={message} error={isError}/></form><button className="student-auth-switch" type="button" disabled={busy} onClick={()=>switchTo('admin-recovery')}>لا أستطيع فتح البريد · رمز الإدارة</button></section>}
