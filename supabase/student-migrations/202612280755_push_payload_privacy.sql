@@ -102,7 +102,7 @@ begin
   if me is null or actor is null then return null;end if;
   room:=student_push_private.safe_uuid(coalesce(n.metadata->>'target_id',n.reference_id::text));
   select * into r from public.student_rooms_v3 where id=room and created_by=actor and not is_private;
-  if not found or not exists(select 1 from public.student_rooms_v3_members m where m.room_id=room and m.user_id=actor and m.is_owner and m.expires_at>statement_timestamp())
+  if not found or not exists(select 1 from public.student_rooms_v3_members rm where rm.room_id=room and rm.user_id=actor and rm.is_owner and rm.expires_at>statement_timestamp())
    or exists(select 1 from public.student_notification_preferences p where p.user_id=me and coalesce((to_jsonb(p)->>'room_invites')::boolean,true)=false) then return null;end if;
   ttl:='دعوة غرفة من '||nam;msg:='يدعوك '||nam||' إلى غرفة «'||student_push_private.clip(r.name,75)||'».';route:='rooms/'||room;
  elsif k in ('post_like','reel_like','story_like','story_reaction','comment','post_comment','comment_reply','post_comment_reply','reel_comment','comment_mention') then
