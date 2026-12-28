@@ -5,3 +5,7 @@
 .va-row small{display:block;opacity:.75}
 .va-search{width:100%;min-width:0}
 .va-pagination{display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap}
+.va-confirm{flex:0 0 100%;min-width:0;display:grid;gap:8px;padding:10px;border-radius:12px;border:1px solid var(--line,#d6dbe5);background:var(--student-soft,var(--surface,#12232b));color:var(--text,var(--student-text,#edf5f6));overflow-wrap:anywhere}
+.va-confirm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.va-confirm-actions button{min-height:42px;flex:1 1 85px}
+.va-confirm-actions button:first-child{background:#1689e7;color:#fff;border-color:#1689e7}

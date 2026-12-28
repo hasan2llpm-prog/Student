@@ -41,9 +41,15 @@ jobs:
         run: |
           npm install --global pnpm@11.25.0
           pnpm install --frozen-lockfile
-          pnpm build:mobile
+          # Build the APK from the exact published signed OTA object set. A missing
+          # or stale release is a hard error and never ships an old login screen.
+          git fetch --depth=1 origin refs/heads/student-ota-student
+          OTA_COMMIT=$(git rev-parse FETCH_HEAD)
+          REVISION=$(node -p 'require("./ota-release-notes.json").revision')
+          NATIVE=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*$/\1/p' android/app/build.gradle)
+          python scripts/materialize-signed-ota.py "$OTA_COMMIT" dist "$REVISION" "$NATIVE"
           pnpm exec cap sync android
-          node -e 'const m=require("./android/app/src/main/assets/public/student-ota-meta.json");if(m.channel!=="student"||m.appId!=="com.studentiraq.app.capacitorpreview")process.exit(1)'
+          node -e 'const m=require("./android/app/src/main/assets/public/student-ota-meta.json");const note=require("./ota-release-notes.json");if(m.channel!=="student"||m.appId!=="com.studentiraq.app.capacitorpreview"||m.displayRevision!==note.revision)process.exit(1)'
       - name: Sign and validate Android update
         working-directory: web/android
         env:
@@ -60,6 +66,7 @@ jobs:
           trap 'rm -f "$STUDENT_KEYSTORE_PATH"' EXIT
           (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$STUDENT_KEYSTORE_PATH")
           unset KEYSTORE_B64
+          java ../scripts/OtaVerifier.java "$RUNNER_TEMP/student-embedded-ota-payload.json" "$RUNNER_TEMP/student-embedded-ota-signature.txt"
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
           mkdir -p "$GITHUB_WORKSPACE/out"
@@ -72,6 +79,17 @@ jobs:
           grep -Fx "application-label:'Student'" "$RUNNER_TEMP/badging.txt"
           grep -F "uses-permission: name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/badging.txt"
           grep -F "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" "$RUNNER_TEMP/badging.txt"
+          # Verify the packaged assets too, not only the source dist.
+          python - "$APK" <<'PY'
+          import hashlib,json,os,sys,zipfile
+          from pathlib import Path
+          m=json.loads(Path(os.environ["RUNNER_TEMP"],"student-embedded-ota-payload.json").read_bytes())
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for f in m["files"]:
+                  data=archive.read("assets/public/"+f["path"])
+                  assert len(data)==f["bytes"] and hashlib.sha256(data).hexdigest()==f["sha256"], f["path"]
+          print("All signed OTA assets match the APK.")
+          PY
           cp "$APK" "$GITHUB_WORKSPACE/out/Student.apk"
           cp "$RUNNER_TEMP/certs.txt" "$GITHUB_WORKSPACE/out/verified-signing.txt"
           cp "$RUNNER_TEMP/badging.txt" "$GITHUB_WORKSPACE/out/badging.txt"
@@ -124,3 +142,4 @@ jobs:
           git -C "$DEST" add version.json
           git -C "$DEST" commit -m "Publish signed Student APK metadata $NAME"
           git -C "$DEST" push origin HEAD:refs/heads/student-apk-student
+

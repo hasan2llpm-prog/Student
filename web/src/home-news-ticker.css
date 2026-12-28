@@ -1,0 +1,15 @@
+/* Absolute position against StudentChrome's fixed bottom navigation keeps the
+   ticker above the navigation and the Android system inset on every screen. */
+.nl-bottom>.home-news-ticker{position:absolute;bottom:calc(100% + 4px);inset-inline:8px;height:36px;display:flex;align-items:center;gap:4px;padding:0 6px;overflow:hidden;background:var(--student-soft);border:1px solid var(--student-line);border-radius:10px;box-shadow:0 1px 4px #0001;color:var(--student-muted);direction:rtl}
+.nl-has-news .nl-main{padding-bottom:calc(135px + max(0px,var(--mobile-safe-bottom)))}
+.nl-bottom>.home-news-ticker>.home-news-pause{flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;color:var(--student-muted);border:0;border-radius:6px;display:grid;place-items:center;background:var(--student-soft)}
+.home-news-viewport{flex:1;min-width:0;overflow:hidden;direction:ltr;white-space:nowrap}
+.home-news-track{display:flex;width:max-content;direction:ltr;animation:home-news-right 25s linear infinite;will-change:transform}
+.home-news-group{display:flex;align-items:center;justify-content:space-around;gap:11px;padding-inline-end:11px;min-width:min(calc(100vw - 80px),855px);box-sizing:border-box}
+.home-news-item{display:flex;flex:none;gap:9px;align-items:center;font-size:13px;font-weight:600;white-space:nowrap}
+.home-news-item img{height:20px;width:20px;opacity:.8;filter:saturate(.62);object-fit:contain;border-radius:4px;flex:none}
+@keyframes home-news-right{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+.home-news-paused .home-news-track,.home-news-viewport:focus .home-news-track,.home-news-viewport:hover .home-news-track{animation-play-state:paused}
+.home-news-paused,.home-news-viewport:focus{overflow-x:auto;scrollbar-width:none}
+.keyboard-open .nl-has-news .nl-main{padding-bottom:10px}
+@media(prefers-reduced-motion:reduce){.home-news-track{animation:none!important;transform:none}.home-news-viewport{overflow-x:auto}.home-news-group:nth-child(2){display:none}.nl-bottom>.home-news-ticker>.home-news-pause{display:none}}

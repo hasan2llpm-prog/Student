@@ -1,0 +1,15 @@
+/* Reels alone owns the available viewport: no duplicate application header,
+   no page-level scrolling, and the actual Student bottom navigation remains. */
+.nl-app.er-fullscreen-route{height:var(--student-visible-height,100dvh);min-height:0;max-height:var(--student-visible-height,100dvh);overflow:hidden;background:#0d1015;box-sizing:border-box;color:#fff}
+.nl-app.er-fullscreen-route>.nl-top{display:none}
+.nl-app.er-fullscreen-route>.nl-main{min-height:0;flex:1 1 0;width:100%;max-width:none;padding:0!important;margin:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.nl-app.er-fullscreen-route>.nl-bottom{position:relative;flex:0 0 auto;bottom:auto;left:auto;transform:none;width:100%;background:#0d1015;color:#fff;min-height:58px;border-top:1px solid #ffffff12;padding:4px 4px max(5px,env(safe-area-inset-bottom));box-sizing:border-box}
+.nl-app.er-fullscreen-route>.nl-bottom button{color:#fff;background:transparent;border:0;min-height:48px}
+.nl-app.er-fullscreen-route>.nl-bottom button.active{color:#fff}
+.nl-app.er-fullscreen-route>.nl-bottom button.active svg{stroke-width:2.7;filter:drop-shadow(0 0 3px #fff5)}
+.student-native-shell.er-fullscreen-route>.nl-bottom{padding-bottom:max(36px,var(--mobile-safe-bottom))}
+.nl-app.er-fullscreen-route .off-banner{top:8px;bottom:auto;z-index:8}
+.nl-app.er-fullscreen-route:has(.er-upload){background:var(--surface,#fff);color:var(--text,#192737)}
+.nl-app.er-fullscreen-route:has(.er-upload)>.nl-bottom{display:none}
+.student-native-shell.er-fullscreen-route:has(.er-upload){padding-bottom:max(36px,var(--mobile-safe-bottom))}
+.keyboard-open .student-native-shell.er-fullscreen-route:has(.er-upload){padding-bottom:0}

@@ -1,0 +1,36 @@
+.er-shell .erc-backdrop{position:absolute;inset:0;z-index:20;display:flex;align-items:flex-end;background:#0008;overflow:hidden;isolation:isolate}
+.er-shell .erc-panel{position:relative;display:flex;flex-direction:column;background:var(--surface,#fff);color:var(--text,#17202d);width:100%;max-height:100%;height:78%;min-height:0;border-radius:22px 22px 0 0;overflow:hidden;box-sizing:border-box}
+.er-shell .erc-panel button{color:inherit;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;gap:5px;font:inherit;cursor:pointer;min-width:32px;min-height:32px;padding:4px}
+.er-shell .erc-panel button:disabled{opacity:.48;pointer-events:none}
+.erc-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;padding:8px;border-bottom:1px solid var(--line,#e8e8e8);flex:none}
+.erc-header strong{font-size:16px;line-height:1.4}
+.erc-list{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:5px 10px 14px;touch-action:pan-y;scrollbar-width:thin}
+.erc-thread{margin:5px 2px}
+.erc-row{display:grid;grid-template-columns:38px minmax(0,1fr) 35px;gap:8px;align-items:start;padding:9px 2px;text-align:right}
+.erc-row .nl-avatar{width:35px;height:35px;font-size:14px}
+.er-shell .erc-row .erc-avatar{padding:0;width:38px;min-height:38px}
+.erc-text{min-width:0;overflow-wrap:anywhere}
+.erc-name{display:flex;align-items:center;gap:7px;font-weight:750;font-size:13px;min-width:0;flex-wrap:wrap}
+.erc-name small,.erc-parent{font-size:11px;color:var(--muted,#78808a);font-weight:400}
+.erc-text p{font-size:14px;line-height:1.55;margin:4px 0;white-space:pre-wrap}
+.erc-tools{display:flex;gap:10px;align-items:center}
+.er-shell .erc-tools button{color:var(--muted,#78808a);font-size:11px;min-height:27px}
+.er-shell .erc-heart{flex-direction:column;gap:0;min-height:44px;font-size:11px;color:var(--muted,#737b84)}
+.er-shell .erc-heart.liked{color:#e4475e}
+.erc-children{margin-inline-start:20px;border-inline-start:1px solid var(--line,#e7e7e7);padding-inline-start:8px}
+.erc-child{grid-template-columns:31px minmax(0,1fr) 33px}
+.erc-child .nl-avatar{width:29px;height:29px;font-size:12px}
+.er-shell .erc-child .erc-avatar{width:30px;min-height:30px}
+.er-shell .erc-toggle,.er-shell .erc-more{font-size:12px;color:#3973b4;display:flex;min-height:36px;margin-inline-start:37px}
+.erc-empty,.erc-children>p{text-align:center;color:var(--muted,#727983);font-size:13px;margin:15px}
+.erc-compose{padding:8px 10px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line,#eee);flex:none;background:var(--surface,#fff)}
+.erc-compose form{display:flex;align-items:end;gap:6px}
+.erc-compose textarea,.erc-report textarea{flex:1;min-width:0;border:1px solid var(--line,#dedfe1);border-radius:16px;background:var(--surface-2,#f5f6f7);color:var(--text,#17202d);padding:10px;resize:none;max-height:80px;font:inherit;font-size:14px}
+.er-shell .erc-compose button[type=submit],.er-shell .erc-report button[type=submit]{color:white;background:#226bce;min-width:42px;min-height:42px;border-radius:12px}
+.erc-replying{display:flex;align-items:center;justify-content:space-between;color:var(--muted,#737b84);font-size:12px}
+.erc-report{position:absolute;inset:0;background:#0007;display:grid;place-items:center;z-index:2;padding:16px}
+.erc-report form{background:var(--surface,#fff);border-radius:14px;width:100%;max-width:360px;padding:14px;display:grid;gap:10px;box-sizing:border-box}
+.erc-report form>div{display:flex;justify-content:end;gap:10px}
+.keyboard-open .er-shell .erc-panel{height:100%;border-radius:0}
+.erc-like-group{display:flex;flex-direction:column;align-items:center;gap:0;flex:none;font-size:11px}
+.er-shell .erc-panel .erc-like-group .erc-likers-count{min-height:23px;min-width:32px;font-size:11px;padding:0}

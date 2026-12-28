@@ -1,0 +1,7 @@
+.gh-activity-consent{display:flex;gap:9px;align-items:center;margin:7px 10px;padding:9px 10px;border:1px solid var(--student-line);border-radius:12px;background:var(--student-surface);color:var(--student-text)}
+.gh-activity-consent>svg{color:var(--student-accent);flex:none}
+.gh-activity-consent>div{flex:1;min-width:0;display:grid;gap:3px}
+.gh-activity-consent strong{font-size:13px;font-weight:700}
+.gh-activity-consent small{font-size:11px;line-height:1.35;color:var(--student-muted)}
+.gh-activity-consent button{flex:none;min-height:38px;min-width:65px;font-size:12px;font-weight:650;background:var(--student-soft);border:1px solid var(--student-line);border-radius:20px;color:var(--student-text);padding:5px 9px}
+.gh-activity-consent button[aria-pressed=true]{background:var(--student-accent);border-color:var(--student-accent);color:var(--j-on-primary,#fff)}

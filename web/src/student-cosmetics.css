@@ -1,0 +1,77 @@
+.scos-name-wrap{display:inline;overflow-wrap:anywhere}.scos-name-gradient{-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}.scos-sticker{font-size:10px!important;vertical-align:middle;line-height:1.5!important;border:1px solid var(--scos-sticker-color);color:var(--scos-sticker-color)!important;border-radius:5px;padding:1px 5px;margin-inline-start:4px;font-weight:800!important;display:inline-block;white-space:nowrap;background:color-mix(in srgb,var(--scos-sticker-color) 12%,transparent)}
+.scos-market-link{display:flex;align-items:center;text-align:start;width:100%;gap:10px;margin:0 0 9px;padding:12px;border:1px solid var(--border,#bfcbd54d);background:var(--card,#8881);color:inherit;border-radius:12px;font:inherit}.scos-market-link div{display:flex;flex-direction:column;flex:1}.scos-market-link strong{font-size:14px}.scos-market-link small{font-size:12px;opacity:.8}
+.scos-store,.scos-admin{display:grid;gap:10px;color:inherit}.scos-hero{display:flex;align-items:center;gap:8px;padding:11px;border-radius:12px;background:var(--card,#8882);border:1px solid #9993}.scos-hero div{display:flex;flex-direction:column;flex:1}.scos-hero small{font-size:12px;opacity:.8}.scos-hero-icon{display:grid;place-items:center;width:40px;height:40px;background:#8b5cf62a;color:#b794ff;border-radius:12px}.scos-refresh{border:0;background:transparent;color:inherit;padding:8px}
+.scos-tabs{display:flex;gap:7px}.scos-tabs button{flex:1;border:1px solid #8b5cf650;border-radius:8px;padding:8px;color:inherit;background:transparent;font:inherit}.scos-tabs button.active{background:#8b5cf623;color:#a78bfa;font-weight:700}.scos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.scos-card{display:grid;justify-items:center;gap:6px;padding:9px;min-width:0;border:1px solid #9994;border-radius:12px;text-align:center;background:var(--card,#8881)}.scos-card strong{font-size:13px}.scos-card small{font-size:11px;opacity:.83}.scos-item-preview{width:100%;display:grid;place-items:center;min-height:49px;font-weight:800;background:#7771;border-radius:8px;font-size:14px;overflow:hidden}.scos-card button,.scos-admin button,.scos-empty button{color:inherit;display:flex;justify-content:center;align-items:center;gap:4px;background:#8b5cf625;border:1px solid #8b5cf64d;padding:7px 8px;border-radius:8px;font:inherit;font-size:12px}.scos-card button{width:100%;min-height:32px}.scos-card button:disabled,.scos-admin button:disabled{opacity:.5}.scos-card button.selected{background:#16a34a28;border-color:#16a34a60}.scos-foot,.scos-empty{font-size:12px;opacity:.8;padding:8px;text-align:center}.scos-empty button{margin:8px auto}
+.scos-admin{padding:10px 0}.scos-admin-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.scos-admin-heading h3{margin:0;font-size:15px}.scos-admin-row{display:flex;align-items:center;gap:6px;border:1px solid #9994;border-radius:10px;padding:9px;min-width:0}.scos-admin-row>.scos-name-wrap{max-width:105px;font-size:12px;font-weight:700}.scos-admin-row>div{display:grid;flex:1;min-width:0}.scos-admin-row>div strong{overflow:hidden;text-overflow:ellipsis;font-size:13px}.scos-admin-row>div small{font-size:10px;opacity:.8}.scos-admin-form{display:grid;gap:8px;padding:10px;border:1px solid #9994;border-radius:10px}.scos-admin-form label{display:grid;font-size:12px;gap:3px}.scos-admin-form input:not([type=checkbox]),.scos-admin-form select{background:transparent;color:inherit;border:1px solid #9995;border-radius:8px;padding:8px;width:100%;font:inherit;box-sizing:border-box}.scos-admin-colors,.scos-admin-actions{display:flex;gap:8px}.scos-admin-colors label,.scos-admin-actions button{flex:1}.scos-admin-form .scos-check{display:flex;gap:6px;align-items:center}
+.scos-gift-admin{display:grid;gap:8px;padding:12px;border:1px solid #8b5cf65e;border-radius:12px;background:#8b5cf60a}.scos-gift-admin h4{display:flex;align-items:center;gap:5px;margin:0;font-size:14px}.scos-gift-admin p{margin:0;font-size:12px;line-height:1.45}.scos-gift-admin label{display:grid;gap:4px;font-size:12px}.scos-gift-admin label span{display:flex;align-items:center;gap:4px}.scos-gift-admin input,.scos-gift-admin select{background:transparent;color:inherit;border:1px solid #9995;border-radius:8px;padding:8px;width:100%;font:inherit;min-width:0;box-sizing:border-box}.scos-gift-results{display:grid;gap:5px;max-height:215px;overflow:auto}.scos-gift-results button{justify-content:space-between;text-align:start;background:transparent;min-width:0}.scos-gift-results button.selected{background:#8b5cf625;border-color:#8b5cf680}.scos-gift-results button span{overflow-wrap:anywhere;min-width:0}.scos-gift-selected{overflow-wrap:anywhere}.scos-gift-confirm{display:grid;gap:7px;padding:10px;border:1px solid #8b5cf680;border-radius:8px;background:#8b5cf615}
+/* Keep badge + sticker alongside the display name, even in narrow list rows. */
+.scos-account-label{display:inline-flex;align-items:center;gap:2px;min-width:0;max-width:100%;vertical-align:middle}
+.scos-account-label>.scos-name-wrap{display:inline-flex;align-items:center;min-width:0;max-width:100%}
+.scos-account-label>.scos-name-wrap>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scos-account-label .scos-sticker,.scos-account-label .verified-badge{flex:none}
+.scos-account-label .verified-badge{margin-inline-start:1px}
+.student-active-name .scos-account-label,.nl-stories .scos-account-label{justify-content:center}
+.student-active-name .scos-sticker,.nl-stories .scos-sticker{font-size:8px!important;padding:0 2px;margin-inline-start:2px}
+.sn-rich .scos-account-label{vertical-align:baseline}
+
+/* Licensed and bundled WOFF2 fonts are used on every device, offline.
+   Each composite family uses an Arabic font plus its visibly distinct Latin partner. */
+@font-face{font-family:StudentNameModern;src:url('/name-fonts/modern-ar.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:StudentNameModern;src:url('/name-fonts/modern-latin.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:StudentNameKufi;src:url('/name-fonts/kufi-ar.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:StudentNameKufi;src:url('/name-fonts/kufi-latin.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:StudentNameBook;src:url('/name-fonts/book-ar.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:StudentNameBook;src:url('/name-fonts/book-latin.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:StudentNameDecorative;src:url('/name-fonts/decorative-ar.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:StudentNameDecorative;src:url('/name-fonts/decorative-latin.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+.scos-font-bold{font-family:StudentNameModern,sans-serif!important;font-weight:700!important;font-style:normal!important;font-synthesis:none}
+.scos-font-heavy{font-family:StudentNameKufi,sans-serif!important;font-weight:700!important;font-style:normal!important;font-synthesis:none}
+.scos-font-book{font-family:StudentNameBook,serif!important;font-weight:700!important;font-style:normal!important;font-synthesis:none}
+.scos-font-decorative{font-family:StudentNameDecorative,serif!important;font-weight:400!important;font-style:normal!important;font-synthesis:none}
+.scos-font-picker{margin:7px 0;border:1px solid var(--student-line,#9993);border-radius:12px;background:var(--student-card,transparent);min-width:0}
+.scos-font-picker button{min-width:0;display:flex;align-items:center;gap:7px;min-height:38px;width:100%;padding:6px 9px;border:0;background:transparent;color:inherit;font:inherit;text-align:start}
+.scos-font-trigger strong{white-space:nowrap;font-size:12px}.scos-font-trigger>span{margin-inline-start:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.8}
+.scos-font-trigger>svg,.scos-font-options button>svg{flex-shrink:0}.scos-font-trigger>svg:last-child{transition:transform .15s}.scos-font-trigger>svg.open{transform:rotate(180deg)}
+.scos-font-options{display:grid;border-top:1px solid var(--student-line,#9993);padding:3px}
+.scos-font-options button{border-radius:8px;min-height:42px;justify-content:space-between}.scos-font-options button[aria-pressed=true]{background:var(--student-soft,#8882)}
+.scos-font-options button>span{font-size:14px;line-height:1.9;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scos-font-options button>small{font-size:10px;white-space:nowrap;margin-inline-start:auto;opacity:.8}
+/* Profile-only decoration presentation. No image URLs or user-provided CSS. */
+.scos-avatar-frame{display:inline-grid;place-items:center;border-radius:50%;padding:3px;flex:0 0 auto;vertical-align:middle}
+.scos-avatar-frame>.pf-avatar,.scos-avatar-frame>.nl-avatar{margin:0!important}
+.scos-profile-accent{position:relative;border-radius:16px;padding:2px;background:var(--scos-profile-accent);min-width:0;overflow:hidden}
+.scos-profile-accent>.pf-hero,.scos-profile-accent>.os-detail-card{margin:0!important;border-radius:14px;background:var(--student-card,var(--surface,#172435));position:relative}
+[data-theme=light] .scos-profile-accent>.pf-hero,[data-theme=light] .scos-profile-accent>.os-detail-card{background:var(--student-card,var(--surface,#fff))}
+.scos-demo-avatar{width:32px;height:32px;border-radius:50%;background:var(--surface,#333);color:var(--text,#fff);display:grid;place-items:center}
+.scos-demo-profile{display:flex;align-items:center;gap:4px;border-radius:14px;background:var(--student-card,var(--surface,#303744));padding:6px 8px;font-size:11px}
+.scos-tabs{overflow:auto;scrollbar-width:none}.scos-tabs button{white-space:nowrap;font-size:11px;padding:7px 8px;min-width:max-content}
+.scos-payment-disabled{display:flex;align-items:center;gap:7px;padding:9px;border:1px solid var(--student-line,#9993);border-radius:10px;font-size:12px;opacity:.8}.scos-payment-disabled small{margin-inline-start:auto;white-space:nowrap}
+.scos-profile-tools{padding:5px;border-top:1px solid var(--student-line,#9993);display:grid;gap:7px}
+.scos-profile-manager .scos-visibility{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.scos-visibility>b{grid-column:1/-1;font-size:12px;padding:4px}
+.scos-profile-manager .scos-visibility button{border:1px solid var(--student-line,#9993);border-radius:8px;font-size:11px;min-height:34px;gap:4px;padding:5px}
+.scos-visibility button small{margin-inline-start:auto;font-size:9px;white-space:nowrap;opacity:.7}.scos-visibility button svg{flex-shrink:0}
+.scos-visibility-note{font-size:10px;opacity:.7;padding:2px 4px}
+.scos-owned-list{display:grid;gap:4px}.scos-owned-list article{display:flex;align-items:center;gap:7px;padding:5px;border:1px solid var(--student-line,#9993);border-radius:9px;min-width:0}
+.scos-owned-preview{width:76px;min-width:0;display:grid;place-items:center;font-size:12px;overflow:hidden}.scos-owned-list article>div:nth-child(2){display:grid;flex:1;min-width:0;font-size:12px}.scos-owned-list article>div:nth-child(2) small{font-size:10px;opacity:.75}
+.scos-profile-manager .scos-owned-list article>button{width:auto;flex-shrink:0;font-size:11px;min-height:30px;border-radius:8px;background:var(--student-soft,#8881)}
+.scos-profile-accent>.pf-hero,.scos-profile-accent>.os-detail-card{background-image:linear-gradient(180deg,transparent,transparent);isolation:isolate}
+.scos-profile-accent>.pf-hero::before,.scos-profile-accent>.os-detail-card::before{content:"";position:absolute;inset:0;background:var(--scos-profile-accent);opacity:.10;z-index:-1;pointer-events:none}
+.scos-daily-use{display:block;color:var(--student-muted,#7285a0);font-size:11px;padding:4px 6px;text-align:center}
+.scos-price-row{display:flex;align-items:center;gap:7px;min-width:0}.scos-price-row>span{font-size:12px;flex:1;min-width:0}.scos-price-row>input{width:85px!important;min-width:0}.scos-price-row>label{flex:1}.scos-price-row>button{flex-shrink:0}
+.scos-font-options button>small{white-space:normal;text-align:end;line-height:1.4;max-width:50%}
+
+/* Additional actual name-font presets. Reuse already bundled, licensed Arabic
+   fonts; Latin classic styles use the platform serif. Ornaments are display-only. */
+@font-face{font-family:StudentNameArabicClassic;src:url('/name-fonts/book-ar.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:StudentNameArabicScript;src:url('/name-fonts/decorative-ar.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+.scos-font-elongated{font-family:StudentNameModern,sans-serif!important;font-weight:700!important;letter-spacing:.045em;word-spacing:.04em}
+.scos-font-sparkles{font-family:StudentNameModern,sans-serif!important;font-weight:700!important}
+.scos-font-heart{font-family:StudentNameArabicScript,Georgia,serif!important;font-weight:400!important}
+.scos-font-leaves{font-family:StudentNameBook,serif!important;font-weight:700!important}
+.scos-font-quotes{font-family:StudentNameKufi,sans-serif!important;font-weight:700!important}
+.scos-font-classic_bold{font-family:StudentNameArabicClassic,Georgia,'Times New Roman',serif!important;font-weight:900!important;font-style:normal!important;letter-spacing:.018em;font-synthesis:weight}
+.scos-font-classic_italic{font-family:StudentNameArabicScript,Georgia,'Times New Roman',serif!important;font-weight:700!important;font-style:italic!important;font-synthesis:weight style}
+.scos-font-dots{font-family:StudentNameKufi,sans-serif!important;font-weight:700!important;font-variant-caps:small-caps;letter-spacing:.035em}
+.scos-font-ornament{font-family:system-ui,sans-serif!important;font-style:normal!important;font-weight:500!important;line-height:1;margin-inline:2px;display:inline-block;vertical-align:baseline;user-select:none;white-space:nowrap}
+.scos-name-sr{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.scos-font-options{max-height:min(50dvh,380px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}

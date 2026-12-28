@@ -1,0 +1,194 @@
+.student-mobile-auth.sa-screen{padding-inline:16px}
+.sa-content{max-width:420px;gap:12px;padding-top:8px}
+.sa-screen .student-auth-brand{gap:5px;padding:0}
+.sa-screen .student-auth-brand img{width:56px;height:56px}
+.sa-screen .student-auth-brand h1{font-size:23px;margin:0}
+.sa-screen .student-auth-brand>span{font-size:11px}
+.sa-tabs button{display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;min-height:43px}
+.sa-panel{display:grid;gap:13px;min-width:0}
+.sa-intro{display:grid;gap:4px;min-width:0}
+.sa-intro h2{font-size:18px;margin:0;color:var(--student-text,#16202e)}
+.sa-intro p,.sa-note p{font-size:12px;line-height:1.65;margin:0;color:var(--student-muted,#426071)}
+.sa-screen .student-auth-form{gap:11px}
+.sa-screen .student-auth-form label{gap:5px}
+.sa-screen .student-auth-form input:not([type=checkbox]){min-height:43px;padding-block:10px}
+.sa-screen .student-auth-submit{min-height:44px;font-size:14px;margin-top:0;width:100%}
+.sa-screen .student-auth-status{overflow-wrap:anywhere}
+.sa-error{border:1px solid #cf546655;background:#fae9ef!important;color:#952d49!important}
+[data-theme=dark] .sa-error{background:#492537!important;color:#ffc6d3!important}
+.sa-recovery{border:1px solid var(--student-line,#dbe4ee);background:var(--student-surface,#fff);border-radius:13px;padding:9px;display:grid;gap:4px}
+.sa-recovery h3{font-size:13px;margin:0 3px 3px;color:var(--student-text,#16202e)}
+.sa-recovery button{display:flex;align-items:center;gap:8px;text-align:start;border:0;background:var(--student-soft,#f5f7f9);color:var(--student-text,#16202e);border-radius:10px;padding:8px;font:inherit;min-height:52px}
+.sa-recovery button>span:last-child{display:grid;gap:3px}
+.sa-recovery b{font-size:12px}.sa-recovery small{font-size:11px;color:var(--student-muted,#426071)}
+.sa-recovery-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:8px;color:var(--student-accent,#1976d2);background:var(--student-surface,#fff)}
+.sa-return{justify-self:start;display:flex;align-items:center;gap:5px;color:var(--student-accent,#1976d2);background:none;border:0;font:inherit;font-size:13px;padding:4px}
+.sa-note,.sa-instructions{background:var(--student-surface,#f5f7f9);border:1px solid var(--student-line,#dbe4ee);padding:9px;border-radius:12px;min-width:0}
+.sa-note b{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--student-text,#16202e);margin-bottom:5px}
+.sa-instructions summary{font-size:12px;font-weight:700;cursor:pointer;color:var(--student-accent,#1976d2)}
+.sa-steps{list-style:none;display:grid;gap:8px;padding:0;margin:8px 0 0}
+.sa-steps li{display:flex;align-items:start;gap:7px;min-width:0}
+.sa-steps li>span{width:21px;height:21px;flex:0 0 21px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--student-soft,#eaf4ff);color:var(--student-accent,#1976d2)}
+.sa-steps li>div{display:grid;gap:2px}.sa-steps b{font-size:12px;color:var(--student-text,#16202e)}.sa-steps small{font-size:11px;line-height:1.55;color:var(--student-muted,#426071)}
+.sa-screen .student-auth-form label.sa-check{display:flex;align-items:start;gap:8px;font-size:12px;line-height:1.6;cursor:pointer}
+.sa-screen .student-auth-form .sa-check input{height:17px;width:17px;min-height:17px;padding:0;flex:0 0 17px;margin:3px 0 0;accent-color:var(--student-accent,#1976d2)}
+.sa-confirm{padding:13px;border-radius:15px;border:1px solid var(--student-line,#dbe4ee);background:var(--student-surface,#fff)}
+.sa-confirm-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:15px;background:var(--student-soft,#eaf4ff);color:var(--student-accent,#1976d2)}
+.sa-email{overflow-wrap:anywhere;text-align:start;display:block;font-size:13px}
+.sa-screen .student-auth-switch:disabled{opacity:.55}
+.keyboard-open .sa-content{gap:8px;padding-top:2px}
+.keyboard-open .sa-screen .student-auth-brand img{width:40px;height:40px}
+.keyboard-open .sa-screen .student-auth-brand h1{font-size:20px}
+
+/* Keep account choices distinct, regardless of keyboard size or app theme. */
+.sa-tabs button{line-height:1.35;min-height:48px;font-weight:750;white-space:normal;padding:8px 4px}
+.sa-tabs button svg{flex:0 0 18px}
+.sa-screen .sa-panel{gap:12px}
+.sa-google-block{display:grid;gap:9px;min-width:0;margin-top:1px}
+.sa-google-separator{display:flex;align-items:center;gap:10px;color:var(--student-muted,#66788c);font-size:12px;line-height:18px;text-align:center}
+.sa-google-separator span{height:1px;flex:1;background:var(--student-line,#dbe4ee)}
+.sa-screen button.sa-google-button{position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;min-width:0;width:100%;padding:10px 12px;border:1px solid #747775;border-radius:10px;background:#fff;color:#1f1f1f;font:500 14px/20px "Google Sans",system-ui,sans-serif;text-align:center;cursor:pointer}
+.sa-screen button.sa-google-button img{width:20px;height:auto;object-fit:contain;flex:0 0 20px;display:block}
+.sa-screen button.sa-google-button:focus-visible{outline:2px solid #4285f4;outline-offset:2px}
+.sa-screen button.sa-google-button:not(:disabled):active{background:#f2f2f2}
+.sa-screen button.sa-google-button:disabled{cursor:default;background:#fff;color:#747775}
+.sa-google-hint{font-size:11px;color:var(--student-muted,#66788c);text-align:center;line-height:1.5}
+@media(max-width:340px){.sa-tabs button{font-size:11px}.sa-screen button.sa-google-button{font-size:13px}}
+
+/* Compact, single-step registration: Google first, manual email on demand. */
+.sa-screen .sa-panel{gap:10px}
+.sa-recovery summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--student-accent,#1976d2);padding:5px}
+.sa-recovery:not([open]){display:block}
+.sa-recovery[open] button{width:100%;margin-top:5px}
+.sa-method-toggle{padding:9px 4px}
+.sa-legal{text-align:center;font-size:11px;color:var(--student-muted,#66788c);line-height:1.5}
+.sa-legal a{color:var(--student-accent,#1976d2);text-decoration:underline}
+
+/* Premium sign-in surface, shared palette, native-safe scrolling.
+   Scoped to OriginalAuthScreen: routes, fields, callbacks and provider gating
+   are untouched. The Google button keeps its own approved white treatment. */
+:root[data-student-jewel][data-theme] .student-mobile-auth.sa-screen{
+ --sa-card:var(--j-panel,#fffefa);--sa-entry:var(--j-input,#f4f8f8);
+ --sa-fg:var(--student-text,#172c34);--sa-muted:var(--student-muted,#526b74);
+ --sa-stroke:var(--j-line,#c7d8dd);--sa-accent:var(--j-accent,#975408);
+ --sa-primary:var(--j-primary,#9b5308);--sa-on-primary:var(--j-on-primary,#fff);
+ --sa-accent-wash:var(--j-accent-soft,#fff0d9);
+ background:radial-gradient(ellipse at 100% 0%,#b58b4420 0,transparent 38%),radial-gradient(ellipse at 0% 30%,#167c8220 0,transparent 38%),var(--j-bg,#edf3f4);
+}
+.student-mobile-auth.sa-screen{
+ --sa-card:var(--student-surface,#fffefa);--sa-entry:var(--student-soft,#f4f8f8);
+ --sa-fg:var(--student-text,#172c34);--sa-muted:var(--student-muted,#526b74);--sa-stroke:var(--student-line,#c7d8dd);
+ --sa-accent:var(--student-accent,#975408);--sa-primary:var(--student-accent,#975408);--sa-on-primary:#fff;--sa-accent-wash:#fff0d9;
+ box-sizing:border-box;min-height:100vh;min-height:100dvh;
+ height:100vh;max-height:100vh;height:var(--student-visible-height,100dvh);max-height:var(--student-visible-height,100dvh);
+ overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;
+ padding:max(10px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));
+ scroll-padding-block:14px 30px;align-items:flex-start;
+ background:radial-gradient(ellipse at 100% 0%,#b58b441c,transparent 38%),#edf3f4;color:var(--sa-fg);
+}
+.sa-screen *, .sa-screen *::before,.sa-screen *::after{box-sizing:border-box}
+.sa-screen .sa-content{
+ width:100%;max-width:420px;min-width:0;display:grid;align-content:start;gap:11px;
+ margin-block:auto;padding:clamp(4px,2.4vh,18px) 0 5px;
+}
+.sa-screen .student-auth-brand{display:grid;justify-items:center;gap:4px;position:relative;padding:0 0 8px}
+.sa-screen .student-auth-brand img{
+ width:72px;height:72px;object-fit:contain;border-radius:20px;border:1px solid #fff3;
+ box-shadow:0 7px 17px #101f2d21;
+}
+.sa-screen .student-auth-brand h1{font-size:27px;font-weight:800;line-height:1.14;letter-spacing:-.55px;color:var(--sa-fg);margin:3px 0 0}
+:root[data-student-jewel][data-theme] .sa-screen .student-auth-brand>span,
+.sa-screen .student-auth-brand>span{font-size:12px;line-height:1.3;font-weight:650;background:none;color:var(--sa-muted);border:0;padding:0}
+.sa-screen .student-auth-brand::after{
+ content:"";width:42px;height:3px;border-radius:4px;background:linear-gradient(90deg,#0e7477,var(--sa-primary));margin-top:4px;
+}
+:root[data-student-jewel][data-theme] .sa-screen .sa-tabs,
+.sa-screen .sa-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;border:1px solid var(--sa-stroke);border-radius:17px;background:var(--sa-card);box-shadow:0 2px 9px #101f2d0c}
+.sa-screen .sa-tabs button{
+ min-width:0;min-height:47px;gap:6px;padding:8px 5px;border:1px solid transparent;border-radius:12px;
+ color:var(--sa-muted);font-size:13px;font-weight:750;line-height:1.45;transition:background .14s,border-color .14s,box-shadow .14s;
+}
+:root[data-student-jewel][data-theme] .sa-screen .sa-tabs button[aria-selected=true],
+.sa-screen .sa-tabs button[aria-selected=true]{
+ color:var(--sa-on-primary);border-color:var(--sa-primary);
+ background:linear-gradient(145deg,color-mix(in srgb,var(--sa-primary) 89%,#fff),var(--sa-primary) 78%);
+ box-shadow:0 2px 7px color-mix(in srgb,var(--sa-primary) 24%,transparent);
+}
+.sa-screen .sa-tabs button:disabled{opacity:.65}
+.sa-screen .sa-tabs button svg{flex:0 0 17px;width:17px;height:17px}
+.sa-screen .sa-panel{
+ min-width:0;display:grid;gap:13px;border:1px solid var(--sa-stroke);
+ border-radius:20px;padding:clamp(13px,4vw,19px);background:var(--sa-card);
+ box-shadow:0 9px 28px #23353d0e,0 2px 6px #23353d08;
+}
+.sa-screen .sa-intro{gap:4px;padding-bottom:9px;border-bottom:1px solid var(--sa-stroke)}
+.sa-screen .sa-intro h2{font-size:19px;font-weight:780;color:var(--sa-fg);line-height:1.4}
+.sa-screen .sa-intro p,.sa-screen .sa-note p{font-size:12.5px;line-height:1.6;color:var(--sa-muted)}
+.sa-screen .student-auth-form{gap:10px;width:100%;min-width:0}
+:root[data-student-jewel][data-theme] .sa-screen .student-auth-form label,
+.sa-screen .student-auth-form label{font-size:13px;font-weight:720;line-height:1.45;color:var(--sa-fg);gap:6px;min-width:0}
+:root[data-student-jewel][data-theme] .sa-screen .student-auth-form input:not([type=checkbox]),
+.sa-screen .student-auth-form input:not([type=checkbox]){
+ width:100%;min-width:0;min-height:47px;border:1px solid var(--sa-stroke);border-radius:12px;
+ padding:9px 12px;font:500 16px/1.35 system-ui,sans-serif;background:var(--sa-entry);color:var(--sa-fg);outline:0;
+ caret-color:var(--sa-accent);scroll-margin-block:14px 25px;
+}
+:root[data-student-jewel][data-theme] .sa-screen .student-auth-form input:not([type=checkbox]):focus,
+.sa-screen .student-auth-form input:not([type=checkbox]):focus{
+ border-color:var(--sa-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--sa-accent) 17%,transparent);
+}
+:root[data-student-jewel][data-theme] .sa-screen .student-secret,
+.sa-screen .student-secret{
+ background:var(--sa-entry);border:1px solid var(--sa-stroke);border-radius:12px;min-height:47px;width:100%;
+}
+:root[data-student-jewel][data-theme] .sa-screen .student-secret:focus-within,
+.sa-screen .student-secret:focus-within{
+ border-color:var(--sa-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--sa-accent) 17%,transparent)
+}
+:root[data-student-jewel][data-theme] .sa-screen .student-secret input,
+.sa-screen .student-secret input{
+ border:0;background:transparent;min-height:45px;box-shadow:none!important;padding:9px 12px;
+}
+/* The eye control stays on the left in RTL; password direction follows
+   the user's own text, while both directions retain room for the control. */
+:root[data-student-jewel][data-theme] .sa-screen .student-secret.sa-secret-toggle input,
+.sa-screen .student-secret.sa-secret-toggle input{padding-left:49px}
+.sa-screen .student-secret button{width:40px;height:40px;left:4px;right:auto;color:var(--sa-muted);border-radius:9px}
+.sa-screen .student-secret button:active{background:var(--sa-accent-wash)}
+:root[data-student-jewel][data-theme] .sa-screen .student-auth-submit,
+.sa-screen .student-auth-submit{width:100%;min-height:47px;padding:9px 12px;border:1px solid var(--sa-primary);border-radius:12px;font-size:14px;font-weight:800;
+ background:linear-gradient(140deg,color-mix(in srgb,var(--sa-primary) 90%,#fff),var(--sa-primary) 78%);color:var(--sa-on-primary);box-shadow:0 4px 9px color-mix(in srgb,var(--sa-primary) 18%,transparent);scroll-margin-block:12px}
+.sa-screen button:focus-visible,.sa-screen summary:focus-visible,.sa-screen a:focus-visible{outline:2px solid var(--sa-accent);outline-offset:2px}
+.sa-screen button:disabled{cursor:default}
+.sa-screen .sa-recovery{min-width:0;gap:5px;padding:4px 9px;border:1px solid var(--sa-stroke);border-radius:12px;background:var(--sa-entry)}
+.sa-screen .sa-recovery summary{min-height:43px;padding:11px 2px 9px;font-size:13px;line-height:1.55;color:var(--sa-accent);font-weight:750}
+.sa-screen .sa-recovery[open]{padding-bottom:9px}
+.sa-screen .sa-recovery[open] button{margin-top:0;min-height:50px;padding:7px 5px;border-top:1px solid var(--sa-stroke);border-radius:0;background:transparent;font-size:13px}
+.sa-screen .sa-recovery[open] button>span:last-child{min-width:0}
+.sa-screen .sa-recovery-icon{background:var(--sa-accent-wash);color:var(--sa-accent);border-radius:9px}
+.sa-screen .sa-recovery b{font-size:12.5px}
+.sa-screen .sa-recovery small{font-size:11.5px;line-height:1.4}
+.sa-screen .sa-google-block{gap:7px;margin-top:0}
+.sa-screen .sa-google-separator{font-size:12px;color:var(--sa-muted)}
+.sa-screen button.sa-google-button{min-height:47px;border-radius:12px;box-shadow:0 2px 5px #00000008}
+.sa-screen .student-auth-switch{font-size:12.5px;line-height:1.5;font-weight:700;min-height:40px;padding:8px 4px;text-align:center;color:var(--sa-accent)}
+.sa-screen .sa-method-toggle{width:100%;border-radius:12px;border:1px solid var(--sa-stroke);background:var(--sa-entry);min-height:44px}
+.sa-screen .sa-legal{font-size:11.5px;line-height:1.65}
+.sa-screen .sa-return{min-height:44px;padding:6px 3px;max-width:100%;font-weight:750}
+.sa-screen .sa-confirm-icon{background:var(--sa-accent-wash);color:var(--sa-accent);border-radius:14px}
+.sa-screen .sa-steps{gap:9px;margin:0}
+.sa-screen .sa-steps li>span{width:24px;height:24px;flex-basis:24px;background:var(--sa-accent-wash);color:var(--sa-accent)}
+.sa-screen .sa-steps b{font-size:13px}.sa-screen .sa-steps small{font-size:11.5px;line-height:1.65}
+.sa-screen .student-auth-status{font-size:12.5px;line-height:1.65;padding:10px 12px;border-radius:10px}
+:root[data-student-jewel][data-theme=dark] .sa-screen .sa-panel{box-shadow:0 10px 25px #0004;border-color:var(--sa-stroke)}
+:root[data-student-jewel][data-theme=dark] .sa-screen .student-auth-brand img{box-shadow:0 6px 18px #0006}
+.keyboard-open .student-mobile-auth.sa-screen{padding-top:max(5px,env(safe-area-inset-top));padding-bottom:8px}
+.keyboard-open .sa-screen .sa-content{margin-block:0;padding-block:0;gap:8px}
+.keyboard-open .sa-screen .student-auth-brand{padding:0 0 2px;gap:3px}
+.keyboard-open .sa-screen .student-auth-brand img{width:40px;height:40px;border-radius:11px}
+.keyboard-open .sa-screen .student-auth-brand h1{font-size:19px}
+.keyboard-open .sa-screen .student-auth-brand>span,.keyboard-open .sa-screen .student-auth-brand::after{display:none}
+.keyboard-open .sa-screen .sa-panel{padding:12px;gap:11px}
+@media(max-height:680px){.sa-screen .sa-content{margin-block:0;padding-top:2px}.sa-screen .student-auth-brand img{width:57px;height:57px}.sa-screen .student-auth-brand h1{font-size:23px}}
+@media(max-width:350px){.student-mobile-auth.sa-screen{padding-inline:10px}.sa-screen .sa-panel{padding:12px}.sa-screen .sa-tabs button{font-size:11.5px;gap:4px}.sa-screen .sa-tabs button svg{width:15px;height:15px;flex-basis:15px}.sa-screen button.sa-google-button{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.sa-screen *{transition:none!important}}

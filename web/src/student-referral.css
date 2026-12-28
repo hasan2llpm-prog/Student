@@ -1,0 +1,69 @@
+.student-referral-card{margin:10px 14px;padding:12px;border:1px solid var(--student-line,var(--line,#6d8392));border-radius:14px;background:var(--student-surface,var(--surface,#0c1b21));color:var(--student-text,var(--text))}
+.student-referral-card header,.student-referral-card p{display:flex;align-items:center;gap:6px;margin:0 0 8px}
+.student-referral-card header svg{color:var(--student-accent,var(--blue))}
+.student-referral-card p,.student-referral-card small{font-size:12px;color:var(--student-muted,var(--muted));line-height:1.5}
+.student-referral-code{display:flex;align-items:center;gap:6px;margin:10px 0}
+.student-referral-code input{width:100%;min-width:0;flex:1;padding:7px 8px;border:1px solid var(--student-line,var(--line));border-radius:10px;background:var(--student-soft,var(--surface-2));font:700 19px ui-monospace,monospace;text-align:center;color:var(--student-text,var(--text));letter-spacing:.06em}
+.student-referral-action{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:9px 8px;border-radius:10px;border:1px solid var(--student-line,var(--line));background:var(--student-soft,var(--surface-2));color:var(--student-accent,var(--blue));font:inherit;font-size:13px}
+.student-referral-short-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.student-referral-short-grid article{display:grid;justify-items:center;gap:7px;padding:12px;border:1px solid var(--student-line,var(--line));background:var(--student-soft,var(--surface-2));border-radius:10px}.student-referral-short-grid b{font:700 24px ui-monospace,monospace;color:var(--student-accent,var(--blue))}.student-referral-admin-row{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--student-line,var(--line));padding:8px 0}.student-referral-card h3{margin:0 0 8px}
+
+/* Fit long codes without clipping on narrow phones and keep statistics separate. */
+.pf-account-layout .student-referral-card{box-sizing:border-box;margin:0;min-width:0;padding:12px}
+.student-referral-code input{font-size:clamp(14px,4.5vw,19px);letter-spacing:0;min-width:0}
+.student-referral-code .student-referral-action{min-height:38px}
+.student-referral-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 8px}
+.student-referral-stats>div{display:grid;justify-items:center;gap:4px;padding:8px 3px;text-align:center;min-width:0;border-radius:9px;background:var(--student-soft,var(--surface-2,#f4f6f8));border:1px solid var(--student-line,var(--line,#e3e9ef))}
+.student-referral-stats strong{font-size:15px;line-height:1.3;max-width:100%;overflow-wrap:anywhere;color:var(--student-accent,var(--blue,#1976d2))}
+.student-referral-stats small{font-size:11px;overflow-wrap:anywhere}
+.student-referral-hint{display:block}
+@media(max-width:430px){
+ .pf-account-layout .student-referral-code{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pf-account-layout .student-referral-code input{grid-column:1 / -1;width:100%;min-height:40px;box-sizing:border-box}
+ .pf-account-layout .student-referral-action{width:100%}
+}
+
+/* Jewel-toned digital tickets. Fixed high-contrast colors are used inside the
+   ticket itself so both the light and dark system themes remain readable. */
+.student-referral-card.referral-personal,.student-referral-card.referral-store{border-radius:17px;box-shadow:0 3px 14px #0e28340d;min-width:0;box-sizing:border-box}
+.student-referral-card .referral-heading{display:flex;align-items:center;gap:9px;margin:0 0 12px}
+.referral-heading-icon{display:grid;place-items:center;flex:0 0 35px;height:35px;border-radius:11px;color:#fff;background:linear-gradient(140deg,#80612c,#ae7834)}
+.student-referral-card .referral-heading-icon svg{color:#fff}
+.referral-heading>div{min-width:0;display:grid;gap:3px}
+.referral-heading strong{font-size:15px;line-height:1.3}
+.referral-heading small{font-size:11px;line-height:1.3}
+.referral-ticket{--ticket-start:#123d4b;--ticket-end:#176c71;--ticket-highlight:#c3fff5;position:relative;isolation:isolate;overflow:hidden;min-width:0;color:#fff!important;background:radial-gradient(ellipse at 10% 0%,#ffffff19,transparent 54%),linear-gradient(130deg,var(--ticket-start),var(--ticket-end));border:1px solid #ffffff24;border-radius:13px}
+.referral-ticket[data-tone=gold]{--ticket-start:#50351a;--ticket-end:#865c23;--ticket-highlight:#ffe4a3}
+.referral-ticket[data-tone=sapphire]{--ticket-start:#20345a;--ticket-end:#365a96;--ticket-highlight:#cddfff}
+.referral-ticket[data-tone=violet]{--ticket-start:#382552;--ticket-end:#67458d;--ticket-highlight:#eadbff}
+.referral-ticket::before,.referral-ticket::after{content:"";position:absolute;pointer-events:none;z-index:-1;border:1px solid #ffffff1a;border-radius:50%;width:110px;height:110px;inset-inline-end:-27px;top:-53px}
+.referral-ticket::after{width:150px;height:150px;inset-inline-end:-44px;top:-69px}
+.referral-ticket-mark{display:flex;align-items:center;gap:6px;color:var(--ticket-highlight);font-size:11px;font-weight:650;line-height:1.3}
+.referral-ticket-mark svg{flex-shrink:0}
+.referral-ticket-watermark{margin-inline-start:auto;opacity:.55}
+.student-referral-code{display:grid!important;grid-template-columns:1fr!important;gap:8px;margin:0 0 10px;min-width:0}
+.referral-personal-ticket{padding:12px 13px 10px;min-height:88px;display:grid;align-content:center;gap:8px}
+.student-referral-code .referral-personal-ticket input{width:100%;min-width:0;min-height:35px;padding:4px 0!important;box-sizing:border-box;display:block;background:transparent!important;box-shadow:none!important;border:0!important;outline-offset:3px!important;border-radius:4px;color:#fff!important;-webkit-text-fill-color:#fff;opacity:1;font:800 clamp(20px,6vw,34px)/1.25 ui-monospace,SFMono-Regular,Consolas,monospace!important;letter-spacing:.04em;font-variant-numeric:tabular-nums;text-align:center;cursor:text;user-select:all;-webkit-user-select:all;text-shadow:0 1px 2px #0004}
+.student-referral-code .referral-personal-ticket input.referral-long-code{font-size:clamp(13px,4vw,20px)!important;letter-spacing:0}
+.student-referral-code .referral-personal-ticket input:focus-visible{outline:2px solid var(--ticket-highlight)!important}
+.referral-code-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.referral-code-actions .student-referral-action{width:100%;min-width:0;min-height:40px;color:var(--student-text,var(--text,#23333c));white-space:nowrap}
+.referral-code-actions .referral-primary-action{background:linear-gradient(145deg,#815b29,#a66d29);border-color:#9f702f;color:#fff}
+.referral-original-code{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center;padding:9px 10px;border:1px dashed var(--student-line,var(--line,#d4dce3));border-radius:10px;min-width:0}
+.referral-original-code b{font:650 12px ui-monospace,monospace;user-select:all;-webkit-user-select:all;overflow-wrap:anywhere;text-align:end;max-width:100%}
+.student-referral-stats>div{gap:4px;padding:9px 3px}
+.student-referral-stats>div svg{color:#176e7a}
+.student-referral-stats>div[data-stat=completed] svg{color:#15804e}
+.student-referral-stats>div[data-stat=xp] svg{color:#a66b23}
+[data-theme=dark] .student-referral-stats>div svg{color:#83d6e0}
+[data-theme=dark] .student-referral-stats>div[data-stat=completed] svg{color:#7be5ad}
+[data-theme=dark] .student-referral-stats>div[data-stat=xp] svg{color:#ffd58e}
+.student-referral-short-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:10px;align-items:stretch}
+.student-referral-short-grid article.referral-store-item{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:0;min-width:0;overflow:hidden;text-align:center;border-radius:13px;background:var(--student-surface,var(--surface,#fff))}
+.referral-store-ticket{border-radius:0;min-height:93px;padding:9px 9px 12px;display:grid;gap:8px;align-content:start}
+.referral-store-ticket b{font:800 clamp(23px,7vw,30px)/1.25 ui-monospace,SFMono-Regular,Consolas,monospace!important;color:#fff!important;letter-spacing:.06em;max-width:100%;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;text-shadow:0 1px 2px #0004}
+.referral-store-info{display:grid;gap:6px;padding:9px 6px;flex:1;align-content:start;min-width:0}
+.referral-price{font-size:13px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;color:var(--student-text,var(--text))}
+.referral-store-info .student-referral-action{font-size:11px;min-height:36px;width:100%;padding:6px;white-space:normal;line-height:1.4}
+.referral-store-info .referral-locked{display:flex;align-items:center;justify-content:center;gap:4px;font-size:10.5px;line-height:1.4}
+.referral-locked svg{flex-shrink:0}
+@media(max-width:360px){.student-referral-short-grid{gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}.referral-store-ticket{min-height:87px;padding-inline:6px}.referral-original-code{grid-template-columns:1fr}.referral-original-code b{text-align:start}}

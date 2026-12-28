@@ -44,6 +44,11 @@ final class StudentOtaManager {
     private long launchSequence = -1;
     private File launchPath;
     private long lastCheck;
+    private volatile String updatePhase="idle";
+    private volatile long downloadedBytes=0,totalBytes=0;
+    String updatePhase(){return updatePhase;}
+    long downloadedBytes(){return downloadedBytes;}
+    long totalBytes(){return totalBytes;}
     private StudentOtaManager(Context c) {
         context=c;
         root=new File(c.getFilesDir(),"student-ota-student-v1");
@@ -119,14 +124,76 @@ final class StudentOtaManager {
         while((n=in.read(block))!=-1){total+=n;if(total>max)throw new IOException("size limit");out.write(block,0,n);}return out.toByteArray();
     }
     private static byte[] readFile(File f,int max)throws Exception{try(InputStream in=new FileInputStream(f)){return readBounded(in,max);}}
+    private static final int MAX_ATTEMPTS=4;
+    private static final long MAX_BACKOFF_MS=8000L;
+    private static final class RetryableFailure extends IOException {
+        final long retryAfterMs;
+        RetryableFailure(String message,long retryAfterMs,Throwable cause){super(message,cause);this.retryAfterMs=retryAfterMs;}
+    }
+    private static IOException networkFailure(IOException e){
+        // Never retry certificate/trust errors as ordinary network failure.
+        if(e instanceof javax.net.ssl.SSLHandshakeException||e instanceof javax.net.ssl.SSLPeerUnverifiedException)return e;
+        return new RetryableFailure("network failure",0,e);
+    }
+    private static long retryAfterMs(HttpsURLConnection http){
+        String value=http.getHeaderField("Retry-After");
+        if(value==null)return 0;
+        try{long seconds=Long.parseLong(value.trim());return seconds<=0?0:Math.min(seconds,MAX_BACKOFF_MS/1000)*1000;}
+        catch(NumberFormatException ignored){return 0;}
+    }
+    static boolean retryableHttp(int code){return code==408||code==429||(code>=500&&code<=599);}
+    static long retryDelayMs(int attempt,long retryAfter,double jitter){
+        long base=Math.min(MAX_BACKOFF_MS,500L*(1L<<Math.min(4,Math.max(0,attempt))));
+        long randomized=base+(long)(base*.5*Math.max(0,Math.min(1,jitter)));
+        return Math.min(MAX_BACKOFF_MS,Math.max(retryAfter,randomized));
+    }
+    private static void waitToRetry(int attempt,RetryableFailure failure)throws Exception{
+        if(attempt+1>=MAX_ATTEMPTS)throw failure;
+        long delay=retryDelayMs(attempt,failure.retryAfterMs,Math.random());
+        Log.w(TAG,"Transient OTA failure; retry "+(attempt+2)+"/"+MAX_ATTEMPTS+" in "+delay+" ms: "+failure.getMessage());
+        try{Thread.sleep(delay);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw interrupted;}
+    }
+    private static int response(HttpsURLConnection http)throws IOException{
+        try{return http.getResponseCode();}catch(IOException e){throw networkFailure(e);}
+    }
+    private static IOException httpFailure(HttpsURLConnection http,int code,String label){
+        String message=label+" HTTP "+code;
+        return retryableHttp(code)?new RetryableFailure(message,retryAfterMs(http),null):new IOException(message);
+    }
+    private static InputStream networkInput(HttpsURLConnection http)throws IOException{
+        final InputStream stream;
+        try{stream=http.getInputStream();}catch(IOException e){throw networkFailure(e);}
+        // Separate network reads from filesystem writes: disk errors do not trigger HTTP retries.
+        return new FilterInputStream(stream){
+            @Override public int read()throws IOException{try{return in.read();}catch(IOException e){throw networkFailure(e);}}
+            @Override public int read(byte[] b,int off,int len)throws IOException{try{return in.read(b,off,len);}catch(IOException e){throw networkFailure(e);}}
+        };
+    }
     private static HttpsURLConnection connect(String suffix)throws Exception{
-        HttpsURLConnection http=(HttpsURLConnection)new URL(HOST+suffix).openConnection();
+        HttpsURLConnection http;
+        try{http=(HttpsURLConnection)new URL(HOST+suffix).openConnection();}
+        catch(IOException e){throw networkFailure(e);}
         http.setConnectTimeout(9000);http.setReadTimeout(15000);http.setInstanceFollowRedirects(false);
         http.setUseCaches(false);http.setRequestProperty("Accept-Encoding","identity");return http;
     }
     private byte[] manifest()throws Exception{
-        HttpsURLConnection http=connect("version.json");
-        try{int code=http.getResponseCode();if(code==404)return null;if(code!=200)throw new IOException("HTTP "+code);try(InputStream stream=http.getInputStream()){return readBounded(stream,MAX_MANIFEST);}}finally{http.disconnect();}
+        for(int attempt=0;attempt<MAX_ATTEMPTS;attempt++){
+            try {
+                HttpsURLConnection http=connect("version.json");
+                try {
+                    int code=response(http);
+                    if(code==404)return null;
+                    if(code!=200)throw httpFailure(http,code,"manifest");
+                    try(InputStream stream=networkInput(http)){
+                        byte[] bytes=readBounded(stream,MAX_MANIFEST);
+                        int declared=http.getContentLength();
+                        if(declared>=0&&bytes.length<declared)throw new RetryableFailure("manifest truncated",0,null);
+                        return bytes;
+                    }
+                }finally{http.disconnect();}
+            }catch(RetryableFailure e){waitToRetry(attempt,e);}
+        }
+        throw new IOException("manifest retry exhausted");
     }
     PublicKey signingPublicKey()throws Exception{
         PackageManager pm=context.getPackageManager();
@@ -151,12 +218,14 @@ final class StudentOtaManager {
     }
     private static String hex(byte[] v){StringBuilder b=new StringBuilder(v.length*2);for(byte x:v)b.append(String.format(java.util.Locale.US,"%02x",x&255));return b.toString();}
     private static boolean safePath(String p){if(p.length()<1||p.length()>200||!p.matches("[A-Za-z0-9_.@/+-]+")||p.startsWith("/")||p.endsWith("/"))return false;for(String part:p.split("/"))if(part.isEmpty()||part.equals(".")||part.equals(".."))return false;return true;}
-    private static boolean writeVerified(InputStream input,File dest,String expected,long size)throws Exception{
+    private static boolean writeVerified(InputStream input,File dest,String expected,long size)throws Exception{return writeVerified(input,dest,expected,size,null);}
+    private static boolean writeVerified(InputStream input,File dest,String expected,long size,java.util.function.LongConsumer onBytes)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");long total=0;byte[] buffer=new byte[32768];
         dest.getParentFile().mkdirs();
         try(InputStream in=input;FileOutputStream out=new FileOutputStream(dest)){
-            int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);}out.getFD().sync();
+            int n;while((n=in.read(buffer))!=-1){total+=n;if(total>size||total>MAX_FILE)return false;md.update(buffer,0,n);out.write(buffer,0,n);if(onBytes!=null)onBytes.accept(total);}out.getFD().sync();
         }
+        if(total<size&&onBytes!=null)throw new RetryableFailure("asset truncated",0,null);
         return total==size&&hex(md.digest()).equals(expected);
     }
     private boolean copyVerified(File source,File target,String hash,long size){
@@ -166,23 +235,77 @@ final class StudentOtaManager {
     private boolean reuseAsset(String path,File target,String hash,long size){
         try{return writeVerified(context.getAssets().open("public/"+path),target,hash,size);}catch(Exception e){return false;}
     }
+    /** A partial transfer is never installed or trusted until the complete SHA-256 matches. */
+    static boolean validContentRange(String value,long offset,long size){
+        return value!=null&&value.equals("bytes "+offset+"-"+(size-1)+"/"+size);
+    }
+    private static boolean matchesHash(File file,String hash,long size)throws Exception{
+        if(!file.isFile()||file.length()!=size)return false;
+        MessageDigest md=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(file)){byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)md.update(b,0,n);}
+        return hex(md.digest()).equals(hash);
+    }
     private void download(String hash,long size,File target)throws Exception{
-        File cache=new File(objects,hash);
-        if(copyVerified(cache,target,hash,size)){cache.setLastModified(System.currentTimeMillis());return;}
-        HttpsURLConnection http=connect("objects/"+hash);
-        File temporary=new File(objects,hash+".tmp");
+        File cache=new File(objects,hash),partial=new File(objects,hash+".part");
+        final long completed=downloadedBytes;
+        for(int attempt=0;attempt<MAX_ATTEMPTS;attempt++){
+            try{
+                if(partial.length()>size)partial.delete();
+                if(!matchesHash(partial,hash,size)){
+                    if(partial.length()==size)partial.delete();
+                    long offset=partial.isFile()?partial.length():0;
+                    downloadedBytes=completed+offset;
+                    HttpsURLConnection http=connect("objects/"+hash);
+                    try{
+                        if(offset>0)http.setRequestProperty("Range","bytes="+offset+"-");
+                        int code=response(http);
+                        if(code==206){
+                            if(offset<=0||!validContentRange(http.getHeaderField("Content-Range"),offset,size)){partial.delete();throw new RetryableFailure("invalid range",0,null);}
+                        }else if(code==200){offset=0;}
+                        else if(code==416&&offset>0){partial.delete();throw new RetryableFailure("range unavailable",0,null);}
+                        else throw httpFailure(http,code,"asset");
+                        long received=offset;downloadedBytes=completed+received;
+                        try(InputStream in=networkInput(http);FileOutputStream out=new FileOutputStream(partial,offset>0)){
+                            byte[] buffer=new byte[32768];int n;
+                            while((n=in.read(buffer))!=-1){received+=n;if(received>size||received>MAX_FILE)throw new SecurityException("asset size mismatch");out.write(buffer,0,n);downloadedBytes=completed+received;}
+                            out.getFD().sync();
+                        }
+                        if(received!=size)throw new RetryableFailure("asset truncated",0,null);
+                    }finally{http.disconnect();}
+                }
+                if(!matchesHash(partial,hash,size))throw new SecurityException("Update file checksum does not match");
+                if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
+                if(!partial.renameTo(cache))throw new IOException("cache install failed");
+                if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
+                cache.setLastModified(System.currentTimeMillis());downloadedBytes=completed+size;return;
+            }catch(RetryableFailure e){
+                // Keep incomplete object bytes for the next range request; they are never executable.
+                downloadedBytes=completed+Math.min(partial.length(),size);
+                waitToRetry(attempt,e);
+            }catch(SecurityException e){partial.delete();downloadedBytes=completed;throw e;}
+        }
+        throw new IOException("asset retry exhausted");
+    }
+    /** Notify only after all signed files have passed verification and are staged. */
+    private void notifyReady(JSONObject meta,long seq){
         try{
-            if(http.getResponseCode()!=200)throw new IOException("asset HTTP "+http.getResponseCode());
-            if(!writeVerified(http.getInputStream(),temporary,hash,size))throw new SecurityException("Update file checksum does not match");
-            if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
-            if(!temporary.renameTo(cache))throw new IOException("cache install failed");
-            if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
-        }finally{http.disconnect();temporary.delete();}
+            if(Build.VERSION.SDK_INT>=33&&androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
+            String channel="student_interface_updates";
+            if(Build.VERSION.SDK_INT>=26){android.app.NotificationManager nm=(android.app.NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new android.app.NotificationChannel(channel,"تحديثات Student",android.app.NotificationManager.IMPORTANCE_DEFAULT));}
+            JSONArray sections=meta.optJSONArray("sections");StringBuilder title=new StringBuilder("تم تحديث");
+            if(sections!=null&&sections.length()>0){for(int i=0;i<Math.min(sections.length(),8);i++){String label=sections.optString(i,"");if(!label.isEmpty())title.append(i==0?" ":" و").append(label.substring(0,Math.min(label.length(),100)));}}
+            else title.append(" Student");
+            String body="أغلق التطبيق كلياً وافتحه وجرب المزايا الجديدة.";
+            android.content.Intent intent=new android.content.Intent(context,MainActivity.class).setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP|android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent pi=android.app.PendingIntent.getActivity(context,Long.hashCode(seq),intent,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
+            androidx.core.app.NotificationCompat.Builder n=new androidx.core.app.NotificationCompat.Builder(context,channel).setSmallIcon(R.drawable.ic_student_notice).setContentTitle(title.toString()).setContentText(body).setStyle(new androidx.core.app.NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true);
+            androidx.core.app.NotificationManagerCompat.from(context).notify(Long.hashCode(seq),n.build());
+        }catch(Exception e){Log.w(TAG,"Update is staged, notification unavailable",e);}
     }
     /** Runs on a single worker; all changed files are staged and verified before pointer commit. */
     String check(){ 
         synchronized(this){if(System.currentTimeMillis()-lastCheck<60000)return "wait";lastCheck=System.currentTimeMillis();}
-        File stage=null;
+        File stage=null;downloadedBytes=0;totalBytes=0;updatePhase="checking";
         try{
             byte[] raw=manifest();if(raw==null)return "no-update";
             JSONObject m=verifiedManifest(raw);
@@ -198,18 +321,24 @@ final class StudentOtaManager {
             }
             if(!paths.contains("index.html")||!paths.contains("student-ota-meta.json"))throw new SecurityException("missing update entry");
             stage=new File(bundles,seq+".staging");deleteTree(stage);if(!stage.mkdirs())throw new IOException("cannot create staging");
+            updatePhase="preparing";java.util.List<JSONObject> missing=new java.util.ArrayList<>();java.util.Set<String> missingHashes=new java.util.HashSet<>();long needed=0;
             for(int i=0;i<files.length();i++){
                 JSONObject f=files.getJSONObject(i);String path=f.getString("path"),hash=f.getString("sha256");long bytes=f.getLong("bytes");File target=new File(stage,path);
                 File old=launchPath==null?null:new File(launchPath,path);
                 if(copyVerified(old,target,hash,bytes)||reuseAsset(path,target,hash,bytes))continue;
-                if(target.exists())target.delete();download(hash,bytes,target);
+                File cache=new File(objects,hash);if(copyVerified(cache,target,hash,bytes)){cache.setLastModified(System.currentTimeMillis());continue;}
+                if(target.exists())target.delete();missing.add(f);if(missingHashes.add(hash))needed+=bytes;
             }
+            totalBytes=needed;updatePhase=needed>0?"downloading":"verifying";
+            for(JSONObject f:missing){String hash=f.getString("sha256");long bytes=f.getLong("bytes");File target=new File(stage,f.getString("path"));if(!copyVerified(new File(objects,hash),target,hash,bytes))download(hash,bytes,target);}
+            updatePhase="verifying";
             JSONObject meta=new JSONObject(new String(readFile(new File(stage,"student-ota-meta.json"),8192),StandardCharsets.UTF_8));
             if(meta.getLong("sequence")!=seq||!CHANNEL.equals(meta.getString("channel"))||!context.getPackageName().equals(meta.getString("appId")))throw new SecurityException("bundle identity mismatch");
             File finalDir=dir(seq);if(finalDir.exists())deleteTree(finalDir);if(!stage.renameTo(finalDir))throw new IOException("atomic install failed");stage=null;
             synchronized(this){if(!prefs.edit().putLong("pending",seq).commit())throw new IOException("pending pointer could not be stored");}
-            return "staged";
-        }catch(Exception e){Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
-        finally{if(stage!=null)deleteTree(stage);}
+            updatePhase="ready";return "staged";
+        }catch(RetryableFailure e){updatePhase="network-error";Log.w(TAG,"OTA retry exhausted; keeping installed bundle",e);return "retained";}
+        catch(Exception e){updatePhase="error";Log.w(TAG,"Update unavailable or rejected; keeping installed bundle",e);return "retained";}
+        finally{if(stage!=null)deleteTree(stage);if(!"ready".equals(updatePhase)&&!"network-error".equals(updatePhase)&&!"error".equals(updatePhase))updatePhase="idle";}
     }
 }

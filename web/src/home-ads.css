@@ -1,7 +1,7 @@
 .home-ads{margin:0 12px 12px;min-width:0}
-.home-ad-card{position:relative;overflow:hidden;border:1px solid var(--student-line);border-radius:var(--student-radius);background:var(--student-surface);height:clamp(180px,60vw,260px);touch-action:pan-y}
-.home-ad-card img,.home-ad-card>a{display:block;width:100%;height:100%}
-.home-ad-card img{object-fit:contain;animation:home-ad-enter .25s ease-out}
+.home-ad-card{position:relative;overflow:hidden;border:1px solid var(--student-line);border-radius:var(--student-radius);background:var(--student-surface);width:fit-content;max-width:100%;margin-inline:auto;touch-action:pan-y}
+.home-ad-card>a{display:block;max-width:100%}.home-ad-card img{display:block;width:auto;height:auto;max-width:100%;max-height:clamp(120px,45vw,220px);margin-inline:auto;object-fit:contain}
+.home-ad-card img{object-fit:contain;animation:none}
 @keyframes home-ad-enter{from{opacity:.5}to{opacity:1}}
 .home-ad-dots{display:flex;justify-content:center;align-items:center;gap:4px;margin:3px 0}
 .home-ad-dots button{border:0;width:19px;height:18px;background:transparent;display:grid;place-items:center;padding:0}

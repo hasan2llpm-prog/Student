@@ -1,0 +1,29 @@
+/* A roomier dashboard with compact suggestions below. These sizes are scoped
+   to the home route; the message composer and other screens keep their layout. */
+.nl-home,.nl-home-basic{min-width:0}
+:is(.nl-home,.nl-home-basic) .nl-grid{gap:8px;padding:12px}
+:is(.nl-home,.nl-home-basic) .nl-grid button{height:auto;min-height:76px;padding:8px 4px;gap:5px;border-radius:12px;justify-content:center}
+:is(.nl-home,.nl-home-basic) .nl-grid button>svg{width:26px;height:26px;flex-shrink:0}
+:is(.nl-home,.nl-home-basic) .nl-grid button>span{font-size:12px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+.nl-home-basic .nl-grid{gap:10px;padding:14px}
+.nl-home-basic .nl-grid button{min-height:88px}
+.nl-home-basic .nl-grid button>svg{width:28px;height:28px}
+.nl-home-basic .nl-grid button>span{font-size:13px}
+.nl-home .home-ads{margin:0 8px 8px}
+.nl-home .home-ad-card{height:auto;border-radius:12px}
+.nl-home .home-ad-dots{gap:3px;margin:1px 0}
+.nl-home .home-ad-dots button{height:18px;width:20px}
+.nl-home .nl-stories{padding:10px 12px;gap:10px}
+.nl-home .nl-stories>div{flex-basis:65px;gap:4px}
+.nl-home .nl-story-ring{width:63px;height:63px;padding:2px}
+.nl-home .nl-story-ring .nl-avatar{width:57px;height:57px;border-width:2px;font-size:21px}
+.nl-home .nl-story-add{width:24px;height:24px;top:41px}
+.nl-home .nl-stories span:not(.nl-avatar){max-width:65px;font-size:11px}
+.nl-home-route .nl-top{height:55px;padding-block:5px}
+.nl-home-route .nl-top strong{font-size:18px}
+.nl-home-route .nl-top button>svg{width:23px;height:23px}
+.nl-home-route .nl-bottom{min-height:64px}
+.nl-home-route .nl-bottom button{gap:3px}
+.nl-home-route .nl-bottom button:not(.home-news-pause)>svg{width:23px;height:23px}
+@media(max-width:340px){:is(.nl-home,.nl-home-basic) .nl-grid{gap:6px;padding-inline:8px}:is(.nl-home,.nl-home-basic) .nl-grid button>span{font-size:11.5px}}
+@media(min-width:760px){:is(.nl-home,.nl-home-basic) .nl-grid button{min-height:88px}:is(.nl-home,.nl-home-basic) .nl-grid button>span{font-size:14px}.nl-home-basic .nl-grid button{min-height:104px}}

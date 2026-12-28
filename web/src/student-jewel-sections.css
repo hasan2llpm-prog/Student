@@ -1,0 +1,52 @@
+/* Make existing colorful destinations and feature badges jewel-toned.
+   Do not style state/feedback/disabled buttons, user cosmetic previews,
+   ordinary cards, popups, or the text of personal accounts. */
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile{
+  --section-top:#21566a;--section-bottom:#103347;--section-edge:#43829a;--section-ink:#d0f5ff;
+  border:1px solid var(--section-edge);border-radius:14px;min-height:87px;
+  background:radial-gradient(ellipse at 80% 0%,#fff1 0%,transparent 65%),linear-gradient(155deg,var(--section-top),var(--section-bottom) 88%);
+  color:white;box-shadow:0 3px 8px #17374222,inset 0 1px 0 #ffffff20;
+}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.gold{--section-top:#724a20;--section-bottom:#4c2d13;--section-edge:#c38c4b;--section-ink:#ffe8b8}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.violet{--section-top:#52377b;--section-bottom:#30204f;--section-edge:#8468b9;--section-ink:#eadbff}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.blue{--section-top:#324b82;--section-bottom:#232c57;--section-edge:#6c87bd;--section-ink:#dce6ff}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.green{--section-top:#2c6451;--section-bottom:#173d33;--section-edge:#62a084;--section-ink:#caf7dc}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.pink{--section-top:#78384f;--section-bottom:#4e2038;--section-edge:#ba6887;--section-ink:#ffdae8}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.orange{--section-top:#854332;--section-bottom:#50261f;--section-edge:#b87760;--section-ink:#ffe0cd}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.teal{--section-top:#155e57;--section-bottom:#123d38;--section-edge:#4b988a;--section-ink:#c6fff0}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>span{
+  box-sizing:border-box;color:var(--section-ink);background:#ffffff13;border:1px solid #ffffff23;box-shadow:inset 0 1px 0 #ffffff19;
+  border-radius:11px;width:36px;height:36px;
+}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>strong{
+  color:white;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.35;font-weight:700;
+}
+:root[data-student-jewel][data-theme=dark] .student-store-hub .student-store-categories>.student-store-tile{box-shadow:0 3px 9px #0005,inset 0 1px 0 #ffffff20}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile:active{filter:brightness(.88);transform:scale(.98)}
+:root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile:focus-visible{outline:2px solid var(--student-accent);outline-offset:2px}
+
+/* Educational list icons are already colored. Enhance only the badge: the
+   surrounding row, real buttons, availability and quiz state stay unchanged. */
+:root[data-student-jewel][data-theme] .gh-list>.gh-row>.gh-icon{
+  --badge-top:#21566a;--badge-end:#103347;--badge-edge:#43829a;--badge-ink:#d0f5ff;
+  /* Existing inline pale game backgrounds/colors must not mask the new theme. */
+  background-image:linear-gradient(145deg,var(--badge-top),var(--badge-end)) !important;
+  border:1px solid var(--badge-edge);box-shadow:0 2px 6px #17374225,inset 0 1px 0 #ffffff25;
+  color:var(--badge-ink) !important;
+}
+:root[data-student-jewel][data-theme] .gh-list>.gh-row:nth-of-type(4n+2)>.gh-icon{--badge-top:#52377b;--badge-end:#30204f;--badge-edge:#8468b9;--badge-ink:#eadbff}
+:root[data-student-jewel][data-theme] .gh-list>.gh-row:nth-of-type(4n+3)>.gh-icon{--badge-top:#155e57;--badge-end:#123d38;--badge-edge:#4b988a;--badge-ink:#c6fff0}
+:root[data-student-jewel][data-theme] .gh-list>.gh-row:nth-of-type(4n)>.gh-icon{--badge-top:#724a20;--badge-end:#4c2d13;--badge-edge:#c38c4b;--badge-ink:#ffe8b8}
+:root[data-student-jewel][data-theme] :is(.ls-page button.ls-section:not(:disabled)>i,.ed-page .ed-vocab-icon){
+  background:linear-gradient(145deg,#21566a,#103347);color:#e2f7ff;border:1px solid #43829a;box-shadow:inset 0 1px 0 #ffffff23;
+}
+:root[data-student-jewel][data-theme] .ls-page button.ls-section:nth-of-type(4n+2):not(:disabled)>i{background:linear-gradient(145deg,#52377b,#30204f);color:#eadbff;border-color:#8468b9}
+:root[data-student-jewel][data-theme] .ls-page button.ls-section:nth-of-type(4n+3):not(:disabled)>i{background:linear-gradient(145deg,#155e57,#123d38);color:#c6fff0;border-color:#4b988a}
+:root[data-student-jewel][data-theme] .ls-page button.ls-section:nth-of-type(4n):not(:disabled)>i{background:linear-gradient(145deg,#724a20,#4c2d13);color:#ffe8b8;border-color:#c38c4b}
+:root[data-student-jewel][data-theme] .grammar-page button.grammar-item:not(:disabled)>i{background:linear-gradient(145deg,#155e57,#123d38);color:#c6fff0;border-color:#4b988a}
+:root[data-student-jewel][data-theme] .student-store-hub .gift-treasury-icon{background:linear-gradient(145deg,#724a20,#4c2d13);color:#ffe8b8;border:1px solid #c38c4b;box-shadow:inset 0 1px 0 #ffffff23}
+:root[data-student-jewel][data-theme] .scos-store .scos-hero-icon{background:linear-gradient(145deg,#52377b,#30204f);color:#eadbff;border:1px solid #8468b9;box-shadow:inset 0 1px 0 #ffffff23}
+@media(max-width:350px){
+ :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile{padding:8px 2px;min-height:80px;gap:5px;border-radius:12px}
+ :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>strong{font-size:11.5px}
+}

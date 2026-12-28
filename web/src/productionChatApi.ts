@@ -1,3 +1,4 @@
+import {normalizeChatMedia} from './chatMedia'
 import {production,rpc,imageUrl,PROD_URL} from './productionClient'
 import type {Thread,Message,Member,Activity,ChatKind,ChatOptions,PublicChat,Reaction,AuditEntry} from './stageChatApi'
 import {PAGE,sortMessages,messagePreview} from './stageChatApi'
@@ -16,12 +17,19 @@ export async function history(thread:string,before?:Message){try{const detail=aw
 const fields='id,conversation_id,sender_id,body,message_type,media_url,file_name,file_size,reply_to,forwarded_from,edited_at,deleted_at,created_at'
 export async function message(thread:string,id:string){const r=await production.from('chat_messages').select(fields).eq('conversation_id',thread).eq('id',id).is('deleted_at',null).maybeSingle();const row=checked(r) as Omit<Message,'forwarded_from'>|null;const m=row?{...row,forwarded_from:(row as Message).forwarded_from??null}:null;if(m)remember([m]);return m}
 export async function members(thread:string){const r=await production.from('chat_members').select('user_id,role,last_read_at,is_banned,muted_until,joined_at').eq('conversation_id',thread).order('joined_at',{ascending:true});return checked(r) as Member[]}
-export async function activity(thread:string){let presence:Activity[]=[];try{const p=await production.from('student_preview_chat_presence').select('user_id,typing_until,seen_at').eq('conversation_id',thread).limit(100);if(!p.error)presence=p.data??[]}catch{}const rows=await rpc<{user_id:string;expires_at:string}[]>('student_get_chat_typing_beta',{p_kind:'direct',p_thread:thread})??[];return [...new Map([...presence,...rows.map(r=>({user_id:r.user_id,typing_until:r.expires_at,seen_at:new Date(Date.parse(r.expires_at)-8000).toISOString()} satisfies Activity))].map(r=>[r.user_id,r])).values()]}
+export async function activity(thread:string){
+ try{return await rpc<Activity[]>('student_preview_chat_app_activity_v1',{p_thread:thread})??[]}catch{
+  // Older deployments can still show genuine chat typing, but must never
+  // masquerade conversation activity as an app-wide last-seen timestamp.
+  const rows=await rpc<{user_id:string;expires_at:string}[]>('student_get_chat_typing_beta',{p_kind:'direct',p_thread:thread})??[];
+  return rows.map(r=>({user_id:r.user_id,typing_until:r.expires_at,seen_at:null,online_until:null} satisfies Activity));
+ }
+}
 export async function tick(thread:string,typing:boolean){await Promise.allSettled([rpc('student_set_chat_typing_beta',{p_kind:'direct',p_thread:thread,p_typing:typing}),rpc(NEW+'tick',{p_thread:thread,p_typing:typing})])}
 export const markRead=(thread:string,_id:string)=>rpc('student_mark_conversation_read',{p_conversation:thread})
 export const pin=(thread:string,id:string|null)=>rpc('student_pin_chat_beta',{p_kind:'direct',p_thread:thread,p_message:id})
 export const manage=(id:string,operation:'edit'|'delete',body?:string)=>operation==='edit'?rpc('student_edit_message',{p_message:id,p_body:body??''}):rpc('student_delete_message',{p_message:id})
-export const createThread=(kind:ChatKind,title:string,peer:string|null)=>kind==='direct'?rpc<string>('student_start_direct_chat',{p_other_user:peer}):rpc<string>(NEW+'create',{p_kind:kind,p_title:title,p_peer:peer})
+export const createThread=(kind:ChatKind,title:string,peer:string|null)=>kind==='direct'?rpc<string>('student_preview_chat_start_direct_v1',{p_other_user:peer}):rpc<string>(NEW+'create',{p_kind:kind,p_title:title,p_peer:peer})
 export const invite=(thread:string,peer:string)=>rpc(NEW+'member',{p_thread:thread,p_target:peer,p_operation:'invite'})
 export const moderateMember=(thread:string,member:string,operation:'promote'|'demote'|'mute'|'unmute'|'ban'|'unban')=>rpc(NEW+'member',{p_thread:thread,p_target:member,p_operation:operation})
 export const manageThread=(thread:string,operation:'rename'|'leave'|'remove',title?:string,member?:string)=>operation==='leave'?rpc('student_leave_conversation',{p_conversation:thread}):operation==='remove'?rpc(NEW+'member',{p_thread:thread,p_target:member,p_operation:'remove'}):rpc(NEW+'rename',{p_thread:thread,p_title:title})
@@ -35,12 +43,10 @@ async function compress(file:File){if(!/^image\/(jpeg|png|webp)$/.test(file.type
 const extFor=(file:File)=>{const ext=file.name.split('.').at(-1)?.toLowerCase().replace(/[^a-z0-9]/g,'');if(ext&&ext.length<=8)return ext;return ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4','audio/webm':'webm','audio/mpeg':'mp3','application/pdf':'pdf','text/plain':'txt'} as Record<string,string>)[file.type.split(';')[0]]||'bin'}
 export async function sendMessage(me:string,thread:string,body:string,file:File|null,replyTo:string|null,onPhase:(s:string)=>void){
  if(!file){onPhase('إرسال…');await rpc('student_send_text_chat_beta_v1',{p_conversation:thread,p_body:body.trim(),p_reply_to:replyTo});return}
- onPhase('تهيئة المرفق…');const f=await compress(file);if(f.size<1||f.size>20*1024*1024)throw Error('حجم المرفق يجب ألا يتجاوز 20 MB')
- const type=f.type.startsWith('image/')?'image':f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':'file'
- const contentType=f.type.split(';')[0]||({'pdf':'application/pdf','txt':'text/plain','doc':'application/msword','ppt':'application/vnd.ms-powerpoint','docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'} as Record<string,string>)[extFor(f)]||'application/octet-stream'
+ onPhase('تهيئة المرفق…');const normalized=normalizeChatMedia(file);const compressed=await compress(normalized.file);const {file:f,mime:contentType,kind:type}=normalizeChatMedia(compressed)
  let ready=await rpc<boolean>('student_private_chat_media_ready_beta_v1',{p_kind:'direct',p_thread:thread})
  if(!ready){await rpc('student_register_private_chat_media_beta_v1');ready=await rpc<boolean>('student_private_chat_media_ready_beta_v1',{p_kind:'direct',p_thread:thread})}
- if(!ready)throw Error('لا تملك صلاحية إرسال المرفقات في هذه المحادثة.')
+ if(!ready)throw Error('تعذر إرسال المرفق. تحقق من صلاحيات المحادثة وتحديث التطبيق.')
  const object='direct/'+thread+'/'+me+'/'+crypto.randomUUID()+'.'+extFor(f)
  onPhase('رفع المرفق…');const upload=await production.storage.from(bucket).upload(object,f,{contentType,upsert:false});if(upload.error)throw upload.error
  try{onPhase('إرسال…');await rpc('student_send_private_chat_media_beta_v1',{p_kind:'direct',p_thread:thread,p_object:object,p_type:type,p_file_name:f.name.slice(0,255),p_file_size:f.size,p_reply_to:replyTo})}catch(e){await production.storage.from(bucket).remove([object]).catch(()=>{});throw e}

@@ -2,9 +2,9 @@ import {useEffect,useRef,useState} from 'react'
 import {Check,Clock3,UserPlus} from 'lucide-react'
 import {changeFollow,getFollowStatus,followChangeEvent,type FollowChange,type FollowStatus} from './followActions'
 import './follow-back-button.css'
-type Props={me:string;peer:string;notice:(s:string)=>void}
+type Props={me:string;peer:string;notice:(s:string)=>void;label?:string}
 
-export default function FollowBackButton({me,peer,notice}:Props){
+export default function FollowBackButton({me,peer,notice,label='متابعة بالمثل'}:Props){
  const [status,setStatus]=useState<FollowStatus|'blocked'|null>(null),[busy,setBusy]=useState(false)
  const current=useRef(''),pending=useRef(false),live=useRef(false),revision=useRef(0)
  const key=me+':'+peer
@@ -29,8 +29,8 @@ export default function FollowBackButton({me,peer,notice}:Props){
    finally{if(current.current===key){pending.current=false;if(live.current)setBusy(false)}}
  }
  if(!status||status==='blocked'||!me||!peer||me===peer)return null
- return <button type="button" className={'sn-follow-back '+status} disabled={busy} onClick={e=>{e.stopPropagation();void press()}} aria-label={status==='following'?'إلغاء المتابعة':status==='requested'?'إلغاء طلب المتابعة':'متابعة بالمثل'}>
+ return <button type="button" className={'sn-follow-back '+status} disabled={busy} onClick={e=>{e.stopPropagation();void press()}} aria-label={status==='following'?'إلغاء المتابعة':status==='requested'?'إلغاء طلب المتابعة':label}>
    {status==='following'?<Check size={13}/>:status==='requested'?<Clock3 size={13}/>:<UserPlus size={13}/>}
-   {busy?'…':status==='following'?'تمت المتابعة':status==='requested'?'تم الطلب':'متابعة بالمثل'}
+   {busy?'…':status==='following'?'تمت المتابعة':status==='requested'?'تم الطلب':label}
  </button>
 }

@@ -1,12 +1,11 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {ArrowRight,Bell,Check,ChevronLeft,Clock3,Info,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
+import {ArrowRight,Bell,Check,ChevronLeft,Clock3,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
-import VerifiedBadge from './VerifiedBadge'
-import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
+import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,changeRoomInvites,changePrivateMessagePreviews,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
 import './original-settings.css'
 
-type Props={uid:string;notice:(s:string)=>void;onProfile:()=>void;onAbout:()=>void;onLogout:()=>void|Promise<void>}
+type Props={uid:string;notice:(s:string)=>void;onProfile:()=>void;onLogout:()=>void|Promise<void>}
 type Confirmation={kind:'logout'|'reset'}|{kind:'unblock';person:BlockedAccount}
 
 function Row({icon,label,subtitle,action,extra,danger=false,disabled=false}:{icon:ReactNode;label:string;subtitle?:string;action?:()=>void;extra?:ReactNode;danger?:boolean;disabled?:boolean}){
@@ -19,7 +18,7 @@ const themes:{value:ThemeMode;title:string;icon:typeof Sun}[]=[{value:'light',ti
 const errorText=(e:unknown,fallback:string)=>e instanceof Error&&/[\u0600-\u06ff]/.test(e.message)?e.message:fallback
 function BlockAvatar({person}:{person:BlockedAccount}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[person.avatar]);return <span className="os-avatar" aria-hidden="true">{person.avatar&&!failed?<img src={person.avatar} alt="" loading="lazy" onError={()=>setFailed(true)}/>:person.name[0]}</span>}
 
-export default function OriginalSettings({uid,notice,onProfile,onAbout,onLogout}:Props){
+export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
  const [theme,setTheme]=useState<ThemeMode>(getStoredTheme),[prefs,setPrefs]=useState<AccountPreferences|null>(null),[prefsError,setPrefsError]=useState(false),[phonePush,setPhonePush]=useState<boolean|null>(null),[pushError,setPushError]=useState(false)
  const [page,setPage]=useState<'root'|'blocks'>('root'),[blocks,setBlocks]=useState<BlockedAccount[]|null>(null),[blockError,setBlockError]=useState(false),[busy,setBusy]=useState<string|null>(null),[confirmation,setConfirmation]=useState<Confirmation|null>(null)
  const live=useRef(false),current=useRef(uid),busyRef=useRef(false),generation=useRef(0)
@@ -47,6 +46,8 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onLogout}
  const chooseTheme=(v:ThemeMode)=>{setTheme(v);setStoredTheme(v)}
  const savePrivacy=(value:boolean)=>void run('privacy',async()=>{const p=await changePrivacy(uid,value?'private':'public');if(live.current&&current.current===uid){setPrefs(old=>old?{...old,privacy:p}:old);notice(p==='private'?'تم جعل الحساب خاصاً':'تم جعل الحساب عاماً')}},'تعذر تغيير الخصوصية.')
  const saveReminder=(v:boolean)=>void run('daily',async()=>{const enabled=await changeDailyReminder(uid,v);if(live.current&&current.current===uid){setPrefs(old=>old?{...old,dailyReminder:enabled}:old);notice(enabled?'تم تفعيل تذكير التعلم اليومي':'تم إيقاف تذكير التعلم اليومي')}},'تعذر حفظ التذكير.')
+ const saveRoomInvites=(v:boolean)=>void run('roomInvites',async()=>{const enabled=await changeRoomInvites(uid,v);if(live.current&&current.current===uid){setPrefs(old=>old?{...old,roomInvites:enabled}:old);notice(enabled?'تم تفعيل دعوات الغرف':'تم إيقاف دعوات الغرف')}},'تعذر حفظ دعوات الغرف.')
+ const savePreview=(v:boolean)=>void run('message-previews',async()=>{const enabled=await changePrivateMessagePreviews(uid,v);if(live.current&&current.current===uid){setPrefs(old=>old?{...old,privateMessagePreviews:enabled}:old);notice(enabled?'تم تفعيل معاينة الرسائل':'تم إخفاء محتوى واسم مرسل الرسائل من إشعارات الهاتف')}},'تعذر حفظ معاينة الرسائل.')
  const savePush=(v:boolean)=>void run('push',async()=>{try{const enabled=await changePhonePush(uid,v);if(live.current&&current.current===uid){setPhonePush(enabled);notice(enabled?'تم ربط إشعارات الهاتف':'تم إيقاف إشعارات هذا الهاتف')}}finally{await loadPush()}},'تعذر تغيير إشعارات الهاتف.')
  const confirm=()=>{const c=confirmation;if(!c||busyRef.current)return;void run('confirm',async()=>{
     if(c.kind==='logout'){setConfirmation(null);await onLogout();return}
@@ -59,7 +60,7 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onLogout}
  return <section className="os-page" dir="rtl">
    {page==='blocks'?<>
      <header className="os-subhead"><button type="button" aria-label="رجوع" onClick={()=>setPage('root')} disabled={disabled}><ArrowRight size={21}/></button><strong>الحسابات المحظورة</strong></header>
-     <div className="os-card">{blockError?<div className="os-state"><p>تعذر تحميل الحسابات المحظورة.</p><button type="button" onClick={()=>void loadBlocks()}><RefreshCw size={15}/> إعادة المحاولة</button></div>:blocks===null?<p className="os-state">جارٍ تحميل القائمة…</p>:!blocks.length?<p className="os-state">لا توجد حسابات محظورة.</p>:blocks.map(p=><article className="os-block" key={p.id}><BlockAvatar person={p}/><span className="os-row-text"><strong>{p.name}<VerifiedBadge person={p} size={14}/></strong>{p.username&&<small dir="ltr">@{p.username}</small>}<small>{p.social_blocked&&p.chat_blocked?'المتابعات والمراسلات':p.chat_blocked?'المراسلات':'المتابعات'}</small></span><button className="os-small" type="button" disabled={disabled} onClick={()=>setConfirmation({kind:'unblock',person:p})}>إلغاء الحظر</button></article>)}</div>
+     <div className="os-card">{blockError?<div className="os-state"><p>تعذر تحميل الحسابات المحظورة.</p><button type="button" onClick={()=>void loadBlocks()}><RefreshCw size={15}/> إعادة المحاولة</button></div>:blocks===null?<p className="os-state">جارٍ تحميل القائمة…</p>:!blocks.length?<p className="os-state">لا توجد حسابات محظورة.</p>:blocks.map(p=><article className="os-block" key={p.id}><BlockAvatar person={p}/><span className="os-row-text"><strong>{p.name}</strong>{p.username&&<small dir="ltr">@{p.username}</small>}<small>{p.social_blocked&&p.chat_blocked?'المتابعات والمراسلات':p.chat_blocked?'المراسلات':'المتابعات'}</small></span><button className="os-small" type="button" disabled={disabled} onClick={()=>setConfirmation({kind:'unblock',person:p})}>إلغاء الحظر</button></article>)}</div>
    </>:<>
      <section className="os-group"><h2>الحساب</h2><div className="os-card">
        <Row icon={<UserRound size={19}/>} label="الملف الشخصي" subtitle="عرض وتعديل بيانات حسابك" action={onProfile}/>
@@ -76,10 +77,11 @@ export default function OriginalSettings({uid,notice,onProfile,onAbout,onLogout}
      <section className="os-group"><h2>الإشعارات</h2><div className="os-card">
        <Row icon={<Bell size={19}/>} label="إشعارات الهاتف" subtitle={!isNative?'متاحة في تطبيق الهاتف فقط':pushError?'تعذر التحقق من الحالة':'استقبال التنبيهات خارج التطبيق'} extra={isNative&&phonePush!==null?<Switch label="إشعارات الهاتف" value={phonePush} disabled={disabled} onChange={savePush}/>:isNative?<button className="os-small" type="button" onClick={()=>void loadPush()} disabled={disabled}>التحقق</button>:undefined}/>
        <Row icon={<Clock3 size={19}/>} label="تذكير التعلم اليومي" subtitle="تذكيرك بمواصلة الدراسة" extra={prefs?<Switch label="تذكير التعلم اليومي" value={prefs.dailyReminder} disabled={disabled} onChange={saveReminder}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
+       <Row icon={<Bell size={19}/>} label="دعوات الغرف العامة" subtitle="دعوات ممارسة المحادثة بالإنجليزية" extra={prefs?<Switch label="دعوات الغرف العامة" value={prefs.roomInvites} disabled={disabled} onChange={saveRoomInvites}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
+       <Row icon={<Lock size={19}/>} label="معاينة الرسائل الخاصة" subtitle="عرض اسم المرسل ونص مختصر في إشعارات الهاتف" extra={prefs?<Switch label="معاينة الرسائل الخاصة" value={prefs.privateMessagePreviews} disabled={disabled} onChange={savePreview}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
        {prefsError&&<div className="os-state"><button type="button" onClick={()=>void load()} disabled={disabled}><RefreshCw size={15}/> إعادة تحميل إعدادات الحساب</button></div>}
      </div></section>
-     <section className="os-group"><h2>المساعدة</h2><div className="os-card">
-       <Row icon={<Info size={19}/>} label="معلومات التطبيق والدعم" subtitle="التحديثات، الشروط وطرق التواصل" action={onAbout}/>
+     <section className="os-group"><h2>الجلسة</h2><div className="os-card">
        <Row icon={<LogOut size={19}/>} label="تسجيل الخروج" action={()=>setConfirmation({kind:'logout'})} danger disabled={disabled}/>
      </div></section>
    </>}

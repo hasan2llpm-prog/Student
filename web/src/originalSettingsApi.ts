@@ -4,14 +4,16 @@ import {originalPushEnabled,enableOriginalPush,disableOriginalPush} from './orig
 import type {VerificationFields} from './VerifiedBadge'
 
 export type ThemeMode='light'|'dark'|'system'
-const THEME_KEY='student-interface-theme-v1'
+// Reset the legacy dark-default preference once for OTA51. Only a choice
+// made from Settings after this rollout is persisted under the new key.
+const THEME_KEY='student-interface-theme-v2'
 let themeChoice:ThemeMode|undefined
 let bound=false
 const darkMedia=()=>typeof window!=='undefined'&&typeof window.matchMedia==='function'?window.matchMedia('(prefers-color-scheme: dark)'):null
 export function getStoredTheme():ThemeMode{
  if(themeChoice)return themeChoice
  try{const value=localStorage.getItem(THEME_KEY);if(value==='light'||value==='dark'||value==='system')return value}catch{}
- return 'system'
+ return 'light'
 }
 function renderTheme(){
  if(typeof document==='undefined')return
@@ -36,7 +38,7 @@ export function setStoredTheme(mode:ThemeMode){
 }
 
 export type Privacy='public'|'private'
-export type AccountPreferences={privacy:Privacy;dailyReminder:boolean;email:string|null}
+export type AccountPreferences={privacy:Privacy;dailyReminder:boolean;roomInvites:boolean;privateMessagePreviews:boolean;email:string|null}
 export type BlockedAccount=VerificationFields&{id:string;social_blocked:boolean;chat_blocked:boolean;name:string;username:string|null;avatar:string}
 async function assertCurrent(uid:string){
  const r=await production.auth.getSession()
@@ -47,11 +49,11 @@ export async function readAccountPreferences(uid:string):Promise<AccountPreferen
  const user=await assertCurrent(uid)
  const [p,n]=await Promise.all([
    production.from('profiles').select('account_status').eq('id',uid).single(),
-   production.from('student_notification_preferences').select('daily_learning_reminder').eq('user_id',uid).maybeSingle()
+   production.from('student_notification_preferences').select('daily_learning_reminder,room_invites,private_message_previews').eq('user_id',uid).maybeSingle()
  ])
  if(p.error||n.error)throw Error('تعذر تحميل إعدادات الحساب.')
  if(!['public','private'].includes(p.data.account_status))throw Error('لم تُحدّد خصوصية الحساب.')
- return {privacy:p.data.account_status as Privacy,dailyReminder:n.data?.daily_learning_reminder??true,email:user.email??null}
+ return {privacy:p.data.account_status as Privacy,dailyReminder:n.data?.daily_learning_reminder??true,roomInvites:n.data?.room_invites??true,privateMessagePreviews:n.data?.private_message_previews??true,email:user.email??null}
 }
 export async function changePrivacy(uid:string,status:Privacy){
  await assertCurrent(uid)
@@ -65,6 +67,19 @@ export async function changeDailyReminder(uid:string,enabled:boolean){
  if(r.error||r.data.daily_learning_reminder!==enabled)throw Error('تعذر حفظ تذكير التعلم.')
  return enabled
 }
+export async function changeRoomInvites(uid:string,enabled:boolean){
+ await assertCurrent(uid)
+ const r=await production.from('student_notification_preferences').upsert({user_id:uid,room_invites:enabled},{onConflict:'user_id'}).select('room_invites').single()
+ if(r.error||r.data.room_invites!==enabled)throw Error('تعذر حفظ دعوات الغرف.')
+ return enabled
+}
+export async function changePrivateMessagePreviews(uid:string,enabled:boolean){
+ await assertCurrent(uid)
+ const r=await production.from('student_notification_preferences').upsert({user_id:uid,private_message_previews:enabled},{onConflict:'user_id'}).select('private_message_previews').single()
+ if(r.error||r.data.private_message_previews!==enabled)throw Error('تعذر حفظ معاينة الرسائل.')
+ return enabled
+}
+
 export async function readPhonePush(uid:string){
  if(!isNative)return null
  if(!navigator.onLine)throw Error('تحقق من الاتصال لمعرفة حالة الإشعارات.')

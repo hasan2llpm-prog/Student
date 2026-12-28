@@ -32,6 +32,9 @@ public class StudentApkPlugin extends Plugin {
     private static final String RELEASE="https://github.com/hasan2llpm-prog/Student/releases/download/";
     private static final long MAX_APK=180L*1024*1024;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private volatile String updatePhase="idle";
+    private volatile long downloadedBytes=0,totalBytes=0;
+    @PluginMethod public void progress(PluginCall call){JSObject state=new JSObject();state.put("phase",updatePhase);state.put("downloadedBytes",downloadedBytes);state.put("totalBytes",totalBytes);call.resolve(state);}
     private long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
     private PackageInfo installed() throws Exception{return getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0);}
     private static HttpsURLConnection connect(String url)throws Exception {
@@ -79,19 +82,21 @@ public class StudentApkPlugin extends Plugin {
     @PluginMethod public void install(PluginCall call){
         if(Build.VERSION.SDK_INT>=26&&!getContext().getPackageManager().canRequestPackageInstalls()){
             getActivity().runOnUiThread(()->{try{getActivity().startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getContext().getPackageName())));call.reject("اسمح بتثبيت التطبيقات من Student ثم اضغط تحديث التطبيق مرة أخرى.");}catch(Exception e){call.reject("تعذر فتح إعدادات التثبيت.");}});return;}
-        worker.execute(()->{File temp=null;try{
+        worker.execute(()->{File temp=null;downloadedBytes=0;totalBytes=0;updatePhase="checking";try{
             JSONObject m=readUpdate();if(m==null){call.reject("لا يوجد إصدار أحدث.");return;}
             File dir=new File(getContext().getCacheDir(),"student-apk");dir.mkdirs();File apk=new File(dir,"Student.apk");
+            totalBytes=m.getLong("bytes");updatePhase="preparing";
             if(!matches(apk,m)){
-                temp=new File(dir,"Student.download.apk");String url=RELEASE+"student-v"+m.getString("versionName")+"/Student.apk";
-                HttpsURLConnection c=downloadConnection(url);try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(temp)){byte[] b=new byte[32768];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>m.getLong("bytes"))throw new IOException("size mismatch");out.write(b,0,n);}out.getFD().sync();}finally{c.disconnect();}
-                if(!matches(temp,m))throw new SecurityException("APK integrity");
+                updatePhase="downloading";temp=new File(dir,"Student.download.apk");String url=RELEASE+"student-v"+m.getString("versionName")+"/Student.apk";
+                HttpsURLConnection c=downloadConnection(url);try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(temp)){byte[] b=new byte[32768];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>m.getLong("bytes"))throw new IOException("size mismatch");out.write(b,0,n);downloadedBytes=total;}out.getFD().sync();}finally{c.disconnect();}
+                updatePhase="verifying";if(!matches(temp,m))throw new SecurityException("APK integrity");
                 if(apk.exists()&&!apk.delete())throw new IOException("cache");if(!temp.renameTo(apk))throw new IOException("rename");
             }
+            downloadedBytes=totalBytes;updatePhase="ready";
             Uri uri=FileProvider.getUriForFile(getContext(),getContext().getPackageName()+".fileprovider",apk);
             Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getActivity().runOnUiThread(()->{try{getActivity().startActivity(intent);call.resolve();}catch(Exception e){call.reject("تعذر فتح مثبت Android.");}});
-        }catch(Exception e){call.reject("تعذر تنزيل أو التحقق من التحديث. حاول مرة أخرى.");}finally{if(temp!=null)temp.delete();}});
+        }catch(Exception e){call.reject("تعذر تنزيل أو التحقق من التحديث. حاول مرة أخرى.");}finally{if(temp!=null)temp.delete();if(!"ready".equals(updatePhase))updatePhase="idle";}});
     }
     @Override protected void handleOnDestroy(){worker.shutdownNow();super.handleOnDestroy();}
 }

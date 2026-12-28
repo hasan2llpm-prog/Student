@@ -1,0 +1,14 @@
+.er-shell .erl-backdrop{position:absolute;inset:0;z-index:30;display:flex;align-items:flex-end;background:#0008;overflow:hidden;isolation:isolate}
+.er-shell .erl-panel{width:100%;height:72%;max-height:100%;min-height:0;display:flex;flex-direction:column;background:var(--surface,#fff);color:var(--text,#17202d);border-radius:22px 22px 0 0;overflow:hidden}
+.er-shell .erl-panel header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;padding:8px;border-bottom:1px solid var(--line,#eee);flex:none;background:var(--surface,#fff)}
+.er-shell .erl-panel header strong{display:flex;gap:6px;align-items:center;justify-content:center;font-size:16px}
+.er-shell .erl-panel button{color:inherit;background:transparent;border:0;min-height:36px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:6px;gap:7px}
+.er-shell .erl-panel header button:disabled{opacity:.45}
+.erl-list{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:8px 12px 16px}
+.erl-note{display:block;color:var(--muted,#78808a);font-size:12px;padding:8px;text-align:center}
+.er-shell .erl-person{width:100%;justify-content:start!important;text-align:right;border-bottom:1px solid var(--line,#eee)!important;padding:8px 5px!important;gap:10px!important;min-height:54px}
+.erl-person .nl-avatar{width:42px;height:42px;font-size:17px;flex:none}
+.erl-person b{flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}
+.erl-person>svg{margin-inline-start:auto;color:var(--muted,#737b84)}
+.erl-empty{text-align:center;color:var(--muted,#727983);font-size:14px;padding:22px 8px}
+.er-shell .erl-more{margin:10px auto;color:#3973b4;font-size:13px}

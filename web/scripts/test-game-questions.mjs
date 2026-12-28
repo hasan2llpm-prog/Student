@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {generateQuestions} from '../src/gameQuestions.ts'
+import {generateQuestions,generateLevelQuestions} from '../src/gameQuestions.ts'
+import {placementQuestions,scorePlacement,levels,levelDistance} from '../src/placementQuestions.ts'
 const dictionary=JSON.parse(readFileSync(new URL('../public/chat-dictionary.json',import.meta.url),'utf8'))
 const modes=['guess','duel','context','listen','odd','wheel','truefalse']
 const wordSet=new Set(dictionary.map(w=>w.word))
@@ -33,3 +34,17 @@ for(let round=0;round<20;round++)for(const mode of modes){
 assert.deepEqual(generateQuestions('guess',dictionary,0),[])
 assert.deepEqual(generateQuestions('context',[],10),[])
 console.log('Game questions validated: 1,400 questions across seven modes.')
+
+// Placement and adaptive exercise regression, including C2's C1 vocabulary ceiling.
+const answers=placementQuestions.map(q=>q.correct)
+assert.equal(scorePlacement(answers).overall_level,'C2')
+assert.equal(scorePlacement(answers.map(x=>(x+1)%4)).overall_level,'A1')
+assert.throws(()=>scorePlacement([0,1]))
+for(let i=1;i<6;i++)assert.equal(scorePlacement(answers.map((x,j)=>j<i*3?x:(x+1)%4)).overall_level,levels[i-1])
+for(const level of levels)for(const mode of modes){
+ const qs=generateLevelQuestions(mode,dictionary,level,10)
+ assert.equal(qs.length,10,level+' '+mode)
+ assert.equal(new Set(qs.map(q=>q.word)).size,10)
+ assert(qs.every(q=>dictionary.some(w=>w.word===q.word&&levelDistance(w.level,level)===0)),level+' '+mode+' unexpected answer difficulty')
+}
+console.log('Placement & adaptive games validated: 42 level/mode combinations.')
