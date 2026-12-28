@@ -48,7 +48,7 @@ let rows=[notice('11111111-1111-4111-8111-111111111111'),notice('22222222-2222-4
 export const requests:any[]=[]
 export const production={channel:()=>({on(){return this},subscribe(){return this}}),removeChannel:()=>{},rpc:async(name:string,args:any)=>{requests.push({name,args});rows=rows.filter(r=>r.key!==args.p_request);return {data:args.p_delete?'deleted':'kept',error:null}}}
 export async function notices(){return rows}
-export async function mentionNotice(){return null}
+export async function noticeById(){return null}
 export async function markNotice(){}
 export function imageUrl(){return ''}`,
  'src/stagingClient.ts': 'export const staging={}',
