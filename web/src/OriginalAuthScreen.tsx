@@ -5,7 +5,7 @@ import {StableInput} from './StableField'
 import {normalizeReferralCode,validReferralCode,referralSignupEnabled,validateReferralCode} from './studentReferral'
 import {isStudentRelease} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
-import {beginGoogle,googleAuthMessage} from './studentGoogleAuth'
+import {beginGoogle,googleAuthMessage,shouldOpenGoogleSignup,clearGoogleSignupRoute} from './studentGoogleAuth'
 import './student-auth-flow.css'
 
 type Panel='login'|'signup'|'email-recovery'|'admin-recovery'|'confirm-email'|'admin-done'
@@ -45,7 +45,8 @@ function ConfirmSteps(){return <ol className="sa-steps">
  </ol>}
 
 export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
- const [panel,setPanel]=useState<Panel>('login'),[loginId,setLoginId]=useState(''),[signupEmail,setSignupEmail]=useState(''),[recoveryEmail,setRecoveryEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[isError,setIsError]=useState(false),[resendAfter,setResendAfter]=useState(0),[clock,setClock]=useState(Date.now())
+ const [panel,setPanel]=useState<Panel>(()=>shouldOpenGoogleSignup()?'signup':'login'),[loginId,setLoginId]=useState(''),[signupEmail,setSignupEmail]=useState(''),[recoveryEmail,setRecoveryEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[isError,setIsError]=useState(false),[resendAfter,setResendAfter]=useState(0),[clock,setClock]=useState(Date.now())
+ useEffect(()=>{clearGoogleSignupRoute()},[])
  const locked=useRef(false),[googleReady,setGoogleReady]=useState(false),[googleTestEmail,setGoogleTestEmail]=useState('')
  useEffect(()=>{if(!isStudentRelease)return;let live=true;void api.googleSignupAvailable().then(value=>{if(live)setGoogleReady(value)});return()=>{live=false}},[])
  const activeGoogleEmail=api.cleanEmail(panel==='signup'?signupEmail:panel==='login'?loginId:'').toLowerCase()
@@ -107,7 +108,7 @@ export default function OriginalAuthScreen({onBack}:{onBack:()=>void}){
     <button type="button" disabled={busy} onClick={()=>{if(api.validEmail(loginId))setRecoveryEmail(loginId);switchTo('email-recovery')}}><span className="sa-recovery-icon"><Mail size={20}/></span><span><b>رابط استعادة بالبريد</b><small>إذا كان بإمكانك فتح بريدك الإلكتروني</small></span></button>
     <button type="button" disabled={busy} onClick={()=>switchTo('admin-recovery')}><span className="sa-recovery-icon"><KeyRound size={20}/></span><span><b>رمز استعادة من الإدارة</b><small>إذا تعذّر الوصول إلى بريدك</small></span></button>
    </div>
-   {isStudentRelease&&<GoogleAction enabled={googleVisible} busy={busy} onClick={()=>void googleStart(null,false)}/>}
+   {isStudentRelease&&<><GoogleAction enabled={googleVisible} busy={busy} onClick={()=>void googleStart(null,false)}/>{googleVisible&&<button className="student-auth-switch" type="button" disabled={busy} onClick={()=>switchTo('signup')}>جديد في Student؟ أنشئ حساباً باستخدام Google ورمز الإحالة</button>}</>}
   </section>}
   {panel==='signup'&&<section role="tabpanel" id="sa-signup-panel" aria-labelledby="sa-signup-tab" className="sa-panel">
    <div className="sa-intro"><h2>إنشاء حساب جديد</h2><p>هذا القسم للمستخدمين الجدد فقط. إذا لديك حساب قديم اختر تسجيل الدخول.</p></div>

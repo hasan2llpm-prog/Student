@@ -7,7 +7,28 @@ function readIntent():GoogleIntent|null{
  try{const p=JSON.parse(localStorage.getItem(intentKey)||'null');return p&&typeof p.at==='number'&&p.at<=Date.now()&&Date.now()-p.at<10*60*1000&&typeof p.email==='string'&&typeof p.code==='string'?p:null}catch{return null}
 }
 const googleFailure='تعذر إكمال التسجيل بحساب Google. حاول مجدداً.'
-class GoogleAuthError extends Error {}
+class GoogleAuthError extends Error {
+ constructor(message:string,readonly offerSignup=false){super(message)}
+}
+const signupRouteKey='student-google-open-signup-v1'
+export const googleAuthOffersSignup=(error:unknown)=>error instanceof GoogleAuthError&&error.offerSignup
+export function openGoogleSignupOnReturn(){try{sessionStorage.setItem(signupRouteKey,'1')}catch{}}
+export function shouldOpenGoogleSignup(){try{return sessionStorage.getItem(signupRouteKey)==='1'}catch{return false}}
+export function clearGoogleSignupRoute(){try{sessionStorage.removeItem(signupRouteKey)}catch{}}
+function callbackFailure(url:URL,intent:GoogleIntent){
+ const q=new URLSearchParams(url.search)
+ // Supabase may return OAuth errors in a fragment. Never exchange a code or
+ // accept tokens from that fragment; only use it to select fixed UI text.
+ for(const [k,v] of new URLSearchParams(url.hash.slice(1)))if(!q.has(k))q.set(k,v)
+ const description=(q.get('error_description')||'').toLowerCase()
+ if(q.get('error')==='access_denied')return new GoogleAuthError('تم إلغاء تسجيل Google. يمكنك المحاولة مرة أخرى.')
+ if(/student_google_referral_required|database error saving new user/.test(description)){
+  return new GoogleAuthError(intent.code
+   ?'تعذّر إنشاء الحساب. اختر بريد Google نفسه الذي كتبته وأعد المحاولة برمز إحالة صالح.'
+   :'إذا كان هذا حسابك الأول في Student، اختر إنشاء حساب جديد وأدخل رمز الإحالة قبل المتابعة مع Google.',true)
+ }
+ return new GoogleAuthError(intent.code?'تعذر إكمال التسجيل. اختر بريد Google نفسه الذي كتبته وأعد المحاولة.':'تعذر الدخول بحساب Google. إذا كنت مستخدماً جديداً، اختر إنشاء حساب جديد وأدخل رمز الإحالة.',true)
+}
 export const googleAuthMessage=(error:unknown)=>error instanceof GoogleAuthError?error.message:googleFailure
 export async function beginGoogle(email:string,rawCode:string,signup:boolean){
  const code=normalizeReferralCode(rawCode),clean=email.trim().toLowerCase()
@@ -36,10 +57,11 @@ export function finishGoogle(raw:string){
 }
 async function complete(raw:string){
  const url=new URL(raw),intent=readIntent()
- if(url.protocol!=='student:'||url.hostname!=='reset-password'||url.searchParams.get('flow')!=='google'||url.hash||!intent)throw new GoogleAuthError(googleFailure)
+ if(url.protocol!=='student:'||url.hostname!=='reset-password'||url.searchParams.get('flow')!=='google')throw new GoogleAuthError(googleFailure)
+ if(!intent)throw new GoogleAuthError('انتهت مدة محاولة تسجيل Google. ارجع إلى صفحة الدخول وحاول مجدداً.',true)
  const code=url.searchParams.get('code')
- if(!code||url.searchParams.get('error'))throw new GoogleAuthError(googleFailure)
  localStorage.removeItem(intentKey)
+ if(!code||url.hash||url.searchParams.get('error')){forgetGoogleSession();throw callbackFailure(url,intent)}
  let sessionTransferred=false;const googleOAuth=getGoogleOAuth()
  try{
   // Supabase checks the one-time authorization code against the PKCE verifier.
@@ -51,9 +73,9 @@ async function complete(raw:string){
   const pending=await googleOAuth.rpc('student_google_referral_pending_v1')
   if(pending.error)throw new GoogleAuthError(googleFailure)
   if(pending.data===true){
-   if(!validReferralCode(intent.code))throw new GoogleAuthError('أكمل التسجيل أولاً باستخدام رمز الإحالة.')
+   if(!validReferralCode(intent.code))throw new GoogleAuthError('أكمل التسجيل أولاً باستخدام رمز الإحالة.',true)
    const claim=await googleOAuth.rpc('student_google_referral_confirm_v1',{p_code:intent.code})
-   if(claim.error||claim.data!==true)throw new GoogleAuthError('رمز الإحالة غير صالح. أعد التسجيل.')
+   if(claim.error||claim.data!==true)throw new GoogleAuthError('رمز الإحالة غير صالح. أعد التسجيل.',true)
   }
   const now=await production.auth.getSession();if(now.data.session)throw new GoogleAuthError('الحساب مفتوح بالفعل.')
   const transfer=await production.auth.setSession({access_token:r.data.session.access_token,refresh_token:r.data.session.refresh_token})

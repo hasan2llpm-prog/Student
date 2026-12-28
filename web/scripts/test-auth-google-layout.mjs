@@ -13,7 +13,7 @@ const files=[],name=x=>'.auth-google-layout-'+process.pid+'-'+x+'.mjs'
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
 function compile(code){return ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText}
 const service=save(name('service'),`
- export const calls=[]; let ready=false; export const setReady=value=>ready=value;
+ export const shouldOpenGoogleSignup=()=>false,clearGoogleSignupRoute=()=>{}; export const calls=[]; let ready=false; export const setReady=value=>ready=value;
  export const isStudentRelease=true, registerMobileBack=()=>()=>{};
  export const googleSignupAvailable=async email=>ready||email==='owner@example.invalid';
  export const cleanEmail=s=>s.trim(),validEmail=s=>/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(s),authMessage=e=>String(e?.message||'error');
@@ -53,6 +53,6 @@ try{
  await click('[name=understood]');await click('.sa-google-button');assert.deepEqual(stub.calls.pop(),['google','owner@example.invalid','1234567',true])
  await type('password','newSecret');await type('confirm','newSecret');await submit();assert.equal(stub.calls.pop()[0],'signup');assert.match(document.body.textContent,/الخطوة التالية: تأكيد بريدك/)
  await act(async()=>root.unmount());root=createRoot(document.getElementById('root'));stub.setReady(true);await act(async()=>root.render(h(Screen,{onBack(){}})))
- assert.equal(btn().disabled,false);await click('.sa-google-button');assert.deepEqual(stub.calls.pop(),['google','','',false])
+ assert.equal(btn().disabled,false);await click('.sa-google-button');assert.deepEqual(stub.calls.pop(),['google','','',false]);await click('#sa-login-panel .student-auth-switch');assert.equal(find('[name=referral_code]').required,true)
  console.log('PASS: distinct tabs, official Google mark, below recovery, disabled until readiness, scoped test, existing username login/recoveries, mandatory referral/terms, email registration and public login.')
 }finally{if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}
