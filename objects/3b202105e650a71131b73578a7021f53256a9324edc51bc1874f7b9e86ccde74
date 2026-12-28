@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-student-ota-revision="72">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f7fb" />
+    <meta name="description" content="Student Preview — مساحة التعلم والتواصل للطلاب" />
+    <title>Student</title>
+    <script>
+      // Use the same light-default preference as Settings from the first paint.
+      // The v2 key intentionally ignores the pre-OTA51 dark-default preference.
+      (function () {
+        var choice = 'light';
+        try { choice = localStorage.getItem('student-interface-theme-v2') || 'light'; } catch (_) {}
+        var theme = choice === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : (choice === 'dark' ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      }());
+    </script>
+    <style>
+      html[data-theme=dark] { --startup-bg:#0f172a; --startup-text:#eef4fb; --startup-muted:#94a3b8; }
+      html[data-theme=light] { --startup-bg:#f4f7fb; --startup-text:#17334c; --startup-muted:#52667b; }
+      body { margin:0; }
+      .student-startup { box-sizing:border-box; min-height:100vh; min-height:100dvh; width:100%; display:grid; align-content:center; justify-items:center; gap:12px; background:var(--startup-bg,#0f172a); color:var(--startup-text,#eef4fb); padding:24px; font-family:system-ui,sans-serif; text-align:center; }
+      .student-startup-logo { width:92px; height:92px; border-radius:23px; object-fit:contain; }
+      .student-startup strong { font-size:27px; letter-spacing:.2px; line-height:1.2; }
+      .student-startup p { margin:0; font-size:13px; color:var(--startup-muted,#94a3b8); }
+      .student-startup-version { font-size:12px; font-variant-numeric:tabular-nums; color:var(--startup-muted,#94a3b8); min-height:1em; }
+      .student-startup button { padding:12px 22px; border:0; border-radius:12px; background:#1768c7; color:white; font:inherit; cursor:pointer; }
+    </style>
+    
+  <script type="module" crossorigin src="/assets/index-B2NxS6qd.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/vendor-react-Du_gE-_r.js">
+  <link rel="modulepreload" crossorigin href="/assets/index-DooeFJtu.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-supabase-D4R4TTQi.js">
+  <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Bl0n060u.js">
+  <link rel="stylesheet" crossorigin href="/assets/index-BJLyu-R5.css">
+</head>
+  <body>
+    <div id="root">
+      <main id="student-startup" class="student-startup">
+        <img class="student-startup-logo" src="/student-auth-logo.png" width="92" height="92" alt="" fetchpriority="high" />
+        <strong>Student</strong>
+        <small id="student-startup-version" class="student-startup-version" dir="ltr"></small>
+        <p id="student-startup-message" role="status">جاري فتح Student…</p>
+        <button id="student-startup-retry" type="button" hidden>إعادة المحاولة</button>
+        <noscript>فعّل JavaScript في المتصفح ثم أعد فتح الموقع.</noscript>
+      </main>
+    </div>
+    <script>
+      (function () {
+        var root = document.getElementById('student-startup');
+        var message = document.getElementById('student-startup-message');
+        var retry = document.getElementById('student-startup-retry');
+        var revision = document.documentElement.dataset.studentOtaRevision;
+        var version = document.getElementById('student-startup-version');
+        if (/^[1-9][0-9]*$/.test(revision || '')) version.textContent = 'OTA ' + revision;
+        function showFailure() {
+          if (!root || !root.isConnected) return;
+          message.textContent = 'تعذر تحميل واجهة Student. أعد المحاولة. إذا استمرت المشكلة سيُستعاد آخر إصدار سليم.';
+          retry.hidden = false;
+        }
+        retry.addEventListener('click', function () { window.location.reload(); });
+        window.addEventListener('error', showFailure, true);
+        window.addEventListener('unhandledrejection', showFailure);
+        window.setTimeout(showFailure, 12000);
+      }());
+    </script>
+  </body>
+</html>
+
