@@ -75,6 +75,10 @@ begin
   if st<>'disputed' and not (prev='disputed' and st in ('released','cancelled') and j->>'reviewed_by' is not null) then return new;end if;
  when 'student_reels_v2_private.reports' then
   req:=(j->>'id')::uuid;usr:=(j->>'reporter_id')::uuid;cycle:=j->>'created_at';label:='بلاغ ريل';admin_link:='admin/reports';user_link:='notifications';
+ when 'public.student_subscription_requests' then
+  req:=(j->>'id')::uuid;usr:=(j->>'user_id')::uuid;cycle:=j->>'created_at';label:='الاشتراك';admin_link:='admin';user_link:='store';
+  -- A payment approval already emits premium_activated; avoid a second notice.
+  if st='approved' and exists(select 1 from public.student_premium_payment_orders p where p.user_id=usr and p.status='approved' and p.reviewed_by=(j->>'reviewed_by')::uuid and p.reviewed_at=(j->>'reviewed_at')::timestamptz) then return new;end if;
  when 'student_admin_private.content_reports' then
   req:=(j->>'id')::uuid;usr:=(j->>'reporter_id')::uuid;cycle:=j->>'created_at';label:='بلاغ محتوى';admin_link:='admin/reports';user_link:='notifications';
   if j->>'kind' not in ('post','reel','direct_message','user') then return new;end if;
@@ -126,7 +130,7 @@ grant execute on function public.student_request_notice_push_v1(uuid) to service
 do $$ declare t regclass; begin
  foreach t in array array['public.student_preview_profile_requests_v1'::regclass,'student_earned_verification_private.claims'::regclass,
  'public.student_preview_market_verifications'::regclass,'public.student_preview_market_orders'::regclass,
- 'student_reels_v2_private.reports'::regclass,'student_admin_private.content_reports'::regclass,'public.reel_reports'::regclass] loop
+ 'student_reels_v2_private.reports'::regclass,'student_admin_private.content_reports'::regclass,'public.reel_reports'::regclass,'public.student_subscription_requests'::regclass] loop
  execute format('drop trigger if exists student_request_notice_capture on %s',t);
  execute format('create trigger student_request_notice_capture after insert or update on %s for each row execute function student_request_notice_private.capture()',t);
  end loop;
