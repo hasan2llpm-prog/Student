@@ -67,11 +67,11 @@ export async function downloadCertificate(c, assetBase = '/') {
     line('Student • Educational assessment', 303, 31, '#52657c', false);
     line(c.name.replace(/\s+/g, ' ').slice(0, 140), 394, 52);
     line('المستوى التقديري ' + c.level + '   •   ' + grade(c.score), 468, 42);
-    line('النتيجة ' + c.score + ' / 100', 527, 49);
+    line('النتيجة \u2066' + c.score + ' / 100\u2069', 527, 49);
     line('أتمّ اختبار التقييم التعليمي في المهارات التالية (32 سؤالاً)', 581, 28);
     const names = Object.keys(labels);
     for (let i = 0; i < names.length; i += 2) {
-        line(names.slice(i, i + 2).map(k => labels[k] + ': ' + (c.skills[k] ?? 0) + ' / ' + (k === 'image' ? 2 : 6)).join('    •    '), 638 + (i / 2) * 47, 32);
+        line(names.slice(i, i + 2).map(k => labels[k] + ': \u2066' + (c.skills[k] ?? 0) + ' / ' + (k === 'image' ? 2 : 6) + '\u2069').join('    •    '), 638 + (i / 2) * 47, 32);
     }
     line('التحدث والنطق والكتابة الحرة: تدريب إضافي غير محتسب بالدرجة', 770, 27);
     line('غير معتمدة رسمياً؛ ليست شهادة CEFR', 809, 29);
