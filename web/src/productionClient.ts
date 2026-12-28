@@ -50,12 +50,13 @@ export async function notices(before?:NoticeGroup){
 }
 // The existing event RPC is scoped to auth.uid() and returns only that user's
 // visible notices. Never trust a notification payload to name an arbitrary post.
-export async function mentionNotice(id:string):Promise<NoticeGroup|null>{
+export async function noticeById(id:string):Promise<NoticeGroup|null>{
  if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))return null
- const r=await production.rpc('student_smart_notification_events_beta').eq('event_id',id).eq('kind','comment_mention').maybeSingle()
+ const r=await production.rpc('student_smart_notification_events_beta').eq('event_id',id).maybeSingle()
  if(r.error||!r.data)return null
- const n=r.data as unknown as Omit<RawNotice,'id'|'actor_count'|'actors'|'thumbnail_url'|'excerpt'|'target_available'>&{event_id:string};return mapNotice({...n,id:n.event_id,actor_count:1,actors:[],thumbnail_url:null,excerpt:null,target_available:null})
+ const n=r.data as unknown as Omit<RawNotice,'id'|'actor_count'|'actors'|'thumbnail_url'|'excerpt'|'target_available'>&{event_id:string;actor_id:string|null;actor_name:string|null};return mapNotice({...n,id:n.event_id,actor_count:n.actor_id?1:0,actors:n.actor_id?[{id:n.actor_id,name:n.actor_name||'مستخدم',avatar_url:null}]:[],thumbnail_url:null,excerpt:null,target_available:null})
 }
+export const mentionNotice=noticeById // retain legacy callers
 export function markNotice(group?:string,all=false){return rpc('student_smart_notification_mark_beta',{p_group_key:group??null,p_before:null,p_all:all})}
 export function imageUrl(s:string|null|undefined){if(!s)return '';try{const u=new URL(s);return u.origin===PROD_URL&&u.pathname.startsWith('/storage/v1/object/public/')?u.href:''}catch{return ''}}
 export function authMessage(e:unknown){const m=(e as Error)?.message?.toLowerCase()||'';if(m.includes('invalid login')||m.includes('invalid credentials'))return 'البريد أو كلمة المرور غير صحيحة.';if(m.includes('email not confirmed'))return 'أكد بريدك الإلكتروني أولاً.';if(m.includes('network')||m.includes('fetch'))return 'تحقق من اتصال الإنترنت.';if(m.includes('rate limit')||m.includes('too many'))return 'انتظر قليلاً ثم أعد المحاولة.';return 'تعذر إكمال العملية. حاول مجدداً.'}
