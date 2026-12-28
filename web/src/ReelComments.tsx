@@ -7,12 +7,12 @@ import {ChromeAvatar} from './StudentChrome'
 import {imageUrl} from './productionClient'
 import {commentPage,commentCreate,commentLike,commentDelete,commentReport,commentError,type ReelComment} from './reelCommentsApi'
 import './reel-comments.css'
-type Props={reelId:string;uid:string;onClose:()=>void;notice:(s:string)=>void;onProfile?:(id:string)=>void;onCount?:(n:number)=>void}
+type Props={reelId:string;uid:string;onClose:()=>void;notice:(s:string)=>void;onProfile?:(id:string)=>void;onCount?:(n:number)=>void;onOpenLikers?:(id:string)=>void}
 type Page={rows:ReelComment[];hasMore:boolean;loading:boolean;error:boolean}
 const empty=():Page=>({rows:[],hasMore:false,loading:false,error:false})
 function merge(a:ReelComment[],b:ReelComment[]){const map=new Map(a.map(c=>[c.id,c]));for(const c of b)map.set(c.id,c);return Array.from(map.values()).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id))}
 function dateLabel(s:string){const n=Date.parse(s);if(!Number.isFinite(n))return '';const m=Math.max(0,Math.floor((Date.now()-n)/60000));return m<1?'الآن':m<60?m+' د':m<1440?Math.floor(m/60)+' س':Math.floor(m/1440)+' ي'}
-export default function ReelComments({reelId,uid,onClose,notice,onProfile,onCount}:Props){
+export default function ReelComments({reelId,uid,onClose,notice,onProfile,onCount,onOpenLikers}:Props){
  const [root,setRoot]=useState<Page>(empty),[threads,setThreads]=useState<Record<string,Page>>({}),[expanded,setExpanded]=useState<string[]>([]),[total,setTotal]=useState<number|null>(null)
  const [body,setBody]=useState(''),[reply,setReply]=useState<ReelComment|null>(null),[sending,setSending]=useState(false),[busy,setBusy]=useState<string[]>([]),[report,setReport]=useState<ReelComment|null>(null),[reason,setReason]=useState('')
  const mounted=useRef(false),requests=useRef(new Map<string,AbortController>()),requestId=useRef<string|null>(null),sendLock=useRef(false),field=useRef<HTMLTextAreaElement|null>(null),closeRef=useRef(onClose),noticeRef=useRef(notice),countRef=useRef(onCount)
@@ -66,7 +66,7 @@ export default function ReelComments({reelId,uid,onClose,notice,onProfile,onCoun
  {c.parent_name&&<small className="erc-parent">رد على {c.parent_name}</small>}<p>{c.content}</p>
  <div className="erc-tools"><button type="button" onClick={()=>startReply(c)}><MessageCircle size={13}/> رد</button>{c.user_id===uid?<button type="button" disabled={disabled} onClick={()=>void act(c,'delete')}><Trash2 size={13}/> حذف</button>:<button type="button" disabled={disabled} onClick={()=>{setReport(c);setReason('')}}><Flag size={13}/> إبلاغ</button>}</div>
  </div>
- <button type="button" className={'erc-heart'+(c.liked?' liked':'')} aria-label={c.liked?'إلغاء إعجاب التعليق':'إعجاب بالتعليق'} aria-pressed={c.liked} disabled={disabled} onClick={()=>void act(c,'like')}><Heart size={21} fill={c.liked?'currentColor':'none'}/><small>{c.likes_count}</small></button>
+ <div className="erc-like-group"><button type="button" className={'erc-heart'+(c.liked?' liked':'')} aria-label={c.liked?'إلغاء إعجاب التعليق':'إعجاب بالتعليق'} aria-pressed={c.liked} disabled={disabled} onClick={()=>void act(c,'like')}><Heart size={21} fill={c.liked?'currentColor':'none'}/></button>{onOpenLikers?<button type="button" className="erc-likers-count" aria-label="عرض المعجبين بالتعليق" onClick={()=>onOpenLikers(c.id)}>{c.likes_count}</button>:<small>{c.likes_count}</small>}</div>
  </article>}
  return <div className="erc-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose()}}>
  <section className="erc-panel" role="dialog" aria-label="تعليقات الريل" aria-modal="true" dir="rtl">

@@ -64,3 +64,6 @@
 .er-rules-card h2{font-size:19px;margin:0}.er-rules-card p{margin:0 0 4px;font-size:14px;line-height:1.8}
 .er-rules-card .er-rules-continue{width:100%;background:linear-gradient(120deg,#a832ed,#396bf4);color:white;font-weight:700;min-height:46px;border-radius:13px}
 .er-rules-card .er-rules-cancel{width:100%;min-height:40px;color:var(--muted,#6b7280)}
+.er-like-group{display:flex;flex-direction:column;align-items:center;gap:0}
+.er-actions .er-like-group>button:first-child{min-height:40px;padding-bottom:0}
+.er-actions .er-likers-count{font-size:12px;font-weight:750;min-height:24px;height:24px;padding:0 5px;border:0;line-height:1}

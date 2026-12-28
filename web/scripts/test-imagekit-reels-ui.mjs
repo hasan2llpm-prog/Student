@@ -23,13 +23,14 @@ export const viewReel=async(id,signal)=>{calls.push(['view',id]);signal.addEvent
 export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true
 export const inspectVideo=async()=>({thumbnail:new Blob([])}),uploadReel=async(file,thumb,title,description,key,signal,onProgress)=>{calls.push(['upload',title,description]);onProgress(100);return {state:'ready'}},reelError=()=> 'error',MAX_VIDEO_BYTES=20971520
 export const useCosmeticNames=()=>({}),AccountName=p=>React.createElement('span',null,p.name),CosmeticFrame=p=>p.children,ChromeAvatar=p=>React.createElement('span',null,p.name),imageUrl=s=>s||'';
+export function ReelLikers(p){return React.createElement('div',{id:'test-likers'},React.createElement('button',{onClick:p.onClose},'Close likers'))}
 export function ReelComments(p){return React.createElement('div',{id:'test-comments'},React.createElement('button',{onClick:()=>{p.onCount?.(3);p.onClose()}},'Close comments'))}
 export function ReelShareSheet(p){return React.createElement('div',{id:'test-share'},React.createElement('button',{onClick:p.close},'Close share'))}
 export default function FollowBackButton(){return React.createElement('button',null,'متابعة')}
 export const StableInput=p=>React.createElement('input',p),StableTextarea=p=>React.createElement('textarea',p),registerMobileBack=()=>()=>{}
 `)
 let js=ts.transpileModule(readFileSync(new URL('../src/StageEducationalReels.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText
-js=js.replaceAll("'./StableField'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./mobileBack'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./reelsApi'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentCosmetics'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentChrome'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./productionClient'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./FollowBackButton'",JSON.stringify('./'+prefix+'stub.mjs')).replace("import ReelComments from './ReelComments';","import {ReelComments} from './"+prefix+"stub.mjs';").replace("import ReelShareSheet from './ReelShareSheet';","import {ReelShareSheet} from './"+prefix+"stub.mjs';").replace(/import '\.\/educational-reels\.css';/,'')
+js=js.replaceAll("'./StableField'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./mobileBack'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./reelsApi'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentCosmetics'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentChrome'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./productionClient'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./FollowBackButton'",JSON.stringify('./'+prefix+'stub.mjs')).replace("import ReelComments from './ReelComments';","import {ReelComments} from './"+prefix+"stub.mjs';").replace("import ReelShareSheet from './ReelShareSheet';","import {ReelShareSheet} from './"+prefix+"stub.mjs';").replace("import ReelLikers from './ReelLikers';","import {ReelLikers} from './"+prefix+"stub.mjs';").replace(/import '\.\/educational-reels\.css';/,'')
 const comp=save('comp',js)
 const {default:App}=await import(comp.href),{calls}=await import(stub.href)
 const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10;Object.defineProperty(navigator,'connection',{value:conn,configurable:true});
@@ -42,6 +43,9 @@ try{
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
  await act(async()=>{io.cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="0"]')}]);await tick()})
  assert(plays>0)
+ await act(async()=>{document.querySelector('button[aria-label="عرض المعجبين بالريل"]').click();await tick()});assert(document.querySelector('#test-likers'))
+ await act(async()=>{document.querySelector('#test-likers button').click();await tick()});assert(!document.querySelector('#test-likers'))
+ 
  assert(calls.some(x=>x[0]==='smart_feed'))
  const video=document.querySelector('video')
  Object.defineProperty(video,'paused',{value:false,configurable:true})

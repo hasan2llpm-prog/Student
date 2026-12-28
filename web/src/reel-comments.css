@@ -32,3 +32,5 @@
 .erc-report form{background:var(--surface,#fff);border-radius:14px;width:100%;max-width:360px;padding:14px;display:grid;gap:10px;box-sizing:border-box}
 .erc-report form>div{display:flex;justify-content:end;gap:10px}
 .keyboard-open .er-shell .erc-panel{height:100%;border-radius:0}
+.erc-like-group{display:flex;flex-direction:column;align-items:center;gap:0;flex:none;font-size:11px}
+.er-shell .erc-panel .erc-like-group .erc-likers-count{min-height:23px;min-width:32px;font-size:11px;padding:0}
