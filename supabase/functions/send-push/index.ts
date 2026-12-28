@@ -138,7 +138,7 @@ async function sendOne(
   accessToken: string,
   tokenRow: { id: string; fcm_token: string; user_id?: string | null; platform?: string | null },
   notification: NotificationRow
-) {
+): Promise<{ok:boolean;status?:number;skipped?:boolean}> {
   // A cached device token may have been reassigned after loading. Re-read the
   // active binding immediately before a private, addressed send.
   if (notification.user_id) {
