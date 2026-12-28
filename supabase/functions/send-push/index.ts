@@ -34,7 +34,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 });
 
 function text(value: unknown, max = 900): string {
-  return String(value ?? "").slice(0, max);
+  return Array.from(String(value ?? "").replace(/[\u202a-\u202e\u2066-\u2069]/g,"")).slice(0,max).join("");
 }
 
 function appUrl(notificationId: string): string {
@@ -275,7 +275,7 @@ Deno.serve(async (req) => {
     let tokens = await loadTokens(users, notification.actor_id);
 
     // Respect the user's daily-learning reminder preference.
-    if (String(notification.kind || "").toLowerCase() === "daily_learning" && tokens.length) {
+    if (["daily_learning","daily_vocabulary"].includes(String(notification.kind || "").toLowerCase()) && tokens.length) {
       const userIds = [...new Set(tokens.map((t) => t.user_id).filter(Boolean))] as string[];
       if (userIds.length) {
         const { data: disabledRows, error: prefError } = await supabase
