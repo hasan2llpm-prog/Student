@@ -28,9 +28,10 @@ export const production={rpc(key,args={}){let signal;const run=()=>{calls.push({
  return {abortSignal(s){signal=s;return run()},then(resolve,reject){return run().then(resolve,reject)}}
 }}
 `)
+const invite=save(name('invite'),"export default ()=>null")
 const ticker=save(name('ticker'),compile('HomeNewsTicker.tsx'))
 const activity=save(name('activity'),compile('gameActivity.ts',{productionClient:'stub'}))
-const chrome=save(name('chrome'),compile('StudentChrome.tsx',{StudentCosmetics:'stub',mobileRuntime:'stub',mobileBack:'stub',HomeNewsTicker:'ticker',gameActivity:'activity'}))
+const chrome=save(name('chrome'),compile('StudentChrome.tsx',{StudentCosmetics:'stub',mobileRuntime:'stub',mobileBack:'stub',HomeNewsTicker:'ticker',InviteNewsTicker:'invite',gameActivity:'activity'}))
 const consent=save(name('consent'),compile('GameActivityConsent.tsx',{gameActivity:'activity'}))
 let root
 try{

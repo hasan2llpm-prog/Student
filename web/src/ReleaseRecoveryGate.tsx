@@ -1,5 +1,6 @@
 import {useEffect,useState,type ReactNode,type FormEvent} from 'react'
 import {App} from '@capacitor/app'
+import {receiveInviteLink} from './studentInvite'
 import {recovery,authMessage} from './productionClient'
 import {finishGoogle,googleAuthMessage,googleAuthOffersSignup,openGoogleSignupOnReturn} from './studentGoogleAuth'
 let consumed=''
@@ -7,7 +8,7 @@ let pending:Promise<boolean>|null=null
 export default function ReleaseRecoveryGate({children}:{children:ReactNode}){
  const [mode,setMode]=useState<'idle'|'loading'|'reset'|'error'>('idle'),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[googleMode,setGoogleMode]=useState(false),[offerSignup,setOfferSignup]=useState(false)
  useEffect(()=>{let live=true;const handle=async(raw:string)=>{if(!live)return;let u:URL;try{u=new URL(raw)}catch{return}
- if(u.protocol!=='student:'||u.hostname!=='reset-password')return;if(u.searchParams.get('flow')==='google'){setGoogleMode(true);setOfferSignup(false);setMode('loading');try{await finishGoogle(raw);if(live){setStatus('');setMode('idle')}}catch(e){if(live){setStatus(googleAuthMessage(e));setOfferSignup(googleAuthOffersSignup(e));setMode('error')}}return}setGoogleMode(false);setMode('loading');const q=new URLSearchParams(u.search);for(const [k,v] of new URLSearchParams(u.hash.slice(1)))q.set(k,v)
+ if(u.protocol!=='student:'||u.hostname!=='reset-password')return;if(receiveInviteLink(raw))return;if(u.searchParams.get('flow')==='google'){setGoogleMode(true);setOfferSignup(false);setMode('loading');try{await finishGoogle(raw);if(live){setStatus('');setMode('idle')}}catch(e){if(live){setStatus(googleAuthMessage(e));setOfferSignup(googleAuthOffersSignup(e));setMode('error')}}return}setGoogleMode(false);setMode('loading');const q=new URLSearchParams(u.search);for(const [k,v] of new URLSearchParams(u.hash.slice(1)))q.set(k,v)
  try{if(raw!==consumed){consumed=raw;pending=(async()=>{if(q.get('type')!=='recovery'||!q.get('access_token')||!q.get('refresh_token'))throw Error('invalid')
  const r=await recovery.auth.setSession({access_token:q.get('access_token')!,refresh_token:q.get('refresh_token')!});if(r.error||!r.data.session)throw Error('invalid');return true})()}if(!pending||!await pending)throw Error('invalid')
  if(live)setMode('reset')}catch{if(live){setStatus('الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.');setMode('error')}}}
