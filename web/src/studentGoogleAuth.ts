@@ -25,15 +25,15 @@ function callbackFailure(url:URL,intent:GoogleIntent){
  if(/student_google_referral_required|database error saving new user/.test(description)){
   return new GoogleAuthError(intent.code
    ?'تعذّر إنشاء الحساب. اختر بريد Google نفسه الذي كتبته وأعد المحاولة برمز إحالة صالح.'
-   :'إذا كان هذا حسابك الأول في Student، اختر إنشاء حساب جديد وأدخل رمز الإحالة قبل المتابعة مع Google.',true)
+   :'إذا كان هذا حسابك الأول في Student، اختر إنشاء حساب جديد ثم أكمل رمز الإحالة في ملفك.',true)
  }
- return new GoogleAuthError(intent.code?'تعذر إكمال التسجيل. اختر بريد Google نفسه الذي كتبته وأعد المحاولة.':'تعذر الدخول بحساب Google. إذا كنت مستخدماً جديداً، اختر إنشاء حساب جديد وأدخل رمز الإحالة.',true)
+ return new GoogleAuthError(intent.code?'تعذر إكمال التسجيل. اختر بريد Google نفسه الذي كتبته وأعد المحاولة.':'تعذر الدخول بحساب Google. إذا كنت مستخدماً جديداً، اختر إنشاء حساب جديد.',true)
 }
 export const googleAuthMessage=(error:unknown)=>error instanceof GoogleAuthError?error.message:googleFailure
 export async function beginGoogle(email:string,rawCode:string,signup:boolean){
  const code=normalizeReferralCode(rawCode),clean=email.trim().toLowerCase()
  if(!isStudentRelease||!await googleSignupAvailable()&&(!clean||!await googleSignupAvailable(clean)))throw new GoogleAuthError('التسجيل بحساب Google غير متاح حالياً.')
- if(signup&&(!validReferralCode(code)||!await rpc<boolean>('student_google_signup_prepare_v1',{p_email:clean,p_code:code})))throw new GoogleAuthError('أدخل بريد Google ورمز إحالة صالحاً.')
+ if(signup&&code&&(!validReferralCode(code)||!await rpc<boolean>('student_google_signup_prepare_v1',{p_email:clean,p_code:code})))throw new GoogleAuthError('أدخل بريد Google ورمز إحالة صالحاً.')
  const old=await production.auth.getSession();if(old.data.session)throw new GoogleAuthError('سجّل الخروج أولاً.')
  const googleOAuth=getGoogleOAuth()
  localStorage.setItem(intentKey,JSON.stringify({at:Date.now(),email:clean,code:signup?code:''}))
@@ -73,9 +73,8 @@ async function complete(raw:string){
   const pending=await googleOAuth.rpc('student_google_referral_pending_v1')
   if(pending.error)throw new GoogleAuthError(googleFailure)
   if(pending.data===true){
-   if(!validReferralCode(intent.code))throw new GoogleAuthError('أكمل التسجيل أولاً باستخدام رمز الإحالة.',true)
-   const claim=await googleOAuth.rpc('student_google_referral_confirm_v1',{p_code:intent.code})
-   if(claim.error||claim.data!==true)throw new GoogleAuthError('رمز الإحالة غير صالح. أعد التسجيل.',true)
+   // New users continue to the mandatory profile form. Older prepared intents remain compatible.
+   if(validReferralCode(intent.code)){const claim=await googleOAuth.rpc('student_google_referral_confirm_v1',{p_code:intent.code});if(claim.error||claim.data!==true)throw new GoogleAuthError('رمز الإحالة غير صالح. أعد التسجيل.',true)}
   }
   const now=await production.auth.getSession();if(now.data.session)throw new GoogleAuthError('الحساب مفتوح بالفعل.')
   const transfer=await production.auth.setSession({access_token:r.data.session.access_token,refresh_token:r.data.session.refresh_token})

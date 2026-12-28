@@ -54,3 +54,12 @@
 .sa-screen button.sa-google-button:disabled{cursor:default;background:#fff;color:#747775}
 .sa-google-hint{font-size:11px;color:var(--student-muted,#66788c);text-align:center;line-height:1.5}
 @media(max-width:340px){.sa-tabs button{font-size:11px}.sa-screen button.sa-google-button{font-size:13px}}
+
+/* Compact, single-step registration: Google first, manual email on demand. */
+.sa-screen .sa-panel{gap:10px}
+.sa-recovery summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--student-accent,#1976d2);padding:5px}
+.sa-recovery:not([open]){display:block}
+.sa-recovery[open] button{width:100%;margin-top:5px}
+.sa-method-toggle{padding:9px 4px}
+.sa-legal{text-align:center;font-size:11px;color:var(--student-muted,#66788c);line-height:1.5}
+.sa-legal a{color:var(--student-accent,#1976d2);text-decoration:underline}

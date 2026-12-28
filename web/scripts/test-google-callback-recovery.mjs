@@ -10,7 +10,7 @@ const href=name=>pathToFileURL(path.join(dir,name)).href
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}}
 globalThis.localStorage=storage();globalThis.sessionStorage=storage()
 try{
- save('stub.mjs',`export const calls=[];export const isStudentRelease=true,googleSignupAvailable=async()=>true,GOOGLE_REDIRECT='student://reset-password?flow=google',PROD_URL='https://student.invalid';export const normalizeReferralCode=s=>s,validReferralCode=s=>/^\\d+$/.test(s);export const rpc=async()=>true;export const forgetGoogleSession=()=>calls.push('forget');export const production={auth:{getSession:async()=>({data:{session:null}}),setSession:async()=>{calls.push('transfer');return {data:{session:{}}}}}};export const getGoogleOAuth=()=>({auth:{exchangeCodeForSession:async()=>{calls.push('exchange');return {data:{session:{access_token:'stub',refresh_token:'stub'},user:{email:'test@example.invalid'}}}},signOut:async()=>{}},rpc:async()=>({data:false})})`)
+ save('stub.mjs',`export const calls=[];let pending=false;export const setPending=v=>pending=v;export const isStudentRelease=true,googleSignupAvailable=async()=>true,GOOGLE_REDIRECT='student://reset-password?flow=google',PROD_URL='https://student.invalid';export const normalizeReferralCode=s=>s,validReferralCode=s=>/^\\d+$/.test(s);export const rpc=async()=>true;export const forgetGoogleSession=()=>calls.push('forget');export const production={auth:{getSession:async()=>({data:{session:null}}),setSession:async()=>{calls.push('transfer');return {data:{session:{}}}}}};export const getGoogleOAuth=()=>({auth:{exchangeCodeForSession:async()=>{calls.push('exchange');return {data:{session:{access_token:'stub',refresh_token:'stub'},user:{email:'test@example.invalid'}}}},signOut:async()=>{}},rpc:async()=>({data:pending})})`)
  const src=ts.transpileModule(readFileSync(new URL('../src/studentGoogleAuth.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace(/from ['"]\.\/(?:productionClient|studentReferral|mobileRuntime)['"]/g,'from "./stub.mjs"')
  save('auth.mjs',src)
  const auth=await import(href('auth.mjs')),stub=await import(href('stub.mjs'))
@@ -25,6 +25,6 @@ try{
  intent();await assert.rejects(auth.finishGoogle(base+'#access_token=untrusted'),e=>auth.googleAuthOffersSignup(e))
  assert.equal(stub.calls.includes('exchange'),false)
  auth.openGoogleSignupOnReturn();assert.equal(auth.shouldOpenGoogleSignup(),true);assert.equal(auth.shouldOpenGoogleSignup(),true);auth.clearGoogleSignupRoute();assert.equal(auth.shouldOpenGoogleSignup(),false)
- intent();await auth.finishGoogle(base+'&code=one_time');assert.equal(stub.calls.filter(x=>x==='exchange').length,1);assert.equal(stub.calls.filter(x=>x==='transfer').length,1)
+ intent();await auth.finishGoogle(base+'&code=one_time');assert.equal(stub.calls.filter(x=>x==='exchange').length,1);assert.equal(stub.calls.filter(x=>x==='transfer').length,1);stub.setPending(true);intent();await auth.finishGoogle(base+'&code=deferred');assert.equal(stub.calls.filter(x=>x==='transfer').length,2)
  console.log('PASS: referral callback guidance (query and fragment), cancellation, untrusted tokens rejected, direct signup route, existing Google login unchanged.')
 }finally{rmSync(dir,{recursive:true,force:true})}

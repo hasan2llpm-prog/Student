@@ -28,7 +28,7 @@ try{
  await act(async()=>globalThis.emitGoogle({url:'student://reset-password?flow=google&error=server_error'}))
  assert.match(document.body.textContent,/رمز الإحالة/)
  const direct=document.querySelector('.student-auth-submit')
- assert.equal(direct.textContent,'إنشاء حساب جديد برمز الإحالة')
+ assert.equal(direct.textContent,'إنشاء حساب جديد')
  await act(async()=>direct.click())
  assert.ok(document.querySelector('#auth'));assert.equal(sessionStorage.getItem('route'),'signup')
  console.log('PASS: actual Google error screen provides a direct signup action and returns safely.')
