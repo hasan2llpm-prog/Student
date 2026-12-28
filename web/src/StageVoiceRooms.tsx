@@ -9,7 +9,7 @@ import {AccountName,CosmeticFrame,useCosmeticNames} from './StudentCosmetics'
 import {VerificationLevel,type XpProfileState} from './VerificationXpProfile'
 import {mergeConfirmed} from './stableRefresh'
 import {getFollowStatus} from './followActions'
-import {matchesSearch} from './searchText'
+import {matchesSearch,normalizeSearch} from './searchText'
 import {createVoiceRoom,joinVoiceRoom,listVoiceRooms,getVoiceRoom,voiceRoster,heartbeatVoiceRoom,leaveVoiceRoom,seatVoiceRoom,updateVoiceRoom,sendRoomText,listMicRequests,setMicPolicy,listManagedRoomIds,listRoomModerators,setRoomModerator,roomCoverUrl,uploadRoomCover,removeRoomCover,voiceAction,voiceTopic,roomError,type VoiceRoom,type VoiceMember,type RoomMessage,type VoiceToken,type MicRequest,type VoiceModerator} from './roomsApi'
 import {RoomGifts} from './RoomGifts'
 import './voice-rooms.css'
@@ -41,6 +41,19 @@ function usePublicRoomHost(id:string,needed:boolean){
  },[id,needed])
  return data?.id===id?data:null
 }
+function roomNumber(code:number){return Number.isInteger(code)&&code>=1&&code<=999?String(code).padStart(3,'0'):''}
+function matchesRoom(query:string,room:VoiceRoom){
+ const q=normalizeSearch(query).replace(/^#\s*/u,'')
+ const code=roomNumber(room.room_code)
+ // Full padded ids match exactly; shorter number queries can find a number
+ // with or without its leading zeroes. Arabic/Persian digits normalize too.
+ if(code&&/^\d{1,3}$/.test(q)&&Number(q)===room.room_code)return true
+ return matchesSearch(q,room.name,room.owner_name,code)
+}
+function RoomNumberBadge({room}:{room:VoiceRoom}){
+ const code=roomNumber(room.room_code)
+ return code?<span className="vr-room-number" aria-label={'رقم الغرفة '+code}><span aria-hidden="true">#</span><b dir="ltr">{code}</b></span>:null
+}
 function RoomCover({room}:{room:VoiceRoom}){
  const primary=roomCoverUrl(room),fallback=imageUrl(room.owner_avatar_url),[failed,setFailed]=useState<string[]>([])
  const src=[primary,fallback].find(url=>!!url&&!failed.includes(url))
@@ -56,12 +69,12 @@ export default function StageVoiceRooms({uid,notice,giftsEnabled=false}:Props){
  async function enter(target:'create'|VoiceRoom,pwd:string|null){if(pending.current)return;pending.current=true;setBusy(true);try{let room:VoiceRoom,member:VoiceMember|null;if(target==='create'){room=await createVoiceRoom(name.trim(),pwd);member=await heartbeatVoiceRoom(room.id)}else{room=target;await exiting.get(room.id);member=await joinVoiceRoom(room.id,pwd)}if(!member)throw Error('expired');if(!active.current){void leaveVoiceRoom(room.id).catch(()=>{});return}setCurrent({room,member});setForm(null);setPassword('')}catch(e){if(active.current)notice(roomError(e))}finally{pending.current=false;if(active.current)setBusy(false)}}
  function closeRoom(){setCurrent(null);void reload()}
  useEffect(()=>registerMobileBack(()=>{if(form){closeForm();return true}return false},65),[form])
- const visibleRooms=rooms.filter(r=>(!managedOnly||r.created_by===uid||managed.includes(r.id))&&matchesSearch(query,r.name,r.owner_name))
+ const visibleRooms=rooms.filter(r=>(!managedOnly||r.created_by===uid||managed.includes(r.id))&&matchesRoom(query,r))
  if(current)return <VoiceRoomScreen key={current.room.id} entered={current} uid={uid} notice={notice} giftsEnabled={giftsEnabled} onExit={closeRoom}/>
  return <section className="vr-list vr-gallery" dir="rtl"><header className="vr-gallery-top"><div className="vr-gallery-tabs" role="group" aria-label="تصفية الغرف"><button type="button" aria-pressed={!managedOnly} onClick={()=>setManagedOnly(false)}>الغرف</button><button type="button" aria-pressed={managedOnly} onClick={()=>setManagedOnly(true)}>إدارتي</button></div><button type="button" className="vr-create" disabled={busy} onClick={()=>openForm('create')}><Plus size={17}/> إنشاء غرفة</button></header>
- <label className="vr-gallery-search"><Search size={18}/><StableInput aria-label="بحث الغرف" placeholder="ابحث عن غرفة أو مالك" value={query} onChange={e=>setQuery(e.target.value)} />{query&&<button type="button" aria-label="مسح البحث" onClick={()=>setQuery('')}><X size={17}/></button>}</label>
+ <label className="vr-gallery-search"><Search size={18}/><StableInput aria-label="بحث الغرف" placeholder="ابحث بالاسم أو الرقم" value={query} onChange={e=>setQuery(e.target.value)} />{query&&<button type="button" aria-label="مسح البحث" onClick={()=>setQuery('')}><X size={17}/></button>}</label>
  {error&&<div role="alert" className="vr-error">{error}<button onClick={()=>void reload()}>إعادة المحاولة</button></div>}{managedOnly&&managedError&&<p className="vr-managed-error">تعذر جلب الغرف التي تشرف عليها. تظهر غرفك الخاصة فقط.</p>}
- {loading?<p role="status">جاري تحميل الغرف…</p>:!visibleRooms.length&&!error?<div className="vr-empty"><Radio/><p>{query?'لا توجد غرف تطابق البحث.':managedOnly?'ليست لديك غرف تديرها.':'لا توجد غرف نشطة الآن.'}</p>{!query&&!managedOnly&&<button onClick={()=>openForm('create')}>إنشاء غرفة</button>}</div>:<div className="vr-card-grid">{visibleRooms.map((room,i)=><button key={room.id} disabled={busy} className={'vr-room-card vr-card-'+(i%4)} onClick={()=>room.is_private&&room.created_by!==uid?openForm(room):void enter(room,null)}><div className="vr-cover-shell"><RoomCover room={room}/><span className="vr-count"><i className={room.member_count>0?'online':''}/>{room.member_count} الآن</span>{room.is_private&&<span className="vr-lock" aria-label="خاصة"><Lock size={14}/></span>}</div><span className="vr-card-title">{room.name}</span><small className="vr-card-meta"><Mic size={15}/>{Number.isInteger(room.seat_count)?Math.max(0,12-room.seat_count)+' من 12 متاحة':'مقاعد صوتية'}</small></button>)}</div>}
+ {loading?<p role="status">جاري تحميل الغرف…</p>:!visibleRooms.length&&!error?<div className="vr-empty"><Radio/><p>{query?'لا توجد غرف تطابق البحث.':managedOnly?'ليست لديك غرف تديرها.':'لا توجد غرف نشطة الآن.'}</p>{!query&&!managedOnly&&<button onClick={()=>openForm('create')}>إنشاء غرفة</button>}</div>:<div className="vr-card-grid">{visibleRooms.map((room,i)=><button key={room.id} disabled={busy} className={'vr-room-card vr-card-'+(i%4)} onClick={()=>room.is_private&&room.created_by!==uid?openForm(room):void enter(room,null)}><div className="vr-cover-shell"><RoomCover room={room}/><span className="vr-count"><i className={room.member_count>0?'online':''}/>{room.member_count} الآن</span>{room.is_private&&<span className="vr-lock" aria-label="خاصة"><Lock size={14}/></span>}</div><div className="vr-card-caption"><span className="vr-card-title">{room.name}</span><RoomNumberBadge room={room}/></div><small className="vr-card-meta"><Mic size={15}/>{Number.isInteger(room.seat_count)?Math.max(0,12-room.seat_count)+' من 12 متاحة':'مقاعد صوتية'}</small></button>)}</div>}
  {form&&<div className="vr-dialog" onClick={closeForm}><form onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void enter(form,form==='create'&&!privateRoom?null:password)}}><header><h3>{form==='create'?'إنشاء غرفة':'دخول '+form.name}</h3><button type="button" aria-label="إغلاق" onClick={closeForm}><X/></button></header>{form==='create'&&<><label>اسم الغرفة<StableInput required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><label className="vr-check"><input type="checkbox" checked={privateRoom} onChange={e=>setPrivateRoom(e.target.checked)}/> قفل بكلمة مرور</label></>}{(form!=='create'||privateRoom)&&<label>كلمة المرور<StableInput type="password" required minLength={4} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)}/></label>}<button className="vr-primary" disabled={busy}>{busy?'جاري الاتصال…':form==='create'?'إنشاء':'دخول'}</button></form></div>}
  </section>
 }
@@ -102,7 +115,7 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled}:{entered:Enter
  const avatar=(id:string,name:string,url?:string|null)=><CosmeticFrame decoration={decorations[id]}><ChromeAvatar name={name} src={imageUrl(url)}/></CosmeticFrame>
 
  return <section className="vr-stage" dir="rtl">
- <header className="vr-stage-head"><div className="vr-title">{avatar(room.created_by,hostName||room.name,hostAvatar)}<span className="vr-title-details"><strong>{room.name}</strong>{hostName&&<div className="vr-owner-name">{named(room.created_by,hostName,13)}</div>}<small>{room.is_private?<Lock size={12}/>:<Radio size={12}/>} {room.is_private?'غرفة خاصة':'غرفة عامة'}</small></span></div><button type="button" onClick={()=>setPeopleOpen(true)} aria-label="المتواجدون"><Users size={19}/><b>{onlineMembers.length}/25</b></button>{owner&&<button type="button" aria-label="إعدادات الغرفة" onClick={()=>{setNewName(room.name);setNewPrivate(room.is_private);setNewPassword('');setSettings(true)}}><Settings2 size={20}/></button>}<button type="button" aria-label="مغادرة الغرفة" onClick={leave}><DoorOpen size={20}/></button></header>
+ <header className="vr-stage-head"><div className="vr-title">{avatar(room.created_by,hostName||room.name,hostAvatar)}<span className="vr-title-details"><div className="vr-title-caption"><strong>{room.name}</strong><RoomNumberBadge room={room}/></div>{hostName&&<div className="vr-owner-name">{named(room.created_by,hostName,13)}</div>}<small>{room.is_private?<Lock size={12}/>:<Radio size={12}/>} {room.is_private?'غرفة خاصة':'غرفة عامة'}</small></span></div><button type="button" onClick={()=>setPeopleOpen(true)} aria-label="المتواجدون"><Users size={19}/><b>{onlineMembers.length}/25</b></button>{owner&&<button type="button" aria-label="إعدادات الغرفة" onClick={()=>{setNewName(room.name);setNewPrivate(room.is_private);setNewPassword('');setSettings(true)}}><Settings2 size={20}/></button>}<button type="button" aria-label="مغادرة الغرفة" onClick={leave}><DoorOpen size={20}/></button></header>
  <div className="vr-connection"><span className={connected?'online':''}/>{connected?'الصوت متصل':'جاري اتصال الصوت'}{!textReady&&' · الدردشة غير متصلة'}</div>
  {voiceError&&<div className="vr-stage-alert" role="alert">{voiceError}<button onClick={()=>setRetry(x=>x+1)}>إعادة الاتصال</button></div>}
  {audioBlocked&&<button className="vr-audio" onClick={()=>void enableAudio()}><Volume2 size={17}/> تفعيل السماع</button>}

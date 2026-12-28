@@ -12,7 +12,7 @@ function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);f
 function compile(filename){return ts.transpileModule(readFileSync(new URL('../src/'+filename,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText}
 const stub=save(name('stub'),`
 import React from 'react'
-export const calls=[],channels=[],notices=[],rooms=[{id:'r1',name:'غرفة الاختبار',created_by:'owner',is_private:true,member_count:2,seat_count:1,cover_path:'cover',owner_name:'مدير',owner_avatar_url:null,channel_epoch:1,mic_approval_required:true}]
+export const calls=[],channels=[],notices=[],rooms=[{id:'r1',name:'غرفة الاختبار',room_code:7,created_by:'owner',is_private:true,member_count:2,seat_count:1,cover_path:'cover',owner_name:'مدير',owner_avatar_url:null,channel_epoch:1,mic_approval_required:true}]
 export const members=[{room_id:'r1',user_id:'owner',display_name:'مدير',avatar_url:null,seat:0,muted:false,is_owner:true,is_moderator:false,audio_identity:'owner:1'},{room_id:'r1',user_id:'me',display_name:'طالب',avatar_url:null,seat:null,muted:false,is_owner:false,is_moderator:false,audio_identity:'me:1'}]
 let req=[]
 export const ChromeAvatar=p=>React.createElement('span',{className:'nl-avatar'},p.name), imageUrl=()=>undefined,RoomGifts=()=>null
@@ -64,6 +64,12 @@ try{
  const click=async(b)=>{assert(b);await act(async()=>b.click())}
  const type=async(input,value)=>{await act(async()=>{input.value=value;input.dispatchEvent(new InputEvent('input',{bubbles:true,data:value}))})}
  assert(document.querySelector('.vr-card-grid .vr-room-card .vr-card-cover img'));assert.match(document.querySelector('.vr-card-meta').textContent,/11 من 12/)
+ assert.equal(document.querySelector('.vr-card-caption .vr-room-number b').textContent,'007')
+ for(const q of ['007','#007','٧','۰۰۷','اختبار']){
+  await type(document.querySelector('[aria-label="بحث الغرف"]'),q);assert(document.querySelector('.vr-room-card'),q);
+ }
+ await type(document.querySelector('[aria-label="بحث الغرف"]'),'008');assert(!document.querySelector('.vr-room-card'))
+ await click(document.querySelector('[aria-label="مسح البحث"]'));assert(document.querySelector('.vr-room-card'))
  await type(document.querySelector('[aria-label="بحث الغرف"]'),'غير مطابق');assert(!document.querySelector('.vr-room-card'))
  await click(document.querySelector('[aria-label="مسح البحث"]'));assert(document.querySelector('.vr-room-card'))
  await click(find('إدارتي'));assert(!document.querySelector('.vr-room-card'))
@@ -76,7 +82,7 @@ try{
  await type(input,'good')
  await act(async()=>input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
  await act(async()=>new Promise(r=>setTimeout(r,30)))
- assert(document.querySelector('.vr-stage'));assert.equal(document.querySelectorAll('.vr-seat').length,12);assert(!svc.calls.some(c=>c[0]==='leave'))
+ assert(document.querySelector('.vr-stage'));assert.equal(document.querySelector('.vr-title-caption .vr-room-number b').textContent,'007');assert.equal(document.querySelectorAll('.vr-seat').length,12);assert(!svc.calls.some(c=>c[0]==='leave'))
  assert(document.querySelector('[aria-label="فتح الميكروفون"]').disabled)
  const seat=document.querySelector('.vr-seat')
  assert(seat.querySelector('.scos-avatar-frame'));assert(seat.querySelector('.scos-name-gradient.scos-font-bold'));assert(seat.querySelector('[aria-label="ملصق زينة VIP"]'));assert(seat.querySelector('.verified-badge'));assert(seat.querySelector('.vc-level-number'))
@@ -123,5 +129,5 @@ try{
  await click(document.querySelector('[aria-label="عضو عادي"]'));assert(find('كتم الصوت'));assert(find('طرد العضو'));assert(!find('تعيين مشرف'));assert(!find('إزالة الإشراف'))
  await click(find('كتم الصوت'));assert(svc.calls.some(c=>c[0]==='mute'))
  await click(document.querySelector('[aria-label="مغادرة الغرفة"]'))
- console.log('PASS: mounted actual room component with mocked Supabase/LiveKit transport; private password validation, 12 seats, listener mic disabled, autoplay control, owner-approval request/cancel, broadcast chat, leave and StrictMode cleanup; real shared cosmetic names, frame, font, gradient, sticker, verification visibility and XP across seat/header/member sheet/chat, no per-message re-fetch; actual gallery search/filter/cover/seat counts and owner cover upload + moderator grant/revocation, delegated moderator only ordinary-user controls.')
+ console.log('PASS: mounted actual room component with mocked Supabase/LiveKit transport; private password validation, 12 seats, listener mic disabled, autoplay control, owner-approval request/cancel, broadcast chat, leave and StrictMode cleanup; real shared cosmetic names, frame, font, gradient, sticker, verification visibility and XP across seat/header/member sheet/chat, no per-message re-fetch; actual gallery search/filter/cover/seat counts and stable padded ID in card/header (Arabic/Persian digits, bare and hash-prefixed number) and owner cover upload + moderator grant/revocation, delegated moderator only ordinary-user controls.')
 }finally{if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(f);dom.window.close()}
