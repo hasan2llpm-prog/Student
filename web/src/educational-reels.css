@@ -57,3 +57,10 @@
 .er-upload-footer .er-primary{min-height:46px;font-size:16px;font-weight:700;background:#1769e9!important;border-radius:12px}
 .er-upload-progress{display:flex;align-items:center;gap:8px;font-size:12px}.er-upload-progress progress{flex:1;min-width:0;accent-color:#1769e9}
 @media(max-width:340px){.er-upload-preview{grid-template-columns:80px minmax(0,1fr)}.er-thumbnail-button{width:80px}}
+.er-shell>.er-header .er-add-glow{background:linear-gradient(140deg,#ff446e,#a832ed 52%,#396bf4);color:#fff;border-radius:15px;box-shadow:0 4px 15px #7b43f45c;filter:none}
+.er-rules-overlay{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#0009;z-index:9}
+.er-rules-card{width:min(100%,340px);padding:22px 18px 12px;display:grid;gap:12px;justify-items:center;text-align:center;border-radius:24px;background:var(--surface,#fff);color:var(--text,#182333);box-shadow:0 16px 48px #0006}
+.er-rules-icon{width:60px;height:60px;display:grid;place-items:center;border-radius:20px;background:linear-gradient(140deg,#ff446e,#a832ed 55%,#396bf4);color:#fff}
+.er-rules-card h2{font-size:19px;margin:0}.er-rules-card p{margin:0 0 4px;font-size:14px;line-height:1.8}
+.er-rules-card .er-rules-continue{width:100%;background:linear-gradient(120deg,#a832ed,#396bf4);color:white;font-weight:700;min-height:46px;border-radius:13px}
+.er-rules-card .er-rules-cancel{width:100%;min-height:40px;color:var(--muted,#6b7280)}

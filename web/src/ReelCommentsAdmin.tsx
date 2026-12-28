@@ -1,0 +1,12 @@
+import {useEffect,useRef,useState} from 'react'
+import {MessageCircle} from 'lucide-react'
+import {rpc} from './productionClient'
+type Row={id:string;reel_id:string;content:string;title:string;created_at:string;parent_id?:string|null;username?:string;comment_id?:string;reason?:string}
+export default function ReelCommentsAdmin({mode,notice}:{mode:'content'|'reports';notice:(s:string)=>void}){
+ const [open,setOpen]=useState(false),[rows,setRows]=useState<Row[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(false)
+ const live=useRef(true),lock=useRef(false)
+ useEffect(()=>{live.current=true;return()=>{live.current=false}},[])
+ async function load(){if(lock.current)return;lock.current=true;setBusy(true);try{const result=await rpc<Row[]>(mode==='content'?'student_reel_v2_comment_admin_list':'student_reel_v2_comment_admin_reports');if(live.current){setRows(result);setError(false)}}catch{if(live.current)setError(true)}finally{lock.current=false;if(live.current)setBusy(false)}}
+ async function resolve(r:Row,remove:boolean){if(lock.current)return;if(remove&&!window.confirm('حذف التعليق من الريلز؟'))return;lock.current=true;setBusy(true);try{if(mode==='content')await rpc('student_reel_v2_comment_admin_remove',{p_id:r.id});else await rpc('student_reel_v2_comment_admin_resolve',{p_report:r.id,p_action:remove?'remove':'close'});if(live.current){setRows(prev=>prev.filter(v=>v.id!==r.id));notice('تم حفظ القرار')}}catch{if(live.current)notice('تعذر حفظ القرار. حاول مجدداً.')}finally{lock.current=false;if(live.current)setBusy(false)}}
+ return <section className="ad-card" dir="rtl"><button type="button" className="ad-text" aria-expanded={open} onClick={()=>{setOpen(!open);if(!open)void load()}}><MessageCircle size={18}/> {mode==='content'?'إدارة تعليقات الريلز':'بلاغات تعليقات الريلز'}</button>{open&&<><button type="button" disabled={busy} className="ad-text" onClick={()=>void load()}>تحديث</button>{error&&<p role="alert">تعذر تحميل البيانات.</p>}{busy&&<p>جاري التحميل…</p>}{rows.map(r=><article className="ad-form" key={r.id}><strong>{r.title}</strong>{r.username&&<span>@{r.username}</span>}<p>{r.content}</p>{r.parent_id&&<small>رد على تعليق</small>}{r.reason&&<p>سبب البلاغ: {r.reason}</p>}{mode==='reports'&&<button type="button" disabled={busy} onClick={()=>void resolve(r,false)}>إغلاق البلاغ</button>}<button type="button" disabled={busy} onClick={()=>void resolve(r,true)}>حذف التعليق</button></article>)}{!busy&&!error&&rows.length===0&&<p>لا توجد عناصر.</p>}</>}</section>
+}

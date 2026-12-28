@@ -21,23 +21,31 @@ export const viewReel=async(id,signal)=>{calls.push(['view',id]);signal.addEvent
 export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true
 export const inspectVideo=async()=>({thumbnail:new Blob([])}),uploadReel=async(file,thumb,title,description,key,signal,onProgress)=>{calls.push(['upload',title,description]);onProgress(100);return {state:'ready'}},reelError=()=> 'error',MAX_VIDEO_BYTES=20971520
 export const useCosmeticNames=()=>({}),AccountName=p=>React.createElement('span',null,p.name),CosmeticFrame=p=>p.children,ChromeAvatar=p=>React.createElement('span',null,p.name),imageUrl=s=>s||'';
+export function ReelComments(p){return React.createElement('div',{id:'test-comments'},React.createElement('button',{onClick:()=>{p.onCount?.(3);p.onClose()}},'Close comments'))}
+export function ReelShareSheet(p){return React.createElement('div',{id:'test-share'},React.createElement('button',{onClick:p.close},'Close share'))}
 export default function FollowBackButton(){return React.createElement('button',null,'متابعة')}
 export const StableInput=p=>React.createElement('input',p),StableTextarea=p=>React.createElement('textarea',p),registerMobileBack=()=>()=>{}
 `)
 let js=ts.transpileModule(readFileSync(new URL('../src/StageEducationalReels.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText
-js=js.replaceAll("'./StableField'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./mobileBack'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./reelsApi'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentCosmetics'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentChrome'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./productionClient'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./FollowBackButton'",JSON.stringify('./'+prefix+'stub.mjs')).replace(/import '\.\/educational-reels\.css';/,'')
+js=js.replaceAll("'./StableField'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./mobileBack'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./reelsApi'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentCosmetics'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentChrome'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./productionClient'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./FollowBackButton'",JSON.stringify('./'+prefix+'stub.mjs')).replace("import ReelComments from './ReelComments';","import {ReelComments} from './"+prefix+"stub.mjs';").replace("import ReelShareSheet from './ReelShareSheet';","import {ReelShareSheet} from './"+prefix+"stub.mjs';").replace(/import '\.\/educational-reels\.css';/,'')
 const comp=save('comp',js)
 const {default:App}=await import(comp.href),{calls}=await import(stub.href)
 const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10;Object.defineProperty(navigator,'connection',{value:conn,configurable:true});
 const root=createRoot(document.getElementById('root'));const notice=()=>{}
 const tick=()=>new Promise(r=>setTimeout(r,10))
 try{
- await act(async()=>{root.render(h(App,{uid:'me',notice,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
+ await act(async()=>{root.render(h(App,{uid:'me',notice,commentsEnabled:true,allowMessages:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
  assert.equal(document.querySelectorAll('video').length,2)
  assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
  await act(async()=>{io.cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="0"]')}]);await tick()})
  assert(plays>0)
+ const pauseAt=pauses
+ await act(async()=>{document.querySelector('button[aria-label="التعليقات"]').click();await tick()});assert(document.querySelector('#test-comments'));assert(pauses>pauseAt)
+ await act(async()=>{document.querySelector('#test-comments button').click();await tick()});assert(!document.querySelector('#test-comments'));assert.equal(document.querySelector('button[aria-label="التعليقات"] small').textContent,'3')
+ await act(async()=>{document.querySelector('button[aria-label="مشاركة"]').click();await tick()});assert(document.querySelector('#test-share'))
+ await act(async()=>{document.querySelector('#test-share button').click();await tick()});assert(!document.querySelector('#test-share'))
+ 
  assert(document.querySelector('.er-media.er-portrait'))
  await act(async()=>{document.querySelector('button[aria-label="رجوع"]').click();document.querySelector('.er-profile').click();await tick()})
  assert(calls.some(x=>x[0]==='back'));assert(calls.some(x=>x[0]==='profile'&&x[1]==='me'))
@@ -51,6 +59,11 @@ try{
  assert(calls.some(x=>x[0]==='abort'&&x[1]==='reel0'))
  await act(async()=>{conn.effectiveType='2g';conn.downlink=.2;conn.dispatchEvent(new dom.window.Event('change'));await tick()});assert.equal(document.querySelectorAll('video').length,1);assert.equal(document.querySelector('video').preload,'metadata')
  await act(async()=>{document.querySelector('button[aria-label="إضافة ريل"]').click();await tick()})
+ assert(document.querySelector('.er-rules-card'));assert(!document.querySelector('input[type=file]'))
+ await act(async()=>{document.querySelector('.er-rules-cancel').click();await tick()});assert(!document.querySelector('.er-rules-card'))
+ await act(async()=>{document.querySelector('button[aria-label="إضافة ريل"]').click();await tick()});
+ await act(async()=>{document.querySelector('.er-rules-continue').click();await tick()})
+ 
  assert.equal(document.querySelectorAll('video').length,0)
  assert(document.querySelector('input[type=file]'));assert(pauses>0)
  const picker=document.querySelector('input[type=file]');let opened=0;picker.click=()=>{opened++}
