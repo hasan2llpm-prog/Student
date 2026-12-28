@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './StagingApp'
 import OriginalAccountPreview from './OriginalAccountPreview'
 import ReleaseRecoveryGate from './ReleaseRecoveryGate'
+import RequiredOtaGate from './RequiredOtaGate'
 import ApkUpdatePanel from './ApkUpdatePanel'
 import {startTranslationWarmup} from './originalTranslation'
 import './styles.css'
@@ -35,11 +36,12 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
   }
 }
 
-function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/></ReleaseRecoveryGate>:<App/>}
+function ReadyStudentContent(){useEffect(()=>{startTranslationWarmup()},[]);return <><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/></>}
+function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><RequiredOtaGate><ReadyStudentContent/></RequiredOtaGate></ReleaseRecoveryGate>:<App/>}
 document.documentElement.dataset.studentJewel='on'
 applyStoredTheme()
 void initializeMobile()
-startTranslationWarmup()
+if(!isStudentRelease)startTranslationWarmup()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <StartupBoundary><HealthyApp/></StartupBoundary>
