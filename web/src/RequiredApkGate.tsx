@@ -9,7 +9,16 @@ type Info={available:boolean;version:string;newVersion?:string}
 // Persist it across a dropped connection, scoped to the exact installed version.
 const CACHE='student-required-signed-apk-v1'
 const VERIFY_TIMEOUT=8000
-const versionPattern=/^\d+\.\d+\.\d+$/
+const versionPattern=/^\d{1,6}\.\d{1,6}\.\d{1,6}$/
+// Browser's download manager is independent of the Android Student activity.
+// Accept only a newer version from the native signed check; no arbitrary URL.
+export function backgroundApkUrl(current:string,next:string){
+ if(!versionPattern.test(current)||!versionPattern.test(next))return null
+ const a=current.split('.').map(Number),b=next.split('.').map(Number)
+ const different=b.findIndex((v,i)=>v!==a[i])
+ if(different<0||b[different]<a[different])return null
+ return 'https://github.com/hasan2llpm-prog/Student/releases/download/student-v'+next+'/Student.apk'
+}
 function readRequirement():Required|null{try{const r=JSON.parse(localStorage.getItem(CACHE)||'null');return r&&versionPattern.test(r.version)&&versionPattern.test(r.newVersion)?r:null}catch{return null}}
 function saveRequirement(r:Required|null){try{if(r)localStorage.setItem(CACHE,JSON.stringify(r));else localStorage.removeItem(CACHE)}catch{}}
 async function installedVersion(){try{const m=await getOtaProgress() as {nativeVersionName?:string};return m.nativeVersionName&&versionPattern.test(m.nativeVersionName)?m.nativeVersionName:'3.0.0'}catch{return '3.0.0'}}
@@ -42,6 +51,7 @@ export default function RequiredApkGate({children}:{children:ReactNode}){
  useEffect(()=>{mounted.current=true;void check();const listener=App.addListener('appStateChange',({isActive})=>{if(isActive)void check()});return()=>{mounted.current=false;void listener.then(l=>l.remove())}},[])
  useEffect(()=>{if(!busy)return;let live=true,timer:number|undefined;async function poll(){try{const p=await getApkProgress();if(live)setProgress(p)}catch{}finally{if(live)timer=window.setTimeout(()=>void poll(),400)}}void poll();return()=>{live=false;clearTimeout(timer)}},[busy])
  if(mode==='open')return <>{children}</>
+ const externalDownload=required?backgroundApkUrl(required.version,required.newVersion):null
  return <main className="student-required-ota" dir="rtl" aria-label="تحديث Student الإلزامي"><section className="student-required-ota-card"><img src="/student-auth-brand.png" alt="Student"/><h1>تحديث Student</h1>
- {mode==='checking'?<><p>جاري التحقق من نسخة التطبيق.</p><UpdateProgressBar label="جاري التحقق…"/></>:<><p>يلزم تحديث التطبيق إلى الإصدار <strong dir="ltr">{required?.newVersion}</strong> قبل المتابعة.</p><p>سيتم تثبيته فوق نسختك الحالية، وتبقى بيانات حسابك وتقدمك محفوظة.</p>{busy&&<UpdateProgressBar progress={progress} label="جاري تنزيل التحديث والتحقق من التوقيع…"/>}<button type="button" disabled={busy} onClick={()=>{setBusy(true);setProgress(null);setStatus('');void installApkUpdate().then(()=>setStatus('أكمل التثبيت من نافذة Android.')).catch(e=>setStatus(typeof e?.message==='string'?e.message:'تعذر تنزيل التحديث. حاول مرة أخرى.')).finally(()=>setBusy(false))}}>{busy?'جاري التنزيل…':'تنزيل وتثبيت التحديث'}</button>{status&&<p role="status">{status}</p>}<small>لا تحذف التطبيق الحالي. التثبيت يتم بعد التحقق من التوقيع.</small></>}</section></main>
+ {mode==='checking'?<><p>جاري التحقق من نسخة التطبيق.</p><UpdateProgressBar label="جاري التحقق…"/></>:<><p>يلزم تحديث التطبيق إلى الإصدار <strong dir="ltr">{required?.newVersion}</strong> قبل المتابعة.</p><p>سيتم تثبيته فوق نسختك الحالية، وتبقى بيانات حسابك وتقدمك محفوظة.</p>{busy&&<UpdateProgressBar progress={progress} label="جاري تنزيل التحديث والتحقق من التوقيع…"/>}<button type="button" disabled={busy} onClick={()=>{setBusy(true);setProgress(null);setStatus('');void installApkUpdate().then(()=>setStatus('أكمل التثبيت من نافذة Android.')).catch(e=>setStatus(typeof e?.message==='string'?e.message:'تعذر تنزيل التحديث. حاول مرة أخرى.')).finally(()=>setBusy(false))}}>{busy?'جاري التنزيل…':'تنزيل وتثبيت التحديث'}</button>{externalDownload&&<><a aria-label="تحميل بالخلفية عبر المتصفح" href={externalDownload} onClick={e=>{if(busy){e.preventDefault();setStatus('إذا توقف التنزيل الداخلي، أغلق Student وافتحه واختر التحميل بالخلفية.');return}setStatus('تابع تنزيل الملف في المتصفح. بعد اكتماله افتح Student.apk من التنزيلات وأكمل التثبيت.')}} style={{width:'100%',boxSizing:'border-box',border:'1px solid var(--j-primary,#9b5308)',borderRadius:13,minHeight:44,padding:'11px 8px',fontSize:14,fontWeight:700,color:'var(--j-primary,#9b5308)',background:'var(--j-panel,var(--surface,#fff))',textDecoration:'none',display:'grid',placeItems:'center',opacity:busy ? 0.6 : 1}} aria-disabled={busy||undefined}>تحميل بالخلفية (المتصفح)</a><small>يمكنك متابعة أعمالك أثناء التنزيل. بعد اكتماله افتح الملف من تنزيلات الهاتف.</small></>}{status&&<p role="status">{status}</p>}<small>لا تحذف التطبيق الحالي. أندرويد يتحقق من توقيع النسخة قبل تثبيتها كتحديث.</small></>}</section></main>
 }
