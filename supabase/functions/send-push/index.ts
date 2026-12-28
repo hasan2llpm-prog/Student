@@ -249,9 +249,9 @@ export function authorizedWebhook(header:string|null, expected:string):boolean {
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-  if(!authorizedWebhook(req.headers.get("authorization"), SUPABASE_SERVICE_ROLE_KEY)){
-    return Response.json({ok:false,error:"unauthorized"},{status:401});
-  }
+  const serviceAuthorized=authorizedWebhook(req.headers.get("authorization"), SUPABASE_SERVICE_ROLE_KEY);
+  const ts=req.headers.get("x-student-push-ts"),sig=req.headers.get("x-student-push-signature");
+  if(!serviceAuthorized&&(!ts||!sig||!/^\d{10}$/.test(ts)||!(/^[a-f0-9]{64}$/.test(sig))))return Response.json({ok:false,error:"unauthorized"},{status:401});
   try {
     if(Number(req.headers.get("content-length")||0)>65536)return Response.json({ok:false,error:"invalid_payload"},{status:413});
     const raw=await req.text();
@@ -262,6 +262,10 @@ Deno.serve(async (req) => {
       return Response.json({ok:true,skipped:"not_notification_insert"});
     const id=payload.record?.id;
     if(typeof id!=="string"||!uuid.test(id))return Response.json({ok:false,error:"invalid_id"},{status:400});
+    if(!serviceAuthorized){
+      const check=await supabase.rpc("student_push_webhook_verify_v1",{p_notice:id,p_timestamp:ts,p_signature:sig});
+      if(check.error||check.data!==true)return Response.json({ok:false,error:"unauthorized"},{status:401});
+    }
     // Trust no record data from HTTP. Resolve exactly this saved ID by its
     // canonical DB membership/source and current recipient privacy settings.
     const {data,error}=await supabase.rpc("student_push_payload_v1",{p_notice:id});
