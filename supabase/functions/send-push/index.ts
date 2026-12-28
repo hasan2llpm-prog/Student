@@ -238,10 +238,22 @@ async function sendOne(
   return { ok: false, status: response.status };
 }
 
+// The existing database trigger uses the project's service-role Bearer JWT.
+// Validate the exact configured key, never an unverified role claim.
+export function authorizedWebhook(header:string|null, expected:string):boolean {
+  if(!expected || typeof header!=="string" || !header.startsWith("Bearer "))return false;
+  const a=new TextEncoder().encode(header.slice(7)),b=new TextEncoder().encode(expected);
+  if(a.length!==b.length)return false;
+  let diff=0;for(let i=0;i<b.length;i++)diff|=a[i]^b[i];return diff===0;
+}
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-
+  if(!authorizedWebhook(req.headers.get("authorization"), SUPABASE_SERVICE_ROLE_KEY)){
+    return Response.json({ok:false,error:"unauthorized"},{status:401});
+  }
   try {
+    if(Number(req.headers.get("content-length")||0)>65536)return Response.json({ok:false,error:"invalid_payload"},{status:413});
     const raw=await req.text();
     if(raw.length>65536)return Response.json({ok:false,error:"invalid_payload"},{status:413});
     let payload:WebhookPayload;
