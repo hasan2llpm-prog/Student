@@ -37,7 +37,7 @@ const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10
 const root=createRoot(document.getElementById('root'));const notice=()=>{}
 const tick=()=>new Promise(r=>setTimeout(r,10))
 try{
- await act(async()=>{root.render(h(App,{uid:'me',notice,commentsEnabled:true,allowMessages:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
+ await act(async()=>{root.render(h(App,{uid:'me',notice,onQueueUpload:d=>{calls.push(['upload',d.title,d.description]);return true},commentsEnabled:true,allowMessages:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
  assert.equal(document.querySelectorAll('video').length,2)
  assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
