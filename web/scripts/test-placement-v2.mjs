@@ -37,13 +37,15 @@ const suffix=String(process.pid),name=x=>'.placement-test-'+suffix+'-'+x+'.mjs',
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
 function compile(code){return ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText}
 const stub=save(name('stub'),`
+export default ()=>null;
 export const registerMobileBack=()=>()=>{},canRecognize=async()=>true,stopStudentSpeech=()=>{},playStudentSpeech=(t,a,r,done)=>done();
 export const placementSpeechError=()=> 'اسمح باستخدام الميكروفون';
 let count=0;export const recognizeSpokenEnglish=()=>{let resolve,reject;const result=new Promise((a,b)=>{resolve=a;reject=b});const attempt=++count;if(attempt===1)queueMicrotask(()=>reject(Error('permission_denied')));return {result,finish:async()=>resolve('I usually study English in the evening.'),cancel:()=>reject(Error('cancelled'))}}
 `)
-const variants=[['StableField.tsx','field'],['PlacementPicture.tsx','picture']]
-for(const [file,alias] of variants)save(name(alias),compile(readFileSync(new URL('../src/'+file,import.meta.url),'utf8')))
+const variants=[['StableField.tsx','field'],['PlacementPicture.tsx','picture'],['PlacementSpeakingFeedback.tsx','speaking']]
+for(const [file,alias] of variants)save(name(alias),compile(readFileSync(new URL('../src/'+file,import.meta.url),'utf8')).replace(/from ['"]\.\/placementPronunciation['"]/g,"from '../src/placementPronunciation.ts'"))
 let source=compile(readFileSync(new URL('../src/PlacementScreen.tsx',import.meta.url),'utf8')).replace(/import '\.\/placement\.css';?\n/g,'').replace(/from ['"]\.\/(?:placementSpeech|studentSpeech|mobileBack)['"]/g,"from './"+name('stub')+"'").replace(/from ['"]\.\/StableField['"]/g,"from './"+name('field')+"'").replace(/from ['"]\.\/PlacementPicture['"]/g,"from './"+name('picture')+"'").replace(/from ['"]\.\/(placementDiagnostic|placementQuestions)['"]/g,"from '../src/$1.ts'")
+source=source.replace(/from ['"]\.\/PlacementCertificatePanel['"]/g,"from './"+name('stub')+"'").replace(/from ['"]\.\/PlacementSpeakingFeedback['"]/g,"from './"+name('speaking')+"'")
 const component=save(name('component'),source)
 let root,submitted
 try{
@@ -67,7 +69,7 @@ try{
  assert.match(document.body.textContent,/الكتابة الحرة/);const textarea=document.querySelector('textarea');await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,'I study English every day.');textarea.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'I study English every day.'}))});await click('التالي')
  await click('استمع للنطق النموذجي');await click('ابدأ التحدث والتقييم');assert.match(document.body.textContent,/اسمح باستخدام الميكروفون/);assert.doesNotMatch(document.body.textContent,/تطابق الكلمات: /);
  await click('ابدأ التحدث والتقييم');assert.match(document.body.textContent,/اقرأ الجملة الآن بصوت واضح/);await click('إلغاء التسجيل');assert.doesNotMatch(document.body.textContent,/تطابق الكلمات: /);
- await click('ابدأ التحدث والتقييم');await click('إنهاء التسجيل والتقييم');assert.match(document.body.textContent,/تطابق الكلمات: /);await click('التالي');await click('ابدأ التحدث والتقييم');await click('إنهاء التسجيل والتقييم');await click('عرض النتيجة');assert.equal(scoreDiagnostic(submitted).placement_score,100);assert.match(document.body.textContent,/تفاصيل الاختبار/)
+ await click('ابدأ التحدث والتقييم');await click('إنهاء التسجيل والتقييم');assert.match(document.body.textContent,/تطابق الكلمات: /);assert.match(document.body.textContent,/تحليل التعرّف كلمة بكلمة/);await click('التالي');await click('ابدأ التحدث والتقييم');await click('إنهاء التسجيل والتقييم');await click('عرض النتيجة');assert.equal(scoreDiagnostic(submitted).placement_score,100);assert.match(document.body.textContent,/تفاصيل الاختبار/)
  await act(async()=>root.render(h(Screen,{...props,result:{...scoreDiagnostic(submitted),placement_completed_at:'2026-12-26T00:00:00Z'}})));await click('إعادة الاختبار');assert.equal(observed.filter(id=>JSON.parse(localStorage.getItem('student-placement-last-form-v2')).includes(id)).length,0)
  console.log('PASS: mounted PlacementScreen completed 35 activities, image and listening paths, writing through live IME buffer, real transcript path stubbed, repeat form and canonical submit')
 }finally{if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}
