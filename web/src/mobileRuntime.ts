@@ -4,7 +4,7 @@ import {Keyboard} from '@capacitor/keyboard'
 import {PushNotifications} from '@capacitor/push-notifications'
 import {dispatchMobileBack} from './mobileBack'
 export type UpdateProgress={phase?:'checking'|'preparing'|'downloading'|'verifying'|'ready'|'idle';downloadedBytes?:number;totalBytes?:number}
-type OtaInfo=UpdateProgress&{sequence:number;pending:number}
+type OtaInfo=UpdateProgress&{sequence:number;pending:number;nativeVersionName?:string}
 type Ota={ready(o:{sequence:number}):Promise<{ok:boolean}>;check():Promise<{status:string}>;info():Promise<OtaInfo>}
 type Translation={translate(o:{text:string;source:string;target:string;allowMobile:boolean}):Promise<{text:string}>}
 const ota=registerPlugin<Ota>('StudentOta'),translation=registerPlugin<Translation>('StudentTranslation')

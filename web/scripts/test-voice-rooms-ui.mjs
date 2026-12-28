@@ -13,7 +13,7 @@ function compile(filename){return ts.transpileModule(readFileSync(new URL('../sr
 const stub=save(name('stub'),`
 export default ()=>null;
 import React from 'react'
-export const calls=[],channels=[],notices=[],rooms=[{id:'r1',name:'غرفة الاختبار',room_code:7,created_by:'owner',is_private:true,member_count:2,seat_count:1,cover_path:'cover',owner_name:'مدير',owner_avatar_url:null,channel_epoch:1,mic_approval_required:true}]
+export const calls=[],channels=[],notices=[],rooms=[{id:'r1',name:'غرفة الاختبار',room_code:7,created_by:'owner',is_private:true,member_count:2,seat_count:1,cover_path:'cover',owner_name:'مدير',owner_avatar_url:null,channel_epoch:1,mic_approval_required:true,background_theme:'amber_lounge'}]
 export const members=[{room_id:'r1',user_id:'owner',display_name:'مدير',avatar_url:null,seat:0,muted:false,is_owner:true,is_moderator:false,audio_identity:'owner:1'},{room_id:'r1',user_id:'me',display_name:'طالب',avatar_url:null,seat:null,muted:false,is_owner:false,is_moderator:false,audio_identity:'me:1'}]
 let req=[]
 export const ChromeAvatar=p=>React.createElement('span',{className:'nl-avatar'},p.name), imageUrl=()=>undefined,RoomGifts=()=>null
@@ -32,6 +32,7 @@ export const voiceTopic=r=>'room_v3_'+r.id+'_'+r.channel_epoch
 export const listVoiceRooms=async()=>rooms.slice(),getVoiceRoom=async()=>({...rooms[0]}),voiceRoster=async()=>members.map(x=>({...x})),listMicRequests=async()=>req.slice()
 export const createVoiceRoom=async()=>rooms[0],joinVoiceRoom=async(id,pwd)=>{calls.push(['join',id,pwd]);if(pwd!=='good'&&rooms[0].created_by!=='me')throw Error('رمز خطأ');return members[1]}
 export const heartbeatVoiceRoom=async()=>members[1],leaveVoiceRoom=async()=>{calls.push(['leaveDb']);return true}
+export const setRoomBackground=async(id,theme)=>{calls.push(['setRoomBackground',id,theme]);rooms[0].background_theme=theme;return {...rooms[0]}}
 export const setMicPolicy=async()=>rooms[0],updateVoiceRoom=async(id,n)=>({...rooms[0],name:n})
 export const roomCoverUrl=r=>r.cover_path?'https://localhost/'+r.cover_path:''
 export const listManagedRoomIds=async()=>members[1].is_moderator?['r1']:[]
@@ -83,7 +84,7 @@ try{
  await type(input,'good')
  await act(async()=>input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
  await act(async()=>new Promise(r=>setTimeout(r,30)))
- assert(document.querySelector('.vr-stage'));assert.equal(document.querySelector('.vr-title-caption .vr-room-number b').textContent,'007');assert.equal(document.querySelectorAll('.vr-seat').length,12);assert(!svc.calls.some(c=>c[0]==='leave'))
+ assert(document.querySelector('.vr-stage.vr-premium-stage'));assert.equal(document.querySelector('.vr-stage').dataset.roomTheme,'amber_lounge');assert(document.querySelector('.vr-stage-bottom .vr-audience'));assert.equal(document.querySelector('.vr-title-caption .vr-room-number b').textContent,'007');assert.equal(document.querySelectorAll('.vr-seat').length,12);assert(!svc.calls.some(c=>c[0]==='leave'))
  assert(document.querySelector('[aria-label="فتح الميكروفون"]').disabled)
  const seat=document.querySelector('.vr-seat')
  assert(seat.querySelector('.scos-avatar-frame'));assert(seat.querySelector('.scos-name-gradient.scos-font-bold'));assert(seat.querySelector('[aria-label="ملصق زينة VIP"]'));assert(seat.querySelector('.verified-badge'));assert(seat.querySelector('.vc-level-number'))
@@ -94,7 +95,7 @@ try{
  await click(document.querySelector('.vr-dialog [aria-label="إغلاق"]'))
  const before=svc.calls.filter(c=>c[0]==='student_cosmetic_names_v1').length
 
- await click(find('تفعيل السماع'));assert(!find('تفعيل السماع'))
+ await click(find('تفعيل السماع'));assert(!find('تفعيل السماع'));const audio=document.querySelector('[aria-label="كتم سماع الغرفة"]');await click(audio);assert(document.querySelector('[aria-label="تفعيل سماع الغرفة"]'));await click(document.querySelector('[aria-label="تفعيل سماع الغرفة"]'));assert(document.querySelector('[aria-label="كتم سماع الغرفة"]'))
  await click(document.querySelector('[aria-label="الجلوس في المقعد 2"]'))
  assert(find('إلغاء طلب الصعود'));assert(svc.notices.some(x=>x.includes('طلب الصعود')))
  await click(find('إلغاء طلب الصعود'));assert(!find('إلغاء طلب الصعود'))
@@ -111,7 +112,7 @@ try{
  await click(find('غرفة الاختبار'));await act(async()=>new Promise(r=>setTimeout(r,30)))
  assert(document.querySelector('.vr-stage'));assert(document.querySelector('[aria-label="إعدادات الغرفة"]'))
  await click(document.querySelector('[aria-label="إعدادات الغرفة"]'))
- const photoInput=document.querySelector('input[type=file]');assert(photoInput)
+ const blue=document.querySelector('[aria-label="ليل أزرق"]');assert(blue);await click(blue);assert(svc.calls.some(c=>c[0]==='setRoomBackground'&&c[1]==='r1'&&c[2]==='midnight_blue'));assert.equal(document.querySelector('.vr-stage').dataset.roomTheme,'midnight_blue');const photoInput=document.querySelector('input[type=file]');assert(photoInput)
  const photo=new dom.window.File(['x'],'room.jpg',{type:'image/jpeg'});Object.defineProperty(photoInput,'files',{value:[photo],configurable:true})
  await act(async()=>photoInput.dispatchEvent(new Event('change',{bubbles:true})));assert(svc.calls.some(c=>c[0]==='cover'&&c[1]==='me'));assert(document.querySelector('.vr-cover-settings img').src.endsWith('updated.jpg'))
  await click(find('إدارة المشرفين'));await act(async()=>new Promise(r=>setTimeout(r,10)))
@@ -126,7 +127,7 @@ try{
  await click(find('غرفة الاختبار'));input=document.querySelector('input[type=password]');await type(input,'good')
  await act(async()=>input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
  await act(async()=>new Promise(r=>setTimeout(r,30)))
- assert(!document.querySelector('[aria-label="إعدادات الغرفة"]'));assert(document.querySelector('[aria-label="مدير"]').disabled);assert(document.querySelector('[aria-label="مشرف آخر"]').disabled)
+ assert(!document.querySelector('[aria-label="إعدادات الغرفة"]'));assert(!document.querySelector('.vr-theme-picker'));assert.equal(document.querySelector('.vr-stage').dataset.roomTheme,'midnight_blue');assert(document.querySelector('[aria-label="مدير"]').disabled);assert(document.querySelector('[aria-label="مشرف آخر"]').disabled)
  await click(document.querySelector('[aria-label="عضو عادي"]'));assert(find('كتم الصوت'));assert(find('طرد العضو'));assert(!find('تعيين مشرف'));assert(!find('إزالة الإشراف'))
  await click(find('كتم الصوت'));assert(svc.calls.some(c=>c[0]==='mute'))
  await click(document.querySelector('[aria-label="مغادرة الغرفة"]'))

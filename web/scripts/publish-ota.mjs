@@ -30,7 +30,7 @@ files.sort((a,b)=>a.bytes-b.bytes||a.path.localeCompare(b.path,'en'))
 if(files.length>3000||!files.some(f=>f.path==='index.html')||!files.some(f=>f.path==='student-ota-meta.json'))throw Error('Incomplete release')
 const gradle=await readFile('android/app/build.gradle','utf8')
 const nativeCode=Number(gradle.match(/versionCode\s+(\d+)/)?.[1])
-const nativeMin=Number(process.env.STUDENT_NATIVE_MIN||nativeCode),nativeMax=Number(process.env.STUDENT_NATIVE_MAX||nativeCode)
+const nativeMin=Number(process.env.STUDENT_NATIVE_MIN||100),nativeMax=Number(process.env.STUDENT_NATIVE_MAX||nativeCode)
 if(!Number.isSafeInteger(nativeMin)||!Number.isSafeInteger(nativeMax)||nativeMin<100||nativeMax<nativeMin)throw Error('Invalid native compatibility')
 const payload=JSON.stringify({schema:1,appId:meta.appId,channel:'student',nativeMin,nativeMax,sequence:seq,displayRevision,sections,files})
 const tmp=process.env.RUNNER_TEMP||'/tmp'

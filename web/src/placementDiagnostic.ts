@@ -38,7 +38,9 @@ export function scoreDiagnostic(answers:DiagnosticAnswer[]):DiagnosticScore{
 }
 /** An exact word-order transcript comparison, not a clinical/acoustic pronunciation score. */
 export function compareSpokenText(expected:string,transcript:string){
- const words=(s:string)=>normalizeAnswer(s).replace(/[^a-z0-9' ]/g,'').split(/\s+/).filter(Boolean)
+ // Recognition may spell a correctly pronounced word in American rather than British English.
+ const equivalents:Record<string,string>={favourite:'favorite',practise:'practice',colour:'color',organisation:'organization',organise:'organize',recognise:'recognize',centre:'center',travelling:'traveling'}
+ const words=(s:string)=>normalizeAnswer(s).replace(/[^a-z0-9' ]/g,' ').split(/\s+/).filter(Boolean).map(word=>equivalents[word]??word)
  const ref=words(expected),heard=words(transcript)
  const distance=Array.from({length:ref.length+1},(_,i)=>[i,...heard.map((_,j)=>i===0?j+1:0)])
  for(let i=1;i<=ref.length;i++)for(let j=1;j<=heard.length;j++)distance[i][j]=Math.min(distance[i-1][j]+1,distance[i][j-1]+1,distance[i-1][j-1]+Number(ref[i-1]!==heard[j-1]))

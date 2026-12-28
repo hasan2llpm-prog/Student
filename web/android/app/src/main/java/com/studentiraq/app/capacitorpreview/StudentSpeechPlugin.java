@@ -1,5 +1,6 @@
 package com.studentiraq.app.capacitorpreview;
 
+import android.media.AudioAttributes;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
@@ -31,7 +32,7 @@ public class StudentSpeechPlugin extends Plugin {
     private boolean ready = false, initializing = false, destroyed = false;
     private Request current;
     private int engineGeneration = 0;
-    private Runnable timeout;
+    private Runnable timeout, initTimeout;
 
     private static final class Request {
         final PluginCall call;
@@ -67,12 +68,23 @@ public class StudentSpeechPlugin extends Plugin {
         if (engine != null) { engine.shutdown(); engine = null; }
         ready = false; initializing = true;
         final int generation = ++engineGeneration;
+        initTimeout = () -> {
+            if (generation != engineGeneration || !initializing) return;
+            initializing = false; ready = false; engineGeneration++;
+            clearInitTimeout();
+            if (engine != null) { try { engine.shutdown(); } catch (Exception ignored) {} engine = null; }
+            finishCurrent("SPEECH_ENGINE_TIMEOUT");
+        };
+        main.postDelayed(initTimeout, 8000);
         try {
             engine = new TextToSpeech(getContext().getApplicationContext(), status -> main.post(() -> {
                 if (generation != engineGeneration || destroyed || engine == null) return;
+                clearInitTimeout();
                 initializing = false;
                 ready = status == TextToSpeech.SUCCESS;
                 if (!ready) { finishCurrent("SPEECH_ENGINE_UNAVAILABLE"); return; }
+                try { engine.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()); } catch (Exception ignored) {}
                 engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) { }
                     @Override public void onDone(String id) { main.post(() -> finishIfCurrent(id, null)); }
@@ -83,7 +95,7 @@ public class StudentSpeechPlugin extends Plugin {
                 speakCurrent();
             }));
         } catch (Exception e) {
-            initializing = false; ready = false; finishCurrent("SPEECH_ENGINE_UNAVAILABLE");
+            clearInitTimeout(); initializing = false; ready = false; finishCurrent("SPEECH_ENGINE_UNAVAILABLE");
         }
     }
 
@@ -130,7 +142,7 @@ public class StudentSpeechPlugin extends Plugin {
             engine.setPitch(1.0f);
             engine.setSpeechRate(req.rate);
             int started = engine.speak(req.text, TextToSpeech.QUEUE_FLUSH, null, req.id);
-            if (started != TextToSpeech.SUCCESS) finishIfCurrent(req.id, "SPEECH_ENGINE_ERROR");
+            if (started != TextToSpeech.SUCCESS) { finishIfCurrent(req.id, "SPEECH_ENGINE_ERROR"); return; }
             // If an engine never calls back, release the JS request rather than leave it stuck.
             clearTimeout();
             timeout = () -> { if (current != null && req.id.equals(current.id)) stopCurrent("SPEECH_TIMEOUT"); };
@@ -141,6 +153,7 @@ public class StudentSpeechPlugin extends Plugin {
     private void finishIfCurrent(String id, String error) {
         if (current != null && current.id.equals(id)) finishCurrent(error);
     }
+    private void clearInitTimeout() { if (initTimeout != null) { main.removeCallbacks(initTimeout); initTimeout = null; } }
     private void clearTimeout() { if (timeout != null) { main.removeCallbacks(timeout); timeout = null; } }
     private void finishCurrent(String error) {
         clearTimeout();
@@ -163,7 +176,7 @@ public class StudentSpeechPlugin extends Plugin {
     }
     private void releaseEngine() {
         stopCurrent("SPEECH_STOPPED");
-        engineGeneration++; ready = false; initializing = false;
+        engineGeneration++; ready = false; initializing = false; clearInitTimeout();
         if (engine != null) { engine.shutdown(); engine = null; }
     }
     @Override protected void handleOnPause() { main.post(() -> stopCurrent("SPEECH_STOPPED")); }

@@ -1,0 +1,46 @@
+/* Home shortcuts: stable per-feature jewel colors and a readable single tile
+   system for both Student themes. All interactions remain native buttons. */
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid{
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:12px;
+}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]{
+  --shortcut-top:#21566a;--shortcut-bottom:#103347;--shortcut-edge:#43829a;--shortcut-ink:#b9edff;
+  box-sizing:border-box;position:relative;isolation:isolate;min-width:0;width:100%;min-height:84px;height:auto;padding:8px 3px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  border:1px solid var(--shortcut-edge);border-radius:14px;
+  background:radial-gradient(ellipse at 80% 0%,#fff1 0%,transparent 65%),linear-gradient(155deg,var(--shortcut-top),var(--shortcut-bottom) 88%);
+  color:#fff;box-shadow:0 3px 7px #17374222,inset 0 1px 0 #ffffff20,inset 0 -1px 0 #0002;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=translation]{--shortcut-top:#175a74;--shortcut-bottom:#11334c;--shortcut-edge:#3c8ca9;--shortcut-ink:#c2edff}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=vocabulary]{--shortcut-top:#52377b;--shortcut-bottom:#30204f;--shortcut-edge:#8468b9;--shortcut-ink:#eadbff}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=placement]{--shortcut-top:#724a20;--shortcut-bottom:#4c2d13;--shortcut-edge:#c38c4b;--shortcut-ink:#ffe8b8}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=grammar]{--shortcut-top:#155e57;--shortcut-bottom:#123d38;--shortcut-edge:#4b988a;--shortcut-ink:#c6fff0}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=verbs]{--shortcut-top:#78384f;--shortcut-bottom:#4e2038;--shortcut-edge:#ba6887;--shortcut-ink:#ffdae8}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=skills]{--shortcut-top:#324b82;--shortcut-bottom:#232c57;--shortcut-edge:#6c87bd;--shortcut-ink:#dce6ff}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=file_reader]{--shortcut-top:#2c6451;--shortcut-bottom:#173d33;--shortcut-edge:#62a084;--shortcut-ink:#caf7dc}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=game_hub]{--shortcut-top:#854332;--shortcut-bottom:#50261f;--shortcut-edge:#b87760;--shortcut-ink:#ffe0cd}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=entertainment]{--shortcut-top:#615079;--shortcut-bottom:#392748;--shortcut-edge:#a184b5;--shortcut-ink:#f5e0ff}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=rooms]{--shortcut-top:#226176;--shortcut-bottom:#173e4e;--shortcut-edge:#589aaa;--shortcut-ink:#cef4fa}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>svg{
+  box-sizing:content-box;width:22px;height:22px;padding:6px;flex:0 0 auto;
+  color:var(--shortcut-ink);stroke-width:1.9;border-radius:11px;
+  background:#ffffff13;border:1px solid #ffffff23;box-shadow:inset 0 1px 0 #ffffff19;
+}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>span{
+  color:#fff;font-weight:700;font-size:12px;line-height:1.35;text-align:center;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:root[data-student-jewel][data-theme=dark] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]{box-shadow:0 3px 9px #0005,inset 0 1px 0 #ffffff20,inset 0 -1px 0 #0003}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]:active{filter:brightness(.88);transform:scale(.98)}
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]:focus-visible{outline:2px solid var(--student-accent);outline-offset:2px}
+@media(max-width:350px){
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid{gap:6px;padding:8px}
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]{min-height:80px;padding:7px 2px;border-radius:12px;gap:4px}
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>span{font-size:11px}
+}
+@media(max-width:295px){:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:760px){
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]{min-height:94px;gap:7px}
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>svg{width:25px;height:25px;padding:8px}
+  :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>span{font-size:14px}
+}

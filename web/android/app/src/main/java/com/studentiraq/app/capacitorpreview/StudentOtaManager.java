@@ -235,31 +235,54 @@ final class StudentOtaManager {
     private boolean reuseAsset(String path,File target,String hash,long size){
         try{return writeVerified(context.getAssets().open("public/"+path),target,hash,size);}catch(Exception e){return false;}
     }
+    /** A partial transfer is never installed or trusted until the complete SHA-256 matches. */
+    static boolean validContentRange(String value,long offset,long size){
+        return value!=null&&value.equals("bytes "+offset+"-"+(size-1)+"/"+size);
+    }
+    private static boolean matchesHash(File file,String hash,long size)throws Exception{
+        if(!file.isFile()||file.length()!=size)return false;
+        MessageDigest md=MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(file)){byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)md.update(b,0,n);}
+        return hex(md.digest()).equals(hash);
+    }
     private void download(String hash,long size,File target)throws Exception{
-        File cache=new File(objects,hash);
+        File cache=new File(objects,hash),partial=new File(objects,hash+".part");
         final long completed=downloadedBytes;
-        File temporary=new File(objects,hash+".tmp");
         for(int attempt=0;attempt<MAX_ATTEMPTS;attempt++){
             try{
-                HttpsURLConnection http=connect("objects/"+hash);
-                try{
-                    int code=response(http);
-                    if(code!=200)throw httpFailure(http,code,"asset");
-                    if(!writeVerified(networkInput(http),temporary,hash,size,received->downloadedBytes=completed+received))
-                        throw new SecurityException("Update file checksum does not match");
-                    if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
-                    if(!temporary.renameTo(cache))throw new IOException("cache install failed");
-                    if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
-                    cache.setLastModified(System.currentTimeMillis());
-                    downloadedBytes=completed+size;
-                    return;
-                }finally{http.disconnect();temporary.delete();}
+                if(partial.length()>size)partial.delete();
+                if(!matchesHash(partial,hash,size)){
+                    if(partial.length()==size)partial.delete();
+                    long offset=partial.isFile()?partial.length():0;
+                    downloadedBytes=completed+offset;
+                    HttpsURLConnection http=connect("objects/"+hash);
+                    try{
+                        if(offset>0)http.setRequestProperty("Range","bytes="+offset+"-");
+                        int code=response(http);
+                        if(code==206){
+                            if(offset<=0||!validContentRange(http.getHeaderField("Content-Range"),offset,size)){partial.delete();throw new RetryableFailure("invalid range",0,null);}
+                        }else if(code==200){offset=0;}
+                        else if(code==416&&offset>0){partial.delete();throw new RetryableFailure("range unavailable",0,null);}
+                        else throw httpFailure(http,code,"asset");
+                        long received=offset;downloadedBytes=completed+received;
+                        try(InputStream in=networkInput(http);FileOutputStream out=new FileOutputStream(partial,offset>0)){
+                            byte[] buffer=new byte[32768];int n;
+                            while((n=in.read(buffer))!=-1){received+=n;if(received>size||received>MAX_FILE)throw new SecurityException("asset size mismatch");out.write(buffer,0,n);downloadedBytes=completed+received;}
+                            out.getFD().sync();
+                        }
+                        if(received!=size)throw new RetryableFailure("asset truncated",0,null);
+                    }finally{http.disconnect();}
+                }
+                if(!matchesHash(partial,hash,size))throw new SecurityException("Update file checksum does not match");
+                if(cache.exists()&&!cache.delete())throw new IOException("cache unavailable");
+                if(!partial.renameTo(cache))throw new IOException("cache install failed");
+                if(!copyVerified(cache,target,hash,size))throw new SecurityException("Update file copy failed");
+                cache.setLastModified(System.currentTimeMillis());downloadedBytes=completed+size;return;
             }catch(RetryableFailure e){
-                // Only this incomplete transfer is discarded; verified objects stay reusable.
-                temporary.delete();
-                downloadedBytes=completed;
+                // Keep incomplete object bytes for the next range request; they are never executable.
+                downloadedBytes=completed+Math.min(partial.length(),size);
                 waitToRetry(attempt,e);
-            }
+            }catch(SecurityException e){partial.delete();downloadedBytes=completed;throw e;}
         }
         throw new IOException("asset retry exhausted");
     }

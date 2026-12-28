@@ -1,0 +1,116 @@
+/* Grouped navigational lists. Explicitly avoid home feature tiles, product
+   cards, message bubbles, search result cards, and all action handlers. */
+:root[data-student-jewel][data-theme]{
+ --sl-panel:var(--j-panel,var(--surface,#fff));
+ --sl-text:var(--student-text,var(--text,#172c34));
+ --sl-muted:var(--student-muted,var(--muted,#526b74));
+ --sl-line:var(--j-line,var(--line,#c7d8dd));
+ --sl-accent:var(--j-accent,var(--student-accent,#975408));
+ --sl-hover:var(--j-accent-soft,#fff0d9);
+ --sl-danger:var(--j-danger,#aa2639);
+ --sl-danger-soft:var(--j-danger-soft,#ffebee);
+ --sl-radius:17px;
+}
+/* Main navigation: one group and a separate logout action. */
+:root[data-student-jewel][data-theme] .nl-rows{
+ display:grid;gap:12px;padding:12px 14px;direction:rtl;
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list,.os-page .os-card,.ss-page .ss-card,.ad-sidebar nav){
+ min-width:0;width:100%;box-sizing:border-box;
+ background:var(--sl-panel);color:var(--sl-text);
+ border:1px solid var(--sl-line);border-radius:var(--sl-radius);
+ overflow:hidden;gap:0;
+}
+:root[data-student-jewel][data-theme] .student-menu-list{display:grid}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button,.os-page .os-card>.os-row,.ss-page .ss-card>.ss-row,.ss-page .ss-card>.ss-member-row,.ad-sidebar nav>button){
+ position:relative;display:flex;align-items:center;gap:12px;justify-content:flex-start;
+ width:100%;min-width:0;min-height:53px;
+ margin:0;padding:9px 12px;box-sizing:border-box;
+ border:0;border-bottom:1px solid var(--sl-line);border-radius:0;
+ color:var(--sl-text);background:transparent;
+ font:inherit;font-size:14px;font-weight:600;line-height:1.4;
+ text-align:start;direction:rtl;
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button,.os-page .os-card>.os-row,.ss-page .ss-card>.ss-row,.ss-page .ss-card>.ss-member-row,.ad-sidebar nav>button):last-child{border-bottom:0}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button,.os-page .os-card>button.os-row,.ss-page .ss-card>button.ss-row,.ss-page .ss-card>button.ss-member-row,.ad-sidebar nav>button):not(:disabled):active{
+ background:var(--sl-hover);
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button,.os-page .os-card>button.os-row,.ss-page .ss-card>button.ss-row,.ss-page .ss-card>button.ss-member-row,.ad-sidebar nav>button):focus-visible{
+ outline:2px solid var(--sl-accent);outline-offset:-2px;
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button strong,.os-row-text strong,.ss-row-label,.ad-sidebar nav>button span){
+ flex:1;min-width:0;font-size:14px;font-weight:650;overflow-wrap:anywhere;
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button i,.os-page .os-icon,.ss-page .ss-row-icon){
+ width:29px;height:29px;flex:0 0 29px;padding:0;display:grid;place-items:center;
+ border-radius:8px;background:transparent;color:var(--sl-accent);
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button i,.os-page .os-icon,.ss-page .ss-row-icon)>svg,
+:root[data-student-jewel][data-theme] :is(.ss-page .ss-row>svg:first-child,.ad-sidebar nav>button>svg:first-child){
+ width:21px;height:21px;flex:0 0 21px;color:var(--sl-accent);stroke-width:1.9;
+}
+:root[data-student-jewel][data-theme] :is(.student-menu-list>button>svg:last-child,.os-page .os-chevron,.ss-page .ss-chevron){
+ width:17px;height:17px;color:var(--sl-muted);flex:0 0 17px;
+}
+/* Settings retains its actual category labels, switch controls and account data. */
+:root[data-student-jewel][data-theme] .os-page{background:transparent;padding:9px 12px 28px}
+:root[data-student-jewel][data-theme] .os-group{margin-bottom:14px}
+:root[data-student-jewel][data-theme] .os-group h2{font-size:12px;margin:0 8px 6px;color:var(--sl-muted)}
+:root[data-student-jewel][data-theme] .os-row-text small{color:var(--sl-muted);font-size:11px;font-weight:400}
+:root[data-student-jewel][data-theme] .os-theme-card{padding:0}
+:root[data-student-jewel][data-theme] .os-theme-options{display:grid;grid-template-columns:1fr;gap:0}
+:root[data-student-jewel][data-theme] .os-theme-options>button{
+ display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:8px 14px;
+ min-height:47px;border:0;border-bottom:1px solid var(--sl-line);border-radius:0;
+ background:transparent;color:var(--sl-text);text-align:start;
+ font-size:14px;font-weight:600;direction:rtl;
+}
+:root[data-student-jewel][data-theme] .os-theme-options>button:last-child{border-bottom:0}
+:root[data-student-jewel][data-theme] .os-theme-options>button>svg:first-child{flex:0 0 21px;color:var(--sl-accent)}
+:root[data-student-jewel][data-theme] .os-theme-options>button>span{flex:1;min-width:0}
+:root[data-student-jewel][data-theme] .os-theme-options>button.selected{background:var(--sl-hover);color:var(--sl-accent);border-color:var(--sl-line)}
+:root[data-student-jewel][data-theme] .os-theme-options .os-theme-check{position:static;flex:0 0 17px;width:17px;height:17px;color:var(--sl-accent)}
+/* Logout remains separate and clearly destructive; no new confirmation logic. */
+:root[data-student-jewel][data-theme] :is(.nl-rows .student-menu-logout,.os-page .os-card:has(>.os-danger:only-child)){
+ border:1px solid var(--sl-danger);
+ border-radius:var(--sl-radius);
+ color:var(--sl-danger);
+ background:var(--sl-danger-soft);
+}
+:root[data-student-jewel][data-theme] .nl-rows .student-menu-logout{
+ display:flex;align-items:center;gap:12px;justify-content:center;min-height:50px;
+ width:100%;padding:9px 12px;font-size:14px;color:var(--sl-danger);box-sizing:border-box;
+}
+:root[data-student-jewel][data-theme] .nl-rows .student-menu-logout strong{flex:none}
+:root[data-student-jewel][data-theme] :is(.os-page .os-card>.os-danger,.os-page .os-card>.os-danger .os-icon,.os-page .os-card>.os-danger .os-chevron){
+ color:var(--sl-danger);background:transparent;
+}
+/* Messaging settings and member management: preserve the current grouped list
+   and values; never target the live chat stream or its composer. */
+:root[data-student-jewel][data-theme] .ss-page .ss-card>.ss-member-row{font-weight:500}
+:root[data-student-jewel][data-theme] .ss-page .ss-row-value{max-width:42%;overflow:hidden;text-overflow:ellipsis;color:var(--sl-muted);font-size:12px}
+:root[data-student-jewel][data-theme] .ss-page .ss-row.ss-danger{color:var(--sl-danger);background:var(--sl-danger-soft)}
+:root[data-student-jewel][data-theme] .ss-page .ss-row.ss-danger>svg{color:var(--sl-danger)}
+/* Admin section navigation switches from tiled cells to vertical rows.
+   Bound only the mobile admin navigation, so the actual selected section and
+   its tables remain readily available beneath the list. */
+:root[data-student-jewel][data-theme] .ad-sidebar nav{
+ display:flex;flex-direction:column;overflow:auto;scrollbar-width:thin;
+ scrollbar-color:var(--sl-line) transparent;overscroll-behavior:contain;
+}
+:root[data-student-jewel][data-theme] .ad-sidebar nav>button{flex:0 0 auto;white-space:normal;min-height:50px}
+:root[data-student-jewel][data-theme] .ad-sidebar nav>button.active{background:var(--sl-hover);color:var(--sl-accent)}
+:root[data-student-jewel][data-theme] .ad-sidebar nav>button i{display:none}
+:root[data-student-jewel][data-theme] .ad-sidebar nav>button::after{
+ content:"";width:7px;height:7px;border-left:1.7px solid var(--sl-muted);
+ border-bottom:1.7px solid var(--sl-muted);transform:rotate(45deg);flex:0 0 auto;margin-inline-start:2px;margin-inline-end:3px;
+}
+:root[data-student-jewel][data-theme] .ad-sidebar nav>button.active::after{border-color:var(--sl-accent)}
+:root[data-student-jewel][data-theme] .ad-queue .ad-queue-row{border-color:var(--sl-line);min-height:52px}
+@media(max-width:780px){
+ :root[data-student-jewel][data-theme] .ad-sidebar nav{max-height:min(35dvh,280px)}
+}
+@media(max-width:350px){
+ :root[data-student-jewel][data-theme] :is(.student-menu-list>button,.os-page .os-card>.os-row,.ss-page .ss-card>.ss-row,.ad-sidebar nav>button){padding-inline:9px;gap:8px}
+ :root[data-student-jewel][data-theme] .nl-rows{padding-inline:10px}
+}

@@ -4,13 +4,17 @@ import App from './StagingApp'
 import OriginalAccountPreview from './OriginalAccountPreview'
 import ReleaseRecoveryGate from './ReleaseRecoveryGate'
 import RequiredOtaGate from './RequiredOtaGate'
-import ApkUpdatePanel from './ApkUpdatePanel'
+import RequiredApkGate from './RequiredApkGate'
 import {startTranslationWarmup} from './originalTranslation'
 import './styles.css'
 import './native-lab.css'
 import './stage-theme.css'
 import './mobile-shell.css'
 import './student-jewel-theme.css'
+import './student-popups.css'
+import './student-list-menus.css'
+import './student-home-jewel.css'
+import './student-jewel-sections.css'
 import {initializeMobile,markMobileReady,isStudentRelease} from './mobileRuntime'
 import {applyStoredTheme} from './originalSettingsApi'
 
@@ -36,8 +40,8 @@ class StartupBoundary extends Component<{ children: ReactNode }, { failed: boole
   }
 }
 
-function ReadyStudentContent(){useEffect(()=>{startTranslationWarmup()},[]);return <><OriginalAccountPreview onBack={()=>{}}/><ApkUpdatePanel automatic/></>}
-function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><RequiredOtaGate><ReadyStudentContent/></RequiredOtaGate></ReleaseRecoveryGate>:<App/>}
+function ReadyStudentContent(){useEffect(()=>{startTranslationWarmup()},[]);return <OriginalAccountPreview onBack={()=>{}}/>}
+function HealthyApp(){useEffect(()=>{const timer=window.setTimeout(()=>void markMobileReady(),1800);return()=>clearTimeout(timer)},[]);return isStudentRelease?<ReleaseRecoveryGate><RequiredOtaGate><RequiredApkGate><ReadyStudentContent/></RequiredApkGate></RequiredOtaGate></ReleaseRecoveryGate>:<App/>}
 document.documentElement.dataset.studentJewel='on'
 applyStoredTheme()
 void initializeMobile()

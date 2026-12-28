@@ -1,0 +1,256 @@
+/* Shared Student popup language: only explicit menu/dialog classes are targeted.
+ * Preserve all component-specific handlers, z-indices, and full-page viewers.
+ * Header and body can scroll on short screens; leave a real system-bar budget.
+ */
+:root[data-student-jewel][data-theme]{
+ --sp-panel:var(--j-panel,var(--surface,#fff));
+ --sp-text:var(--student-text,var(--text,#172c34));
+ --sp-line:var(--j-line,var(--line,#c7d8dd));
+ --sp-muted:var(--student-muted,var(--muted,#526b74));
+ --sp-accent:var(--j-accent,var(--student-accent,#975408));
+ --sp-accent-soft:var(--j-accent-soft,#fff0d9);
+ --sp-danger:var(--j-danger,#aa2639);
+ --sp-danger-soft:var(--j-danger-soft,#ffebee);
+ --sp-shadow:0 20px 60px #10202740,0 3px 10px #10202718;
+ --sp-overlay:#11232b63;
+ --sp-top:max(12px,env(safe-area-inset-top,0px));
+ --sp-bottom:max(12px,env(safe-area-inset-bottom,0px));
+ --sp-width:min(100%,460px);
+ --sp-height:calc(var(--student-visible-height,100dvh) - var(--sp-top) - var(--sp-bottom));
+}
+:root[data-student-jewel][data-theme=dark]{
+ --sp-overlay:#040b10a0;
+ --sp-shadow:0 22px 60px #0009,0 2px 10px #0005;
+}
+:root[data-student-jewel][data-theme]:has(.student-native-shell),
+:root[data-student-jewel][data-theme] .student-native-shell{
+ --sp-top:max(38px,env(safe-area-inset-top,0px));
+ --sp-bottom:max(44px,env(safe-area-inset-bottom,0px));
+ --sp-height:calc(var(--student-visible-height,100dvh) - var(--sp-top) - var(--sp-bottom));
+}
+:root[data-student-jewel][data-theme].keyboard-open:has(.student-native-shell),
+:root[data-student-jewel][data-theme].keyboard-open .student-native-shell{
+ --sp-bottom:max(8px,env(safe-area-inset-bottom,0px));
+ --sp-height:calc(var(--student-visible-height,100dvh) - var(--sp-top) - var(--sp-bottom));
+}
+/* Center the actual HTML popup, not media/full-screen panels, and keep their
+   original stacking levels so related dialogs and Android back handlers work. */
+:root[data-student-jewel][data-theme] :is(.vr-dialog,.ss-action-overlay,.dm-action-overlay,.co-overlay,.ca-overlay,.os-modal,.tr-backdrop,.native-dialog-backdrop,.room-gift-backdrop,.pf-follow-overlay,.er-share-overlay,.er-rules-overlay){
+ box-sizing:border-box;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ padding:var(--sp-top) 14px var(--sp-bottom);
+ background:var(--sp-overlay);
+ backdrop-filter:none;
+ overscroll-behavior:contain;
+}
+:root[data-student-jewel][data-theme] .sc-backdrop:has(>.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)){
+ box-sizing:border-box;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ padding:var(--sp-top) 14px var(--sp-bottom);
+ background:var(--sp-overlay);
+}
+:root[data-student-jewel][data-theme]:has(.student-native-shell) :is(.vr-dialog,.ss-action-overlay,.dm-action-overlay,.co-overlay,.ca-overlay,.os-modal,.tr-backdrop,.native-dialog-backdrop,.room-gift-backdrop,.pf-follow-overlay,.er-share-overlay),
+:root[data-student-jewel][data-theme]:has(.student-native-shell) .sc-backdrop:has(>.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)){
+ bottom:auto;
+ height:var(--student-visible-height,100dvh);
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form,.vr-dialog>section,.ss-action-sheet,.co-sheet,.ca-dialog,.os-dialog,.tr-sheet,.native-dialog,.room-gift-sheet,.pf-follow-panel,.er-share-sheet,.er-rules-card,.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)){
+ width:var(--sp-width);
+ max-width:100%;
+ max-height:var(--sp-height);
+ margin:0;
+ border:1px solid var(--sp-line);
+ border-radius:22px;
+ color:var(--sp-text);
+ background:var(--sp-panel);
+ box-shadow:var(--sp-shadow);
+ box-sizing:border-box;
+ direction:rtl;
+ overscroll-behavior:contain;
+ scrollbar-width:thin;
+ scrollbar-color:var(--sp-line) transparent;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form,.vr-dialog>section,.ss-action-sheet,.ca-dialog,.os-dialog,.tr-sheet,.native-dialog,.room-gift-sheet,.er-rules-card,.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)){
+ overflow:auto;
+ padding:12px;
+}
+:root[data-student-jewel][data-theme] :is(.co-sheet,.pf-follow-panel,.er-share-sheet){
+ overflow:hidden;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>section,.vr-dialog>form){gap:0}
+:root[data-student-jewel][data-theme] .vr-dialog>form>*:not(header):not(.vr-action){margin-block-start:10px}
+:root[data-student-jewel][data-theme] .vr-dialog>section>p{margin:10px 4px;line-height:1.55;color:var(--sp-muted)}
+/* Existing title/X headers, plus reusable title used in the message menu. */
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>header,.vr-dialog>section>header,.ss-action-sheet>header,.co-sheet>header,.tr-sheet>header,.room-gift-sheet>header,.pf-follow-panel>header,.er-share-sheet>header,.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)>header,.student-popup-heading){
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:10px;
+ min-height:48px;
+ border-bottom:1px solid var(--sp-line);
+ padding:6px 8px 12px;
+ color:var(--sp-text);
+ background:var(--sp-panel);
+ box-sizing:border-box;
+ direction:rtl;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>header,.vr-dialog>section>header,.ss-action-sheet>header,.room-gift-sheet>header,.student-popup-heading){
+ position:sticky;
+ top:0;
+ z-index:2;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog header h3,.room-gift-sheet header h3,.ss-action-sheet header strong,.co-sheet header strong,.tr-sheet header strong,.student-popup-heading strong){
+ margin:0;
+ min-width:0;
+ color:var(--sp-text);
+ font-size:16px;
+ font-weight:750;
+ line-height:1.4;
+ overflow-wrap:anywhere;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog header,.ss-action-sheet header,.co-sheet header,.tr-sheet header,.room-gift-sheet header,.pf-follow-panel>header,.er-share-sheet>header,.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)>header,.student-popup-heading) button:is([aria-label="إغلاق"],[aria-label="إلغاء"]){
+ display:grid;
+ place-items:center;
+ padding:0;
+ width:38px;
+ height:38px;
+ min-width:38px;
+ min-height:38px;
+ flex:0 0 38px;
+ border:1px solid var(--sp-line);
+ border-radius:12px;
+ color:var(--sp-muted);
+ background:var(--j-input,var(--surface-2,#f4f8f8));
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog header,.ss-action-sheet header,.co-sheet header,.tr-sheet header,.room-gift-sheet header,.pf-follow-panel>header,.er-share-sheet>header,.sc-dialog:not(.sc-dialog-full):not(.sc-create-dialog)>header,.student-popup-heading) button:is([aria-label="إغلاق"],[aria-label="إلغاء"]) svg{
+ width:20px;height:20px;stroke-width:2.2;
+}
+/* Real selectable rows: icons on the right, natural RTL text, separators. */
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>.vr-action,.vr-dialog>section>.vr-action,.vr-dialog>section>.vr-member,.ss-action-sheet>button,.dm-action-menu>button,.dm-options>button,.student-popup-row){
+ display:flex;
+ align-items:center;
+ justify-content:flex-start;
+ flex-direction:row;
+ gap:12px;
+ width:100%;
+ min-height:48px;
+ padding:10px 11px;
+ margin:0;
+ border:0;
+ border-bottom:1px solid var(--sp-line);
+ border-radius:0;
+ background:transparent;
+ color:var(--sp-text);
+ font:inherit;
+ font-size:14px;
+ font-weight:650;
+ text-align:start;
+ line-height:1.45;
+ box-sizing:border-box;
+ touch-action:manipulation;
+ direction:rtl;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>.vr-action,.vr-dialog>section>.vr-action,.vr-dialog>section>.vr-member,.ss-action-sheet>button,.dm-action-menu>button,.dm-options>button,.student-popup-row)>svg{
+ color:var(--sp-accent);
+ width:21px;height:21px;flex:0 0 21px;stroke-width:1.9;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>.vr-action,.vr-dialog>section>.vr-action,.vr-dialog>section>.vr-member,.ss-action-sheet>button,.dm-action-menu>button,.dm-options>button,.student-popup-row):last-child{border-bottom:0}
+:root[data-student-jewel][data-theme] :is(.vr-dialog>form>.vr-action,.vr-dialog>section>.vr-action,.vr-dialog>section>.vr-member,.ss-action-sheet>button,.dm-action-menu>button,.dm-options>button,.student-popup-row):not(:disabled):active{
+ background:var(--sp-accent-soft);
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog,.ss-action-sheet,.dm-action-menu,.dm-options,.student-popup-heading) button:focus-visible{
+ outline:2px solid var(--sp-accent);outline-offset:-2px;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog .vr-danger,.ss-action-sheet .ss-danger,.dm-action-menu .dm-report,.dm-options .dm-report,.student-popup-row.student-popup-danger){
+ color:var(--sp-danger)!important;
+ background:var(--sp-danger-soft);
+ border-radius:10px;
+}
+:root[data-student-jewel][data-theme] :is(.vr-dialog .vr-danger,.ss-action-sheet .ss-danger,.dm-action-menu .dm-report,.dm-options .dm-report,.student-popup-row.student-popup-danger)>svg{
+ color:inherit;
+}
+:root[data-student-jewel][data-theme] .vr-dialog label{
+ color:var(--sp-muted);
+}
+:root[data-student-jewel][data-theme] .vr-dialog input:not([type=checkbox]):not([type=file]){
+ border-color:var(--sp-line);background:var(--j-input);color:var(--sp-text);
+}
+:root[data-student-jewel][data-theme] .vr-dialog .vr-primary{
+ background:var(--j-primary);color:var(--j-on-primary);
+}
+/* Message options retain reactions and actions, in one centered card.
+ * The existing positioning observer may still run, but cannot anchor the
+ * sheet offscreen. One scroll viewport fits reactions, title, and all rows.
+ */
+:root[data-student-jewel][data-theme] .dm-menu-position{
+ position:relative;
+ inset:auto!important;
+ display:flex;
+ flex-direction:column;
+ align-items:stretch;
+ gap:0;
+ width:var(--sp-width);
+ max-width:100%;
+ max-height:var(--sp-height);
+ padding:10px;
+ margin:0;
+ background:var(--sp-panel);
+ color:var(--sp-text);
+ border:1px solid var(--sp-line);
+ border-radius:22px;
+ box-shadow:var(--sp-shadow);
+ box-sizing:border-box;
+ overflow:auto;
+ scroll-padding-top:55px;
+ overscroll-behavior:contain;
+ scrollbar-width:thin;
+ scrollbar-color:var(--sp-line) transparent;
+ transition:none;
+}
+:root[data-student-jewel][data-theme] :is(.dm-action-menu,.dm-action-menu.context-mine){
+ width:100%;
+ max-width:100%;
+ margin:0;
+ padding:0;
+ background:transparent;
+ box-shadow:none;
+ border-radius:0;
+ display:grid;
+ overflow:visible;
+}
+:root[data-student-jewel][data-theme] .dm-action-date{
+ text-align:start;
+ color:var(--sp-muted);
+ font-size:11px;
+ padding:6px 11px;
+}
+:root[data-student-jewel][data-theme] .dm-reaction-bar{
+ border:1px solid var(--sp-line);
+ background:var(--j-input);
+ border-radius:14px;
+ margin:10px 0 2px;
+ min-height:44px;
+ padding:3px 4px;
+ box-shadow:none;
+}
+:root[data-student-jewel][data-theme] .dm-reaction-bar .dm-extra-reactions{border-color:var(--sp-line)}
+:root[data-student-jewel][data-theme] .dm-reaction-bar button{font-size:20px;min-width:30px;min-height:34px}
+/* Themed gift sheet, admin forms and shared confirmation surfaces keep their own
+   interactive controls; only panel/header presentation changes. */
+:root[data-student-jewel][data-theme] .room-gift-sheet header small{color:var(--sp-muted)}
+:root[data-student-jewel][data-theme] .ca-dialog{--ad-card:var(--sp-panel);--ad-muted:var(--sp-muted);--ad-line:var(--sp-line)}
+:root[data-student-jewel][data-theme] :is(.ca-dialog h3,.native-dialog h2,.os-dialog h3){color:var(--sp-text);font-size:16px}
+:root[data-student-jewel][data-theme] :is(.er-shell .erc-panel,.er-shell .erl-panel){
+ border-color:var(--sp-line);
+ background:var(--sp-panel);
+ color:var(--sp-text);
+}
+@media(max-width:360px){
+ :root[data-student-jewel][data-theme] :is(.vr-dialog,.ss-action-overlay,.dm-action-overlay,.co-overlay,.ca-overlay,.os-modal,.tr-backdrop,.native-dialog-backdrop,.room-gift-backdrop,.pf-follow-overlay,.er-share-overlay,.er-rules-overlay){padding-inline:10px}
+ :root[data-student-jewel][data-theme] .dm-menu-position{padding:8px}
+ :root[data-student-jewel][data-theme] :is(.vr-dialog>form,.vr-dialog>section,.ss-action-sheet,.ca-dialog,.os-dialog,.tr-sheet,.native-dialog,.room-gift-sheet){padding:10px}
+}
