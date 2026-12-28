@@ -17,6 +17,8 @@ import React from 'react'
 export const calls=[]
 const rows=[0,1,2,3].map(i=>({id:'reel'+i,title:'Title '+i,description:'desc',display_name:'name',user_id:i===0?'me':'peer',likes_count:0,liked:false,width:576,height:1024}))
 export const feedReels=async()=>rows.slice(),getReel=async()=>null
+export const smartFeedReels=async(seed,snapshot,before,signal)=>{calls.push(['smart_feed',seed,snapshot,before]);return{rows:rows.slice(),snapshot:'2026-12-28T00:00:00Z'}}
+export const markReelSeen=async(id,signal)=>{calls.push(['seen',id]);return true}
 export const viewReel=async(id,signal)=>{calls.push(['view',id]);signal.addEventListener('abort',()=>calls.push(['abort',id]));return {video_url:'https://ik.imagekit.io/test/'+id+'.mp4',thumbnail_url:'https://ik.imagekit.io/test/'+id+'.jpg'}}
 export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true
 export const inspectVideo=async()=>({thumbnail:new Blob([])}),uploadReel=async(file,thumb,title,description,key,signal,onProgress)=>{calls.push(['upload',title,description]);onProgress(100);return {state:'ready'}},reelError=()=> 'error',MAX_VIDEO_BYTES=20971520
@@ -34,12 +36,25 @@ const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10
 const root=createRoot(document.getElementById('root'));const notice=()=>{}
 const tick=()=>new Promise(r=>setTimeout(r,10))
 try{
- await act(async()=>{root.render(h(App,{uid:'me',notice,commentsEnabled:true,allowMessages:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
+ await act(async()=>{root.render(h(App,{uid:'me',notice,commentsEnabled:true,allowMessages:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
  assert.equal(document.querySelectorAll('video').length,2)
  assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
  await act(async()=>{io.cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="0"]')}]);await tick()})
  assert(plays>0)
+ assert(calls.some(x=>x[0]==='smart_feed'))
+ const video=document.querySelector('video')
+ Object.defineProperty(video,'paused',{value:false,configurable:true})
+ Object.defineProperty(video,'duration',{value:8,configurable:true})
+ video.currentTime=1
+ await act(async()=>{video.dispatchEvent(new dom.window.Event('timeupdate',{bubbles:true}));await tick()})
+ assert(!calls.some(x=>x[0]==='seen'))
+ video.currentTime=2.5
+ await act(async()=>{video.dispatchEvent(new dom.window.Event('timeupdate',{bubbles:true}));await tick()})
+ assert.deepEqual(calls.filter(x=>x[0]==='seen'),[['seen','reel0']])
+ await act(async()=>{video.dispatchEvent(new dom.window.Event('timeupdate',{bubbles:true}));await tick()})
+ assert.equal(calls.filter(x=>x[0]==='seen').length,1)
+ 
  const pauseAt=pauses
  await act(async()=>{document.querySelector('button[aria-label="التعليقات"]').click();await tick()});assert(document.querySelector('#test-comments'));assert(pauses>pauseAt)
  await act(async()=>{document.querySelector('#test-comments button').click();await tick()});assert(!document.querySelector('#test-comments'));assert.equal(document.querySelector('button[aria-label="التعليقات"] small').textContent,'3')
