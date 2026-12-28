@@ -6,6 +6,8 @@ const {JSDOM}=await import(process.env.STUDENT_JSDOM?pathToFileURL(process.env.S
 const dom=new JSDOM('<div id="root"></div>',{url:'https://localhost',pretendToBeVisual:true})
 for(const k of ['window','document','navigator','HTMLElement','Event','MouseEvent','InputEvent'])Object.defineProperty(globalThis,k,{value:k==='window'?dom.window:dom.window[k],configurable:true})
 globalThis.IS_REACT_ACT_ENVIRONMENT=true
+globalThis.confirm=()=>true
+window.confirm=()=>true
 const proto=dom.window.HTMLMediaElement.prototype
 let plays=0,pauses=0;proto.play=function(){plays++;return Promise.resolve()};proto.pause=function(){pauses++};proto.load=function(){}
 const ios=[];globalThis.IntersectionObserver=class{constructor(cb,options){this.cb=cb;this.options=options;this.nodes=[];ios.push(this)}observe(n){this.nodes.push(n)}disconnect(){}}
@@ -20,7 +22,7 @@ export const feedReels=async()=>rows.slice(),getReel=async()=>null
 export const smartFeedReels=async(seed,snapshot,before,signal)=>{calls.push(['smart_feed',seed,snapshot,before]);return{rows:rows.slice(),snapshot:'2026-12-28T00:00:00Z'}}
 export const markReelSeen=async(id,signal)=>{calls.push(['seen',id]);return true}
 export const viewReel=async(id,signal)=>{calls.push(['view',id]);signal.addEventListener('abort',()=>calls.push(['abort',id]));return {video_url:'https://ik.imagekit.io/test/'+id+'.mp4',thumbnail_url:'https://ik.imagekit.io/test/'+id+'.jpg'}}
-export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true
+export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true,reportReelNudity=async id=>{calls.push(['nudity',id]);return true}
 export const inspectVideo=async()=>({thumbnail:new Blob([])}),uploadReel=async(file,thumb,title,description,key,signal,onProgress)=>{calls.push(['upload',title,description]);onProgress(100);return {state:'ready'}},reelError=()=> 'error',MAX_VIDEO_BYTES=20971520
 export const useCosmeticNames=()=>({}),AccountName=p=>React.createElement('span',null,p.name),CosmeticFrame=p=>p.children,ChromeAvatar=p=>React.createElement('span',null,p.name),imageUrl=s=>s||'';
 export function ReelLikers(p){return React.createElement('div',{id:'test-likers'},React.createElement('button',{onClick:p.onClose},'Close likers'))}
@@ -37,7 +39,7 @@ const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10
 const root=createRoot(document.getElementById('root'));const notice=()=>{}
 const tick=()=>new Promise(r=>setTimeout(r,10))
 try{
- await act(async()=>{root.render(h(App,{uid:'me',notice,onQueueUpload:d=>{calls.push(['upload',d.title,d.description]);return true},commentsEnabled:true,allowMessages:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
+ await act(async()=>{root.render(h(App,{uid:'me',notice,onQueueUpload:d=>{calls.push(['upload',d.title,d.description]);return true},commentsEnabled:true,allowMessages:true,nudityReportEnabled:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
  assert.equal(document.querySelectorAll('video').length,2)
  assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
@@ -76,6 +78,10 @@ try{
  await act(async()=>{ios.at(-1).cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="2"]')}]);await tick()});await act(tick)
  assert.deepEqual([...document.querySelectorAll('video')].map(v=>v.src),['https://ik.imagekit.io/test/reel2.mp4','https://ik.imagekit.io/test/reel3.mp4'])
  assert(calls.some(x=>x[0]==='abort'&&x[1]==='reel0'))
+ await act(async()=>{document.querySelector('button[aria-label="المزيد"]').click();await tick()})
+ await act(async()=>{document.querySelector('button[aria-label="الإبلاغ"]').click();await tick()})
+ assert(document.querySelector('.er-nudity-report'))
+ await act(async()=>{document.querySelector('.er-nudity-report button').click();await tick()});assert(calls.some(x=>x[0]==='nudity'&&x[1]==='reel2'));assert(!document.querySelector('.er-report'))
  await act(async()=>{conn.effectiveType='2g';conn.downlink=.2;conn.dispatchEvent(new dom.window.Event('change'));await tick()});assert.equal(document.querySelectorAll('video').length,1);assert.equal(document.querySelector('video').preload,'metadata')
  await act(async()=>{document.querySelector('button[aria-label="إضافة ريل"]').click();await tick()})
  assert(document.querySelector('.er-rules-card'));assert(!document.querySelector('input[type=file]'))

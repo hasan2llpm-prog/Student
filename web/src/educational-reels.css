@@ -67,3 +67,4 @@
 .er-like-group{display:flex;flex-direction:column;align-items:center;gap:0}
 .er-actions .er-like-group>button:first-child{min-height:40px;padding-bottom:0}
 .er-actions .er-likers-count{font-size:12px;font-weight:750;min-height:24px;height:24px;padding:0 5px;border:0;line-height:1}
+.er-nudity-report{display:grid;gap:6px;padding:8px;border:1px solid #ff878855;border-radius:13px;background:#661b2d55}.er-nudity-report button{color:#ffe6e6!important;background:#b32642!important;font-weight:700;min-height:44px}.er-nudity-report small{font-size:12px;color:#ffdfe0;text-align:center}

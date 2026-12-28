@@ -65,8 +65,9 @@ Deno.serve(async(req)=>{
    const result=await rpc("student_reel_v2_ik_finalize",{...base,p_width:info.width,p_height:info.height,p_duration_seconds:info.duration,p_video_bytes:video.length,p_thumbnail_bytes:Number(row.thumbnail_bytes)});
    return response({id:result.id,state:"ready"})
   }
-  if(body.action==="view"){
-   const row=await rpc("student_reel_v2_read_info",base),expires=300;if(!row)return response({error:"reel_not_found"},404);
+  if(body.action==="view"||body.action==="admin_view"){
+   // The review RPC checks the authenticated actor and only exposes a held reel to authorized moderators.
+   const row=await rpc(body.action==="admin_view"?"student_reel_v2_review_media":"student_reel_v2_read_info",base),expires=body.action==="admin_view"?120:90;if(!row)return response({error:"reel_not_found"},404);
    return response({video_url:await signedRead(config,folder(row.id)+"/video.mp4",Date.now(),expires),thumbnail_url:await signedRead(config,folder(row.id)+"/thumb.jpg",Date.now(),expires),expires_at:new Date(Date.now()+expires*1000).toISOString()})
   }
   if(body.action==="delete"){await rpc("student_reel_v2_remove",base);return response({ok:true})}

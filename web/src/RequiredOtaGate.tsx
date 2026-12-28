@@ -7,6 +7,8 @@ import './required-ota-gate.css'
 type OtaState=UpdateProgress&{sequence:number;pending:number;running:boolean}
 type GateMode='checking'|'ready'|'retry'|'open'
 const COOLDOWN_MS=65000
+const MAX_GATE_WAIT_MS=12000
+const RESUME_SIGNED_SEQUENCE=2147483708 // signed OTA 67 or newer
 let bootCheck:Promise<{mode:GateMode;state:OtaState|null;retryAt:number}>|null=null
 let lastAttempt=0,lastVerifiedCurrent=0
 // Only the installed native updater verifies the signed release and decides what
@@ -35,10 +37,29 @@ function startupCheck(){
  return bootCheck
 }
 
+// Keep the current verified interface usable if the network/native downloader
+// stalls. A fully staged update still shows the native restart prompt.
+async function boundedStartupCheck(){
+ let timer:ReturnType<typeof setTimeout>|undefined
+ const timeout=new Promise<{mode:GateMode;state:OtaState|null;retryAt:number}>(resolve=>{
+  timer=setTimeout(async()=>{
+   let p:OtaState|null=null
+   try{p=await Promise.race([getOtaProgress(),new Promise<null>(r=>setTimeout(()=>r(null),1000))])}catch{}
+   if(p&&p.pending>p.sequence&&p.sequence>0)resolve({mode:'ready',state:p,retryAt:0})
+   else if(p&&p.sequence>=RESUME_SIGNED_SEQUENCE)resolve({mode:'open',state:p,retryAt:0})
+   else resolve({mode:'retry',state:p,retryAt:Date.now()+COOLDOWN_MS})
+  },MAX_GATE_WAIT_MS)
+ })
+ try{
+  const result=await Promise.race([startupCheck(),timeout])
+  return result.mode==='retry'&&result.state&&result.state.sequence>=RESUME_SIGNED_SEQUENCE?{...result,mode:'open' as const}:result
+ }finally{if(timer!==undefined)clearTimeout(timer)}
+}
+
 export default function RequiredOtaGate({children}:{children:ReactNode}){
  const [mode,setMode]=useState<GateMode>('checking'),[progress,setProgress]=useState<OtaState|null>(null),[retryAt,setRetryAt]=useState(0),[now,setNow]=useState(Date.now())
  const mounted=useRef(false),busy=useRef(false)
- async function run(){if(busy.current)return;busy.current=true;setMode('checking');try{const result=await startupCheck();if(mounted.current){setProgress(result.state);setRetryAt(result.retryAt);setNow(Date.now());setMode(result.mode)}}finally{busy.current=false}}
+ async function run(){if(busy.current)return;busy.current=true;setMode('checking');try{const result=await boundedStartupCheck();if(mounted.current){setProgress(result.state);setRetryAt(result.retryAt);setNow(Date.now());setMode(result.mode)}}finally{busy.current=false}}
  useEffect(()=>{mounted.current=true;void run();return()=>{mounted.current=false}},[])
  useEffect(()=>{if(mode!=='checking')return;let live=true,timer:number|undefined;async function poll(){try{const p=await getOtaProgress();if(live)setProgress(p)}finally{if(live)timer=window.setTimeout(()=>void poll(),400)}}void poll();return()=>{live=false;window.clearTimeout(timer)}},[mode])
  useEffect(()=>{if(mode!=='retry')return;const tick=()=>setNow(Date.now());tick();const timer=window.setInterval(tick,1000);return()=>window.clearInterval(timer)},[mode])
