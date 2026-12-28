@@ -38,7 +38,7 @@ export function setStoredTheme(mode:ThemeMode){
 }
 
 export type Privacy='public'|'private'
-export type AccountPreferences={privacy:Privacy;dailyReminder:boolean;email:string|null}
+export type AccountPreferences={privacy:Privacy;dailyReminder:boolean;privateMessagePreviews:boolean;email:string|null}
 export type BlockedAccount=VerificationFields&{id:string;social_blocked:boolean;chat_blocked:boolean;name:string;username:string|null;avatar:string}
 async function assertCurrent(uid:string){
  const r=await production.auth.getSession()
@@ -49,17 +49,23 @@ export async function readAccountPreferences(uid:string):Promise<AccountPreferen
  const user=await assertCurrent(uid)
  const [p,n]=await Promise.all([
    production.from('profiles').select('account_status').eq('id',uid).single(),
-   production.from('student_notification_preferences').select('daily_learning_reminder').eq('user_id',uid).maybeSingle()
+   production.from('student_notification_preferences').select('daily_learning_reminder,private_message_previews').eq('user_id',uid).maybeSingle()
  ])
  if(p.error||n.error)throw Error('تعذر تحميل إعدادات الحساب.')
  if(!['public','private'].includes(p.data.account_status))throw Error('لم تُحدّد خصوصية الحساب.')
- return {privacy:p.data.account_status as Privacy,dailyReminder:n.data?.daily_learning_reminder??true,email:user.email??null}
+ return {privacy:p.data.account_status as Privacy,dailyReminder:n.data?.daily_learning_reminder??true,privateMessagePreviews:n.data?.private_message_previews??true,email:user.email??null}
 }
 export async function changePrivacy(uid:string,status:Privacy){
  await assertCurrent(uid)
  const result=await rpc<string>('set_account_status',{p_status:status})
  if(result!==status)throw Error('تعذر حفظ خصوصية الحساب.')
  return status
+}
+export async function changePrivateMessagePreviews(uid:string,enabled:boolean){
+ await assertCurrent(uid)
+ const r=await production.from('student_notification_preferences').upsert({user_id:uid,private_message_previews:enabled},{onConflict:'user_id'}).select('private_message_previews').single()
+ if(r.error||r.data.private_message_previews!==enabled)throw Error('تعذر حفظ معاينة الرسائل.')
+ return enabled
 }
 export async function changeDailyReminder(uid:string,enabled:boolean){
  await assertCurrent(uid)
