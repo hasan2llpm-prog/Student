@@ -11,6 +11,7 @@ const prefix='.room-ui-test-'+process.pid+'-',name=x=>prefix+x+'.mjs',files=[]
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
 function compile(filename){return ts.transpileModule(readFileSync(new URL('../src/'+filename,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText}
 const stub=save(name('stub'),`
+export default ()=>null;
 import React from 'react'
 export const calls=[],channels=[],notices=[],rooms=[{id:'r1',name:'غرفة الاختبار',room_code:7,created_by:'owner',is_private:true,member_count:2,seat_count:1,cover_path:'cover',owner_name:'مدير',owner_avatar_url:null,channel_epoch:1,mic_approval_required:true}]
 export const members=[{room_id:'r1',user_id:'owner',display_name:'مدير',avatar_url:null,seat:0,muted:false,is_owner:true,is_moderator:false,audio_identity:'owner:1'},{room_id:'r1',user_id:'me',display_name:'طالب',avatar_url:null,seat:null,muted:false,is_owner:false,is_moderator:false,audio_identity:'me:1'}]

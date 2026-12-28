@@ -48,11 +48,10 @@ export async function notices(before?:NoticeGroup){
  if(ids.length){const r=await production.from('profiles').select('id,username,full_name,avatar_url,is_verified,verification_color,role').in('id',ids);if(!r.error){const lookup=new Map(r.data.map(a=>[a.id,a]));for(const n of rows)n.actors=n.actors.map(a=>{const p=lookup.get(a.id);return p?{...a,...p,name:p.full_name||p.username||a.name}:a})}}
  return rows;
 }
-// The existing event RPC is scoped to auth.uid() and returns only that user's
-// visible notices. Never trust a notification payload to name an arbitrary post.
+// Event RPC is scoped to auth.uid(): targeted push IDs resolve only visible notices.
 export async function mentionNotice(id:string):Promise<NoticeGroup|null>{
  if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id))return null
- const r=await production.rpc('student_smart_notification_events_beta').eq('event_id',id).eq('kind','comment_mention').maybeSingle()
+ const r=await production.rpc('student_smart_notification_events_beta').eq('event_id',id).in('kind',['comment_mention','room_invite']).maybeSingle()
  if(r.error||!r.data)return null
  const n=r.data as unknown as Omit<RawNotice,'id'|'actor_count'|'actors'|'thumbnail_url'|'excerpt'|'target_available'>&{event_id:string};return mapNotice({...n,id:n.event_id,actor_count:1,actors:[],thumbnail_url:null,excerpt:null,target_available:null})
 }

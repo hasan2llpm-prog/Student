@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ArrowRight,Bell,Check,ChevronLeft,Clock3,KeyRound,Lock,LogOut,Mail,Monitor,Moon,RefreshCw,Shield,Sun,UserRound} from 'lucide-react'
 import {isNative} from './mobileRuntime'
 import {registerMobileBack} from './mobileBack'
-import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
+import {getStoredTheme,setStoredTheme,readAccountPreferences,changePrivacy,changeDailyReminder,changeRoomInvites,readPhonePush,changePhonePush,sendOwnPasswordReset,readBlockedAccounts,removeOwnBlocks,type ThemeMode,type AccountPreferences,type BlockedAccount} from './originalSettingsApi'
 import './original-settings.css'
 
 type Props={uid:string;notice:(s:string)=>void;onProfile:()=>void;onLogout:()=>void|Promise<void>}
@@ -46,6 +46,7 @@ export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
  const chooseTheme=(v:ThemeMode)=>{setTheme(v);setStoredTheme(v)}
  const savePrivacy=(value:boolean)=>void run('privacy',async()=>{const p=await changePrivacy(uid,value?'private':'public');if(live.current&&current.current===uid){setPrefs(old=>old?{...old,privacy:p}:old);notice(p==='private'?'تم جعل الحساب خاصاً':'تم جعل الحساب عاماً')}},'تعذر تغيير الخصوصية.')
  const saveReminder=(v:boolean)=>void run('daily',async()=>{const enabled=await changeDailyReminder(uid,v);if(live.current&&current.current===uid){setPrefs(old=>old?{...old,dailyReminder:enabled}:old);notice(enabled?'تم تفعيل تذكير التعلم اليومي':'تم إيقاف تذكير التعلم اليومي')}},'تعذر حفظ التذكير.')
+ const saveRoomInvites=(v:boolean)=>void run('roomInvites',async()=>{const enabled=await changeRoomInvites(uid,v);if(live.current&&current.current===uid){setPrefs(old=>old?{...old,roomInvites:enabled}:old);notice(enabled?'تم تفعيل دعوات الغرف':'تم إيقاف دعوات الغرف')}},'تعذر حفظ دعوات الغرف.')
  const savePush=(v:boolean)=>void run('push',async()=>{try{const enabled=await changePhonePush(uid,v);if(live.current&&current.current===uid){setPhonePush(enabled);notice(enabled?'تم ربط إشعارات الهاتف':'تم إيقاف إشعارات هذا الهاتف')}}finally{await loadPush()}},'تعذر تغيير إشعارات الهاتف.')
  const confirm=()=>{const c=confirmation;if(!c||busyRef.current)return;void run('confirm',async()=>{
     if(c.kind==='logout'){setConfirmation(null);await onLogout();return}
@@ -75,6 +76,7 @@ export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
      <section className="os-group"><h2>الإشعارات</h2><div className="os-card">
        <Row icon={<Bell size={19}/>} label="إشعارات الهاتف" subtitle={!isNative?'متاحة في تطبيق الهاتف فقط':pushError?'تعذر التحقق من الحالة':'استقبال التنبيهات خارج التطبيق'} extra={isNative&&phonePush!==null?<Switch label="إشعارات الهاتف" value={phonePush} disabled={disabled} onChange={savePush}/>:isNative?<button className="os-small" type="button" onClick={()=>void loadPush()} disabled={disabled}>التحقق</button>:undefined}/>
        <Row icon={<Clock3 size={19}/>} label="تذكير التعلم اليومي" subtitle="تذكيرك بمواصلة الدراسة" extra={prefs?<Switch label="تذكير التعلم اليومي" value={prefs.dailyReminder} disabled={disabled} onChange={saveReminder}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
+       <Row icon={<Bell size={19}/>} label="دعوات الغرف العامة" subtitle="دعوات ممارسة المحادثة بالإنجليزية" extra={prefs?<Switch label="دعوات الغرف العامة" value={prefs.roomInvites} disabled={disabled} onChange={saveRoomInvites}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
        {prefsError&&<div className="os-state"><button type="button" onClick={()=>void load()} disabled={disabled}><RefreshCw size={15}/> إعادة تحميل إعدادات الحساب</button></div>}
      </div></section>
      <section className="os-group"><h2>الجلسة</h2><div className="os-card">

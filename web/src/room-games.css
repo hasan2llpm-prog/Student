@@ -1,0 +1,13 @@
+.vr-stage .vr-audience{flex-wrap:wrap}
+.vr-stage .vr-room-games-open{background:#7954c4;color:#fff;border-color:#e6ddff5e;min-height:32px}
+.vr-games-sheet{position:fixed;inset:0 auto auto 0;width:100%;height:var(--student-visible-height,100dvh);z-index:1180;display:flex;flex-direction:column;box-sizing:border-box;color:var(--text,#192737);background:var(--surface,#fff);padding-top:max(8px,env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom);overflow:hidden;min-height:0}
+.vr-games-sheet *{box-sizing:border-box}
+.vr-games-head{display:flex;align-items:center;gap:12px;flex-shrink:0;padding:10px 12px;border-bottom:1px solid var(--line,#e2e8f0)}
+.vr-games-head>div{display:grid;flex:1;min-width:0;gap:4px}
+.vr-games-head strong{font-size:16px}.vr-games-head small{display:flex;align-items:center;gap:4px;color:#15845f;font-size:12px}
+.vr-games-head button{display:grid;place-items:center;min-height:42px;min-width:42px;border:1px solid var(--line,#e2e8f0);border-radius:12px;color:var(--text,#192737);background:var(--surface,#fff)}
+.vr-games-head button[aria-pressed=true]{background:#197c5b;color:#fff}.vr-games-head button:disabled{opacity:.45}
+.vr-games-tabs{display:flex;gap:8px;flex-shrink:0;padding:8px 12px}
+.vr-games-tabs button{flex:1;padding:10px;border:1px solid var(--line,#e2e8f0);border-radius:12px;color:var(--text,#192737);background:var(--surface,#fff);font:inherit;font-weight:650}
+.vr-games-tabs button[aria-pressed=true]{background:#7954c4;color:#fff;border-color:#7954c4}
+.vr-games-body{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain}

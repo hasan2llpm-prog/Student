@@ -50,3 +50,4 @@
 .vr-room-number{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;direction:ltr;padding:3px 6px;border-radius:8px;border:1px solid #c9a15b;background:linear-gradient(135deg,#392d20,#594221 58%,#342a21);color:#ffe3a4;font-size:10px;line-height:1.15;font-weight:800;box-shadow:inset 0 1px #ffe7b32b,0 1px 4px #0004;font-variant-numeric:tabular-nums;white-space:nowrap}
 .vr-room-number>b{font-size:13px;letter-spacing:.45px;color:#fff1c5}
 .vr-title-caption .vr-room-number{padding:3px 5px}.vr-title-caption .vr-room-number>b{font-size:12px}
+.vr-invite-dialog p{font-size:14px;line-height:1.7;color:#e5e1f3}.vr-invite-dialog .vr-primary{display:flex;align-items:center;justify-content:center;gap:7px}.vr-invite-dialog>header>svg{color:#bde6d5;flex-shrink:0}

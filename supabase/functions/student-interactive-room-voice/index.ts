@@ -1,4 +1,6 @@
-import { UUID, clients, provider, context, issueToken, roomName, reply, cors, remove, close, syncPermission } from "./common.ts";
+import { UUID, clients, provider, context, issueToken, roomName, reply, cors, remove, close, syncPermission, validIdentity } from "./common.ts";
+import { TrackSource } from "npm:livekit-server-sdk@2.18.0";
+import { inviteMicrophones } from "./inviteSpeakers.ts";
 Deno.serve(async(req)=>{
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
@@ -12,7 +14,7 @@ Deno.serve(async(req)=>{
     const id=typeof body.room_id==="string"?body.room_id.toLowerCase():"";
     if(!UUID.test(id))return reply({error:"invalid_room"},400);
     const action=body.action||"token";
-    if(!["token","seat_sync","leave","kick","mute","unmute","approve_mic","decline_mic","close"].includes(action))return reply({error:"invalid_action"},400);
+    if(!["token","seat_sync","leave","kick","mute","unmute","approve_mic","decline_mic","close","invite"].includes(action))return reply({error:"invalid_action"},400);
     const name=roomName(id);
     const readContext=async()=>{
       const result=await user.rpc("student_rooms_v3_token_info",{p_room_id:id});
@@ -37,6 +39,18 @@ Deno.serve(async(req)=>{
       if(latest.audio_identity!==ctx.audio_identity)throw Error("access_denied");
       const token=await issueToken(configuration,latest,auth.user.id);
       return reply({url:configuration.url,token,identity:latest.audio_identity,can_publish:latest.can_publish,room_role:latest.room_role,expires_at:latest.expires_at});
+    }
+    if(action==="invite"){
+      const ctx=await readContext();
+      if(ctx.room_role!=="owner"&&ctx.is_owner!==true)return reply({error:"access_denied"},403);
+      // Actual participants and published unmuted mic tracks are read from LiveKit.
+      // The SQL RPC cross-checks the exact current membership leases and room privacy.
+      const participants=await provider().service.listParticipants(name);
+      const microphones=inviteMicrophones(participants,ctx.audio_identity,TrackSource.MICROPHONE,validIdentity);
+      if(!microphones)return reply({status:"not_enough_speakers",count:0});
+      const result=await admin.rpc("student_rooms_v3_send_invites",{p_room_id:id,p_actor_id:auth.user.id,p_owner_identity:ctx.audio_identity,p_live_mics:microphones});
+      if(result.error)throw Error("request_failed");
+      return reply(result.data);
     }
     if(action==="seat_sync") {
       const ctx=await readContext();
