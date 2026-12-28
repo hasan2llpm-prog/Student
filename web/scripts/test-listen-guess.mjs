@@ -32,6 +32,7 @@ function compile(file){return ts.transpileModule(readFileSync(new URL('../src/'+
 const fakeBank=[{rank:1,word:'apple',meaning_ar:'تفاحة',level:'A1'},{rank:2,word:'chair',meaning_ar:'كرسي',level:'A1'},{rank:3,word:'school',meaning_ar:'مدرسة',level:'A1'},{rank:4,word:'bird',meaning_ar:'طائر',level:'A1'}]
 const stub=save(name('stub'),`
 export default ()=>null;
+export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
 const words=${JSON.stringify(fakeBank)};export const AccountName=()=>null,useCosmeticNames=()=>({}),StableInput=()=>null,baselineVocabulary=async()=>words,getStored=async()=>[],previewVocabulary=async()=>words,actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null,
 matchLobby=async()=>[],inviteMatch=async()=>{},respondMatch=async()=>{},getMatch=async()=>{},answerMatch=async()=>{},subscribeGames=()=>()=>{},gameError=()=>'',searchGamePeers=async()=>[],registerMobileBack=()=>()=>{},imageUrl=()=>null,
 startVerifiedBot=async()=>{throw Error('must not call server for practice')},getVerifiedBot=async()=>{},answerVerifiedBot=async()=>{},cancelVerifiedBot=async()=>{},generateLevelQuestions=()=>[],generateQuestions=()=>[];
@@ -40,7 +41,7 @@ export function playStudentSpeech(w,a,r,done,error){speechCalls.push(w);if(fail)
 export const disposeStudentSpeech=()=>{},stopStudentSpeech=()=>{};
 `)
 const feedback=save(name('feedback'),compile('AnswerPronunciation.tsx').replace(/from ['"]\.\/studentSpeech['"]/g,"from './"+name('stub')+"'"))
-const practice=save(name('practice'),compile('ListenGuessGame.tsx').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/listenGuess['"]/g,"from '../src/listenGuess.ts'").replace(/from ['"]\.\/(studentSpeech|vocabularyCache)['"]/g,"from './"+name('stub')+"'"))
+const practice=save(name('practice'),compile('ListenGuessGame.tsx').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/gameHistory['"]/g,"from '../src/gameHistory.ts'").replace(/from ['"]\.\/listenGuess['"]/g,"from '../src/listenGuess.ts'").replace(/from ['"]\.\/(studentSpeech|vocabularyCache)['"]/g,"from './"+name('stub')+"'"))
 const hub=save(name('hub'),compile('StageGameHubs.tsx').replace(/from ['"]\.\/AnswerPronunciation['"]/g,"from './"+name('feedback')+"'").replace(/from ['"]\.\/ListenGuessGame['"]/g,"from './"+name('practice')+"'").replace(/from ['"]\.\/(?!\.listen-guess-)[^'"]+['"]/g,"from './"+name('stub')+"'"))
 let root
 try{

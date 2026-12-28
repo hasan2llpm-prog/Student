@@ -3,6 +3,7 @@
 // not examples extracted from an Oxford edition.
 import type {Word} from './vocabularyCache'
 import {levelDistance,type Level} from './placementQuestions.ts'
+import {compareHistory,spacedGameHistory,type GameHistory} from './gameHistory.ts'
 
 export type GameMode='guess'|'duel'|'context'|'listen'|'odd'|'wheel'|'truefalse'
 export type GameQuestion={prompt:string;options:string[];correct:number;word:string;meaning:string;kind:'choice'|'letters'|'truefalse';letters?:string[];hint?:string;seconds:number}
@@ -103,7 +104,38 @@ const contextItems:ContextItem[]=[
  {"word":"enact","sentence":"The legislature intends to ___ a new law.","wrong":["evoke","cultivate","retrieve"]},
  {"word":"foster","sentence":"The programme aims to ___ cooperation among young researchers.","wrong":["retrieve","concede","abolish"]},
  {"word":"undermine","sentence":"Repeated dishonesty can ___ public trust in an institution.","wrong":["retrieve","concede","allocate"]},
- {"word":"verify","sentence":"The editor must ___ the accuracy of every source.","wrong":["cultivate","evoke","abolish"]}
+ {"word":"verify","sentence":"The editor must ___ the accuracy of every source.","wrong":["cultivate","evoke","abolish"]},
+ {"word":"rain","sentence":"Carry an umbrella because it may ___ this afternoon.","wrong":["sleep","read","smile"]},
+ {"word":"candle","sentence":"We lit a ___ when the electricity went off.","wrong":["chair","plate","carpet"]},
+ {"word":"mirror","sentence":"She looked at her reflection in the ___.","wrong":["basket","blanket","spoon"]},
+ {"word":"salt","sentence":"The soup tastes too sweet; add a little ___.","wrong":["paper","plastic","cloth"]},
+ {"word":"knife","sentence":"Cut the bread with a sharp ___.","wrong":["cup","chair","clock"]},
+ {"word":"garden","sentence":"They grow tomatoes and flowers in the ___.","wrong":["bathroom","airport","office"]},
+ {"word":"ceiling","sentence":"The lamp hangs from the ___ above our heads.","wrong":["road","river","door"]},
+ {"word":"roof","sentence":"The ___ keeps rain from entering the house from above.","wrong":["floor","desk","window"]},
+ {"word":"dentist","sentence":"A ___ treats problems with teeth and gums.","wrong":["pilot","farmer","driver"]},
+ {"word":"mechanic","sentence":"A ___ repairs cars and engines.","wrong":["nurse","cook","painter"]},
+ {"word":"breathe","sentence":"You need to ___ air to stay alive.","wrong":["write","paint","read"]},
+ {"word":"freeze","sentence":"Water will ___ at zero degrees Celsius.","wrong":["boil","burn","melt"]},
+ {"word":"melt","sentence":"Ice starts to ___ when it becomes warm.","wrong":["freeze","print","swim"]},
+ {"word":"whisper","sentence":"Please ___ so that the sleeping child does not wake up.","wrong":["shout","sing","scream"]},
+ {"word":"apologize","sentence":"You should ___ for hurting your friend's feelings.","wrong":["celebrate","swim","boil"]},
+ {"word":"measure","sentence":"Use a ruler to ___ the length of the pencil.","wrong":["taste","whisper","bake"]},
+ {"word":"pour","sentence":"Please ___ the juice into the glass.","wrong":["fold","print","climb"]},
+ {"word":"fold","sentence":"Please ___ the piece of paper in half.","wrong":["boil","swim","taste"]},
+ {"word":"stir","sentence":"___ the soup with a spoon while it cooks.","wrong":["climb","fold","print"]},
+ {"word":"sweep","sentence":"Use a broom to ___ the kitchen floor.","wrong":["boil","swim","taste"]},
+ {"word":"evacuate","sentence":"Firefighters told residents to ___ the burning building.","wrong":["decorate","paint","construct"]},
+ {"word":"preserve","sentence":"The museum works to ___ ancient objects for future generations.","wrong":["destroy","translate","boil"]},
+ {"word":"diagnose","sentence":"The specialist ran tests to ___ the disease.","wrong":["celebrate","borrow","decorate"]},
+ {"word":"forecast","sentence":"Meteorologists ___ tomorrow's weather.","wrong":["assemble","whisper","repair"]},
+ {"word":"compensate","sentence":"The company agreed to ___ customers for their financial loss.","wrong":["decorate","boil","translate"]},
+ {"word":"suspend","sentence":"The school may ___ classes during a severe storm.","wrong":["boil","paint","swim"]},
+ {"word":"dissolve","sentence":"Stir the sugar in hot water until it begins to ___.","wrong":["freeze","climb","write"]},
+ {"word":"accelerate","sentence":"Press the pedal to ___ the car.","wrong":["fold","bake","whisper"]},
+ {"word":"civilian","sentence":"A person who is not a member of the armed forces is a ___.","wrong":["soldier","general","captain"]},
+ {"word":"transparent","sentence":"Glass is usually ___, so you can see through it.","wrong":["hungry","noisy","heavy"]},
+ {"word":"annual","sentence":"An ___ meeting takes place once every year.","wrong":["empty","silent","wooden"]}
 ]
 
 const semanticGroups:readonly string[][]=[
@@ -172,24 +204,26 @@ function relatedWords(a:string,b:string){const x=key(a),y=key(b);return x===y||(
 function sameLevel(a:Word,b:Word){return a.level===b.level}
 function distractors(answer:Word,pool:readonly Word[],limit=3){const used:Word[]=[];const add=(w:Word)=>{if(used.length>=limit||relatedWords(w.word,answer.word)||similarMeaning(w.meaning_ar,answer.meaning_ar)||used.some(p=>relatedWords(w.word,p.word)||similarMeaning(w.meaning_ar,p.meaning_ar)))return;used.push(w)};const near=pool.filter(w=>sameLevel(answer,w)&&w.category===answer.category);for(const w of shuffle(near))add(w);if(used.length<limit)for(const w of shuffle(pool))add(w);return used}
 function choose(answer:Word,options:string[],prompt:string,seconds:number,hint?:string):GameQuestion {const all=shuffle(options);return {kind:'choice',word:answer.word,meaning:answer.meaning_ar,prompt,options:all,correct:all.indexOf(answer.word),seconds,hint}}
-function questionsFrom<T>(rows:readonly T[],count:number,make:(w:T)=>GameQuestion|undefined):GameQuestion[]{if(count<=0)return [];const out:GameQuestion[]=[];const seen=new Set<string>();for(const row of shuffle(rows)){const q=make(row);if(q&&!seen.has(key(q.word))){seen.add(key(q.word));out.push(q);if(out.length>=count)break}}return out}
-export function generateQuestions(mode:GameMode,words:Word[],count=10):GameQuestion[]{
+function questionsFrom<T>(rows:readonly T[],count:number,make:(w:T)=>GameQuestion|undefined,rank?:(a:T,b:T)=>number):GameQuestion[]{if(count<=0)return [];const out:GameQuestion[]=[];const seen=new Set<string>();const ordered=shuffle(rows);if(rank)ordered.sort(rank);for(const row of ordered){const q=make(row);if(q&&!seen.has(key(q.word))){seen.add(key(q.word));out.push(q);if(out.length>=count)break}}return out}
+export function generateQuestions(mode:GameMode,words:Word[],count=10,history:GameHistory={},answerLevel:Level|null=null):GameQuestion[]{
  const n=Math.min(100,Math.max(0,Math.floor(Number.isFinite(count)?count:10)));if(!n)return []
  const entries=new Map<string,Word>();for(const input of words){if(!input?.word||!input.meaning_ar||!arabic(input.meaning_ar))continue;const word=input.word.trim();if(!word||word.length>40)continue;const id=key(word);if(!entries.has(id))entries.set(id,{...input,word})}
- const byWord=(s:string)=>entries.get(key(s));const pool=[...entries.values()].filter(w=>lexical(w.word))
- if(mode==='context')return questionsFrom(contextItems,n,item=>{const answer=byWord(item.word);const wrong=item.wrong.map(byWord).filter((w):w is Word=>!!w);if(!answer||wrong.length!==3||wrong.some(w=>similarMeaning(answer.meaning_ar,w.meaning_ar)))return;return choose(answer,[answer.word,...wrong.map(w=>w.word)],item.sentence,15,answer.meaning_ar)})
+ const byWord=(s:string)=>entries.get(key(s));const rank=(a:{word:string},b:{word:string})=>compareHistory(history,a.word,b.word);const pool=[...entries.values()].filter(w=>lexical(w.word))
+ if(mode==='context')return questionsFrom(contextItems.filter(item=>!answerLevel||levelDistance(byWord(item.word)?.level||'A1',answerLevel)===0),n,item=>{const answer=byWord(item.word);const wrong=item.wrong.map(byWord).filter((w):w is Word=>!!w);if(!answer||wrong.length!==3||wrong.some(w=>similarMeaning(answer.meaning_ar,w.meaning_ar)))return;return choose(answer,[answer.word,...wrong.map(w=>w.word)],item.sentence,15,answer.meaning_ar)},rank)
  if(mode==='odd'){const groups=semanticGroups.map(g=>g.map(byWord).filter((w):w is Word=>!!w)).filter(g=>g.length>=3);return questionsFrom(groups,n,group=>{const trio=shuffle(group).slice(0,3);const outside=shuffle(groups.filter(other=>other!==group&&!other.some(w=>group.some(g=>key(g.word)===key(w.word))))).flat().find(w=>!trio.some(t=>relatedWords(t.word,w.word)||similarMeaning(t.meaning_ar,w.meaning_ar)));if(!outside)return;return choose(outside,[outside.word,...trio.map(w=>w.word)],'أي كلمة لا تنتمي إلى المجموعة؟',10)})}
- if(mode==='listen'||mode==='wheel'){const candidates=pool.filter(w=>mode==='wheel'?/^[a-z]{5,6}$/i.test(w.word):/^[a-z]{3,12}$/i.test(w.word));return questionsFrom(candidates,n,w=>{const original=w.word.toLowerCase().split('');const letters=shuffle(original);if(letters.join('')===original.join('')&&new Set(letters).size>1){letters.push(letters.shift()!)}return {kind:'letters',prompt:mode==='listen'?'استمع ثم رتّب الحروف':'رتّب الحروف لتكوين الكلمة',word:w.word,meaning:w.meaning_ar,options:[],correct:0,letters,seconds:mode==='listen'?20:30,hint:mode==='wheel'?w.meaning_ar:undefined}})}
- if(mode==='truefalse')return questionsFrom(pool,n,w=>{const correct=Math.random()<0.5;const alternative=correct?w:distractors(w,pool,1)[0];if(!alternative)return;return {kind:'truefalse',prompt:w.word+' = '+alternative.meaning_ar,options:['صح','خطأ'],correct:correct?0:1,word:w.word,meaning:w.meaning_ar,seconds:4}})
+ if(mode==='listen'||mode==='wheel'){const candidates=pool.filter(w=>mode==='wheel'?/^[a-z]{5,6}$/i.test(w.word):/^[a-z]{3,12}$/i.test(w.word));return questionsFrom(candidates,n,w=>{const original=w.word.toLowerCase().split('');const letters=shuffle(original);if(letters.join('')===original.join('')&&new Set(letters).size>1){letters.push(letters.shift()!)}return {kind:'letters',prompt:mode==='listen'?'استمع ثم رتّب الحروف':'رتّب الحروف لتكوين الكلمة',word:w.word,meaning:w.meaning_ar,options:[],correct:0,letters,seconds:mode==='listen'?20:30,hint:mode==='wheel'?w.meaning_ar:undefined}},rank)}
+ if(mode==='truefalse')return questionsFrom(pool,n,w=>{const correct=Math.random()<0.5;const alternative=correct?w:distractors(w,pool,1)[0];if(!alternative)return;return {kind:'truefalse',prompt:w.word+' = '+alternative.meaning_ar,options:['صح','خطأ'],correct:correct?0:1,word:w.word,meaning:w.meaning_ar,seconds:4}},rank)
  const make=(w:Word)=>{const wrong=distractors(w,pool);if(wrong.length!==3)return;const english=mode==='guess'?definitions[key(w.word)]:undefined;return choose(w,[w.word,...wrong.map(x=>x.word)],english||w.meaning_ar,mode==='duel'?10:15,english?w.meaning_ar:undefined)}
+ if(mode==='guess'&&Object.keys(history).length){return questionsFrom(pool,n,make,(a,b)=>rank(a,b)||Number(concrete.has(key(b.word)))-Number(concrete.has(key(a.word))))}
  if(mode==='guess'){const visual=questionsFrom(pool.filter(w=>concrete.has(key(w.word))),Math.ceil(n*.7),make);const seen=new Set(visual.map(q=>key(q.word)));const remaining=questionsFrom(pool.filter(w=>!seen.has(key(w.word))),n-visual.length,make);return shuffle([...visual,...remaining])}
- return questionsFrom(pool,n,make)
+ return questionsFrom(pool,n,make,rank)
 }
 
 /** Rank actual exercises by the student's estimated level; fall back to the closest
  * available level only when the Oxford bank has too few questions. C2 uses C1 words. */
-export function generateLevelQuestions(mode:GameMode,words:Word[],level:Level|null,count=10):GameQuestion[]{
- if(!level)return generateQuestions(mode,words,count)
+export function generateLevelQuestions(mode:GameMode,words:Word[],level:Level|null,count=10,history:GameHistory={}):GameQuestion[]{
+ history=spacedGameHistory(history,count)
+ if(!level)return generateQuestions(mode,words,count,history)
  const n=Math.min(100,Math.max(0,count));const lookup=new Map(words.map(w=>[key(w.word),w.level]))
  const exact=words.filter(w=>levelDistance(w.level,level)===0)
  if(mode==='odd'){
@@ -197,15 +231,15 @@ export function generateLevelQuestions(mode:GameMode,words:Word[],level:Level|nu
   // supplies the three related nouns. The odd word is a distinct verb/adjective.
   const map=new Map<string,Word>();for(const w of words)if(!map.has(key(w.word)))map.set(key(w.word),w)
   const groups=semanticGroups.map(g=>g.map(x=>map.get(key(x))).filter((x):x is Word=>!!x)).filter(g=>g.length>=3).sort((a,b)=>a.reduce((v,w)=>v+levelDistance(w.level,level),0)/a.length-b.reduce((v,w)=>v+levelDistance(w.level,level),0)/b.length)
-  const answers=shuffle(exact.filter(w=>lexical(w.word)&&/verb|adjective/.test(w.category||'')&&arabic(w.meaning_ar)))
+  const answers=shuffle(exact.filter(w=>lexical(w.word)&&/verb|adjective/.test(w.category||'')&&arabic(w.meaning_ar))).sort((a,b)=>compareHistory(history,a.word,b.word))
   const out:GameQuestion[]=[],used=new Set<string>()
-  for(const group of groups){const trio=shuffle(group).slice(0,3);const outside=answers.find(w=>!used.has(key(w.word))&&!group.some(x=>relatedWords(x.word,w.word)||similarMeaning(x.meaning_ar,w.meaning_ar)));if(outside){used.add(key(outside.word));out.push(choose(outside,[outside.word,...trio.map(w=>w.word)],'أي كلمة لا تنتمي إلى المجموعة؟',10));if(out.length>=n)break}}
+  for(const group of shuffle(groups)){const trio=shuffle(group).slice(0,3);const outside=answers.find(w=>!used.has(key(w.word))&&!group.some(x=>relatedWords(x.word,w.word)||similarMeaning(x.meaning_ar,w.meaning_ar)));if(outside){used.add(key(outside.word));out.push(choose(outside,[outside.word,...trio.map(w=>w.word)],'أي كلمة لا تنتمي إلى المجموعة؟',10));if(out.length>=n)break}}
   if(out.length===n)return shuffle(out)
  }
- const preferred=generateQuestions(mode,exact,n)
+ const preferred=mode==='context'?generateQuestions(mode,words,n,history,level):generateQuestions(mode,exact,n,history)
  if(preferred.length===n)return preferred
  const out=[...preferred],seen=new Set(out.map(q=>key(q.word)))
- const candidates=generateQuestions(mode,words,100).sort((a,b)=>levelDistance(lookup.get(key(a.word))||'A1',level)-levelDistance(lookup.get(key(b.word))||'A1',level))
+ const candidates=generateQuestions(mode,words,100,history).sort((a,b)=>levelDistance(lookup.get(key(a.word))||'A1',level)-levelDistance(lookup.get(key(b.word))||'A1',level))
  for(const q of candidates){if(out.length===n)break;if(!seen.has(key(q.word))){seen.add(key(q.word));out.push(q)}}
  return shuffle(out)
 }

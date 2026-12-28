@@ -52,6 +52,8 @@ export const generateLevelQuestions=()=>[{...question,word:'local',meaning:'loca
 let round;
 export async function startVerifiedBot(mode){calls.push(['game-start',mode]);round={id:'verified',status:'active',mode,position:0,score:0,bot_score:0,question,answers:[],server_now:new Date().toISOString(),ends_at:new Date(Date.now()+60000).toISOString(),question_ends_at:new Date(Date.now()+20000).toISOString()};return round}
 export const getVerifiedBot=async()=>round,cancelVerifiedBot=async id=>{calls.push(['game-cancel',id])}
+export const setRoomBackground=async()=>{};
+export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
 export const answerVerifiedBot=async()=>round
 export class Room{constructor(){this.handlers={};this.remoteParticipants=new Map();this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);this.localParticipant.isMicrophoneEnabled=enabled}};this.canPlaybackAudio=false}on(event,cb){this.handlers[event]=cb;return this}async connect(){calls.push(['connect']);this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect'])}async startAudio(){this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
 `)
@@ -62,7 +64,8 @@ save(name('refresh'),compile('stableRefresh.ts'))
 save(name('search'),compile('searchText.ts'))
 save(name('verified'),stripCss(compile('VerifiedBadge.tsx')))
 save(name('xp'),rewrite(compile('VerificationXpProfile.tsx')))
-save(name('cosmetics'),rewrite(compile('StudentCosmetics.tsx'),{StableField:'stable',VerifiedBadge:'verified',stableRefresh:'refresh',mobileBack:'back'}))
+save(name('nameDecor'),compile('nameDecorationStyles.ts'))
+save(name('cosmetics'),rewrite(compile('StudentCosmetics.tsx'),{StableField:'stable',VerifiedBadge:'verified',stableRefresh:'refresh',mobileBack:'back',nameDecorationStyles:'nameDecor'}))
 save(name('back'),compile('mobileBack.ts'))
 save(name('feedback'),rewrite(compile('AnswerPronunciation.tsx')))
 save(name('game'),rewrite(compile('StageGameHubs.tsx'),{StableField:'stable',StudentCosmetics:'cosmetics',AnswerPronunciation:'feedback',mobileBack:'back'}))
