@@ -32,9 +32,12 @@ create or replace function student_request_notice_private.emit(
  p_source text,p_request uuid,p_cycle text,p_status text,p_recipient uuid,p_actor uuid,
  p_title text,p_body text,p_link text,p_reason text default null
 ) returns void language plpgsql security definer set search_path='' as $$
-declare v_event text; v_id uuid:=gen_random_uuid(); v_notice uuid; v_kind text;
+declare v_event text; v_id uuid:=gen_random_uuid(); v_notice uuid; v_kind text; v_profiles integer;
 begin
- if p_recipient is null or p_request is null or p_recipient=p_actor then return; end if;
+ if p_recipient is null or p_request is null or p_actor is null or p_recipient=p_actor then return; end if;
+ -- Both notification foreign keys point to profiles; lock in stable order to prevent concurrent deletion.
+ select count(*) into v_profiles from (select p.id from public.profiles p where p.id in (p_recipient,p_actor) order by p.id for key share) locked;
+ if v_profiles<>2 then return;end if;
  if not exists(select 1 from auth.users u where u.id=p_recipient and (u.banned_until is null or u.banned_until<=now())) then return; end if;
  v_kind:=case when p_status in ('pending','open','disputed') then 'request_review_needed' else 'request_review_result' end;
  if v_kind='request_review_needed' and not student_request_notice_private.owner(p_recipient) then return;end if;
@@ -44,7 +47,7 @@ begin
  on conflict(event_key,recipient_id) do nothing;
  if not found then return;end if;
  insert into public.notifications(id,user_id,actor_id,title,body,kind,type,reference_type,reference_id,audience,is_broadcast,is_read,link,metadata)
- values(v_id,p_recipient,p_actor,p_title,p_body||case when p_reason is not null and btrim(p_reason)<>'' then E'\nالسبب: '||left(btrim(p_reason),500) else '' end,
+ values(v_id,p_recipient,p_actor,p_title,p_body||case when p_reason is not null and btrim(p_reason)<>'' then E'\nالسبب: '||left(btrim(regexp_replace(p_reason,'[[:cntrl:]]',' ','g')),500) else '' end,
  v_kind,v_kind,'request',p_request,'user',false,false,p_link,
  jsonb_build_object('source_table',p_source,'request_id',p_request,'status',p_status,'target_id',v_event,'action_type',v_kind,'actor_name',(select coalesce(nullif(p.full_name,''),nullif(p.username,''),'مستخدم') from public.profiles p where p.id=p_actor)))
  returning id into v_notice;
@@ -122,6 +125,7 @@ language sql stable security definer set search_path='' as $$
  and not coalesce(n.is_broadcast,false) and n.audience='user' and n.reference_id=e.request_id
  and n.metadata->>'source_table'=e.source_table and n.metadata->>'status'=e.status and n.metadata->>'target_id'=e.event_key
  and (u.banned_until is null or u.banned_until<=now())
+ and exists(select 1 from public.profiles p where p.id=e.recipient_id)
  and (e.kind<>'request_review_needed' or student_request_notice_private.owner(e.recipient_id))
 $$;
 revoke all on function public.student_request_notice_push_v1(uuid) from public,anon,authenticated;
