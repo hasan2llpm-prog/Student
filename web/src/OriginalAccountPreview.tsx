@@ -13,6 +13,7 @@ import * as api from './productionClient'
 import OriginalVocabulary,{OriginalVerbs} from './OriginalLearningScreen'
 import OriginalTranslationScreen from './OriginalTranslationScreen'
 import PlacementScreen from './PlacementScreen'
+import type {Skill} from './languageSkillsContent'
 import {usePlacement} from './placementApi'
 import OriginalSettings from './OriginalSettings'
 import StudentSupport from './StudentSupport'
@@ -48,6 +49,8 @@ import {ProfileBackendProvider,getPreviewProfile} from './ProfileBackend'
 import type {NoticeGroup} from './stageNotices'
 import './stage-mobile-auth.css'
 import './production-shell.css'
+const LanguageSkillsScreen=lazy(()=>import('./LanguageSkillsScreen'))
+const languageSkills:Skill[]=['reading','listening','writing','speaking']
 const ProductionAdmin=lazy(()=>import('./ProductionAdmin'))
 const StageVoiceRooms=lazy(()=>import('./StageVoiceRooms'))
 const StageEducationalReels=lazy(()=>import('./StageEducationalReels'))
@@ -156,6 +159,7 @@ export default function OriginalAccountPreview({onBack}:{onBack:()=>void}){const
  case 'placement':content=<PlacementScreen {...placement} onWords={()=>go('vocabulary',{learningDaily:true})} onGames={()=>go('game_hub')}/>;break
  case 'vocabulary':content=<OriginalVocabulary personalVocabularyEnabled={!!flag('personal_translation_words')&&actualState(flag('personal_translation_words'),now)==='active'} levelPreference={placement.level} uid={uid} notice={setNotice} initialDaily={learningDaily} speechEnabled={actualState(flag('speech'),now)==='active'} reviewEnabled={actualState(flag('daily_review'),now)==='active'}/>;break
  case 'verbs':content=<OriginalVerbs uid={uid} notice={setNotice} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
+ case 'skills':content=<Suspense fallback={<p className="ad-empty">جاري تحميل مهارات اللغة…</p>}><LanguageSkillsScreen key={uid} uid={uid} notice={setNotice} speechEnabled={actualState(flag('speech'),now)==='active'} enabledSkills={languageSkills.filter(s=>!flag('skills_'+s)||actualState(flag('skills_'+s),now)==='active')}/></Suspense>;break
  case 'file_reader':content=<ReaderLauncher uid={uid} notice={setNotice} onClose={()=>previousRoute()} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'game_hub':content=<StageGameHubs initialMatch={gameLaunch} onInitialMatchOpened={()=>setGameLaunch(null)} levelPreference={placement.level} kind="challenges" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
  case 'entertainment':content=<StageGameHubs initialMatch={gameLaunch} onInitialMatchOpened={()=>setGameLaunch(null)} levelPreference={placement.level} kind="entertainment" productionMode me={uid} notice={setNotice} flags={flags} now={now} speechEnabled={actualState(flag('speech'),now)==='active'}/>;break
