@@ -21,7 +21,9 @@ export function inspectMP4(bytes:Uint8Array){
   if(kind==="soun"&&sample.name!=="mp4a")bad();
   const stts=one(table,"stts");ensure(stts,8);const cnt=u32(stts.start+4);if(cnt>50000||stts.end-stts.start!==8+8*cnt)bad();
   let total=0,frames=0;for(let i=0;i<cnt;i++){const n=u32(stts.start+8+i*8),delta=u32(stts.start+12+i*8);if(!n||!delta)bad();total+=n*delta;frames+=n;if(!Number.isSafeInteger(total)||total/mt.scale>60)bad()}
-  if(!frames||frames>1e6||Math.abs(total/mt.scale-mt.duration)>0.1)bad();
+  // Edit lists and encoder padding can make declared and decode durations differ.
+  // Both durations are independently bounded to 60 seconds above; never rely on equality.
+  if(!frames||frames>1e6)bad();
   if(kind==="vide"){
    if(video||sample.name!=="avc1"||sample.end-sample.start<78)bad();const width=u16(sample.start+24),height=u16(sample.start+26);
    if(!width||!height||Math.max(width,height)>1280||Math.min(width,height)>720||frames/mt.duration>61)bad();

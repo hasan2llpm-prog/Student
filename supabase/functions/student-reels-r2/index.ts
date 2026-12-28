@@ -1,5 +1,5 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import {validConfiguration,signedRead,signedUpload,verifiedBytes,verifiedDetails,listAssetFolder,eraseAssetFolder,MAX_VIDEO_BYTES,MAX_THUMB_BYTES} from "./imagekit.ts";
+import {validConfiguration,signedRead,signedUpload,verifiedBytes,verifiedThumbnail,verifiedDetails,listAssetFolder,eraseAssetFolder,MAX_VIDEO_BYTES,MAX_THUMB_BYTES} from "./imagekit.ts";
 import {inspectMP4,inspectJPEG} from "./media.ts";
 const uuid=(x:unknown):x is string=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info,x-reels-timestamp,x-reels-signature","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
@@ -7,7 +7,7 @@ const response=(j:unknown,status=200)=>Response.json(j,{status,headers:cors});
 const environment=()=>({endpoint:Deno.env.get("IMAGEKIT_URL_ENDPOINT")||"",publicKey:Deno.env.get("IMAGEKIT_PUBLIC_KEY")||"",privateKey:Deno.env.get("IMAGEKIT_PRIVATE_KEY")||""});
 async function boundedText(req:Request){if(!req.body)throw Error("bad_request");const reader=req.body.getReader();let n=0;const data=new Uint8Array(8192);try{while(true){const value=await reader.read();if(value.done)break;if(n+value.value.length>data.length)throw Error("bad_request");data.set(value.value,n);n+=value.value.length}return new TextDecoder("utf-8",{fatal:true}).decode(data.subarray(0,n))}finally{await reader.cancel().catch(()=>{})}}
 const configured=validConfiguration;
-const allowedError=(s:string)=>/^(reel_[a-z_]+|invalid_media|storage_unavailable|upload_incomplete|upload_invalid|storage_invalid_size)$/.test(s)?s:"request_failed";
+const allowedError=(s:string)=>/^(reel_[a-z_]+|invalid_media|invalid_uploaded_media|invalid_file|storage_unavailable|upload_incomplete|upload_invalid|storage_invalid_size)$/.test(s)?s:"request_failed";
 function bytes(x:unknown,cap:number){return typeof x==="number"&&Number.isSafeInteger(x)&&x>0&&x<=cap}
 function folder(id:unknown){if(!uuid(id))throw Error("storage_unavailable");return "student-media-v1/reels/"+id}
 Deno.serve(async(req)=>{
@@ -60,9 +60,9 @@ Deno.serve(async(req)=>{
    await verifiedDetails(config,videoId,f+"/video.mp4",Number(row.video_bytes));
    await verifiedDetails(config,thumbId,f+"/thumb.jpg",Number(row.thumbnail_bytes));
    const video=await verifiedBytes(config,f+"/video.mp4",Number(row.video_bytes));
-   const thumbnail=await verifiedBytes(config,f+"/thumb.jpg",Number(row.thumbnail_bytes));
+   const thumbnail=await verifiedThumbnail(config,f+"/thumb.jpg");
    const info=inspectMP4(video);inspectJPEG(thumbnail);if(info.duration>60)throw Error("invalid_media");
-   const result=await rpc("student_reel_v2_ik_finalize",{...base,p_width:info.width,p_height:info.height,p_duration_seconds:info.duration,p_video_bytes:video.length,p_thumbnail_bytes:thumbnail.length});
+   const result=await rpc("student_reel_v2_ik_finalize",{...base,p_width:info.width,p_height:info.height,p_duration_seconds:info.duration,p_video_bytes:video.length,p_thumbnail_bytes:Number(row.thumbnail_bytes)});
    return response({id:result.id,state:"ready"})
   }
   if(body.action==="view"){

@@ -78,3 +78,13 @@ export async function eraseAssetFolder(c:ImageKitConfig,path:string,fetcher=fetc
  }
  return true;
 }
+
+// The provider confirms original byte count and private path through verifiedDetails.
+// CDN JPEG optimization can change encoded bytes; validate the delivered JPEG separately.
+export async function verifiedThumbnail(c:ImageKitConfig,path:string,fetcher=fetch){
+ if(!checkedPath(path).endsWith('/thumb.jpg'))throw Error('invalid_media');
+ const r=await fetcher(await signedRead(c,path),{headers:{Accept:'image/jpeg'},redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!r.ok||!r.body||!(r.headers.get('content-type')||'').toLowerCase().startsWith('image/jpeg'))throw Error('invalid_uploaded_media');
+ const reader=r.body.getReader(),a=new Uint8Array(MAX_THUMB_BYTES);let n=0;
+ try{while(true){const x=await reader.read();if(x.done)break;if(n+x.value.length>MAX_THUMB_BYTES)throw Error('invalid_uploaded_media');a.set(x.value,n);n+=x.value.length}if(!n)throw Error('invalid_uploaded_media');return a.slice(0,n)}finally{await reader.cancel().catch(()=>{})}
+}
