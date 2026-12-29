@@ -26,7 +26,7 @@ export async function activity(thread:string){
  }
 }
 export async function tick(thread:string,typing:boolean){await Promise.allSettled([rpc('student_set_chat_typing_beta',{p_kind:'direct',p_thread:thread,p_typing:typing}),rpc(NEW+'tick',{p_thread:thread,p_typing:typing})])}
-export const markRead=(thread:string,_id:string)=>rpc('student_mark_conversation_read',{p_conversation:thread})
+export const markRead=async(thread:string,_id:string)=>{const result=await rpc('student_mark_conversation_read',{p_conversation:thread});window.dispatchEvent(new Event('student:section-badges-refresh'));return result}
 export const pin=(thread:string,id:string|null)=>rpc('student_pin_chat_beta',{p_kind:'direct',p_thread:thread,p_message:id})
 export const manage=(id:string,operation:'edit'|'delete',body?:string)=>operation==='edit'?rpc('student_edit_message',{p_message:id,p_body:body??''}):rpc('student_delete_message',{p_message:id})
 export const createThread=(kind:ChatKind,title:string,peer:string|null)=>kind==='direct'?rpc<string>('student_preview_chat_start_direct_v1',{p_other_user:peer}):rpc<string>(NEW+'create',{p_kind:kind,p_title:title,p_peer:peer})

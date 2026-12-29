@@ -1,0 +1,27 @@
+.nl-bottom>button,.nl-grid>button,.nl-top>button,.nl-profile-link,.student-menu-list button>i{position:relative}
+.nl-app .student-section-badge{
+ position:absolute!important;
+ inset-block-start:2px;
+ inset-inline-end:calc(50% - 23px);
+ min-width:18px;
+ height:18px;
+ padding:0 4px;
+ box-sizing:border-box;
+ display:inline-flex!important;
+ align-items:center;
+ justify-content:center;
+ border:1.5px solid var(--student-surface,#fff);
+ border-radius:999px;
+ background:#dc2626!important;
+ color:#fff!important;
+ font-size:10px!important;
+ line-height:1!important;
+ font-weight:800!important;
+ letter-spacing:0;
+ white-space:nowrap;
+ pointer-events:none;
+ z-index:2;
+}
+.nl-app .nl-grid .student-section-badge{inset-block-start:4px;inset-inline-end:6px}
+.nl-app .nl-top>button .student-section-badge,.nl-app .student-menu-list button>i .student-section-badge{inset-block-start:-2px;inset-inline-end:-4px}
+.nl-app .nl-profile-link .student-section-badge{inset-block-start:4px;inset-inline-end:6px}

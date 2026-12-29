@@ -18,8 +18,11 @@ const stub=save('stub',`
 import React from 'react'
 export const calls=[]
 const rows=[0,1,2,3].map(i=>({id:'reel'+i,title:'Title '+i,description:'desc',display_name:'name',user_id:i===0?'me':'peer',likes_count:0,liked:false,width:576,height:1024}))
-export const feedReels=async()=>rows.slice(),getReel=async()=>null
-export const smartFeedReels=async(seed,snapshot,before,signal)=>{calls.push(['smart_feed',seed,snapshot,before]);return{rows:rows.slice(),snapshot:'2026-12-28T00:00:00Z'}}
+let deferred=false,releaseFeed;
+export const delayFeed=()=>{deferred=true};
+export const resumeFeed=()=>{deferred=false;releaseFeed?.()};
+export const feedReels=async()=>rows.slice(),getReel=async(id)=>{calls.push(['get',id]);return id==='deep'?{...rows[0],id:'deep'}:null};
+export const smartFeedReels=async(seed,snapshot,before,signal)=>{calls.push(['smart_feed',seed,snapshot,before]);if(deferred)await new Promise(r=>releaseFeed=r);return{rows:rows.slice(),snapshot:'2026-12-28T00:00:00Z'}}
 export const markReelSeen=async(id,signal)=>{calls.push(['seen',id]);return true}
 export const viewReel=async(id,signal)=>{calls.push(['view',id]);signal.addEventListener('abort',()=>calls.push(['abort',id]));return {video_url:'https://ik.imagekit.io/test/'+id+'.mp4',thumbnail_url:'https://ik.imagekit.io/test/'+id+'.jpg'}}
 export const likeReel=async(id,liked)=>{calls.push(['like',id,liked]);return{liked,likes_count:1}},deleteReel=async()=>({ok:true}),reportReel=async()=>true,reportReelNudity=async id=>{calls.push(['nudity',id]);return true}
@@ -34,17 +37,23 @@ export const StableInput=p=>React.createElement('input',p),StableTextarea=p=>Rea
 let js=ts.transpileModule(readFileSync(new URL('../src/StageEducationalReels.tsx',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText
 js=js.replaceAll("'./StableField'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./mobileBack'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./reelsApi'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentCosmetics'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./StudentChrome'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./productionClient'",JSON.stringify('./'+prefix+'stub.mjs')).replaceAll("'./FollowBackButton'",JSON.stringify('./'+prefix+'stub.mjs')).replace("import ReelComments from './ReelComments';","import {ReelComments} from './"+prefix+"stub.mjs';").replace("import ReelShareSheet from './ReelShareSheet';","import {ReelShareSheet} from './"+prefix+"stub.mjs';").replace("import ReelLikers from './ReelLikers';","import {ReelLikers} from './"+prefix+"stub.mjs';").replace(/import '\.\/educational-reels\.css';/,'')
 const comp=save('comp',js)
-const {default:App}=await import(comp.href),{calls}=await import(stub.href)
+const {default:App}=await import(comp.href),{calls,delayFeed,resumeFeed}=await import(stub.href)
 const conn=new dom.window.EventTarget();conn.effectiveType='4g';conn.downlink=10;Object.defineProperty(navigator,'connection',{value:conn,configurable:true});
 const root=createRoot(document.getElementById('root'));const notice=()=>{}
 const tick=()=>new Promise(r=>setTimeout(r,10))
 try{
  await act(async()=>{root.render(h(App,{uid:'me',notice,onQueueUpload:d=>{calls.push(['upload',d.title,d.description]);return true},commentsEnabled:true,allowMessages:true,nudityReportEnabled:true,smartOrder:true,onBack:()=>calls.push(['back']),onProfile:id=>calls.push(['profile',id])}));await tick()});await act(tick)
- assert.equal(document.querySelectorAll('video').length,2)
- assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
+ assert.equal(document.querySelectorAll('video').length,1)
+ assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0'])
  const io=ios.at(-1);assert.deepEqual(io.options.threshold,[0,.75,1])
  await act(async()=>{io.cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="0"]')}]);await tick()})
  assert(plays>0)
+ assert.equal(document.querySelectorAll('video').length,1)
+ assert(document.querySelector('.er-loading'))
+ await act(async()=>{document.querySelector('video').dispatchEvent(new dom.window.Event('playing',{bubbles:true}));await tick()}); await act(tick)
+ assert(!document.querySelector('.er-loading'))
+ assert.equal(document.querySelectorAll('video').length,2)
+ assert.deepEqual(calls.filter(x=>x[0]==='view').map(x=>x[1]),['reel0','reel1'])
  await act(async()=>{document.querySelector('button[aria-label="عرض المعجبين بالريل"]').click();await tick()});assert(document.querySelector('#test-likers'))
  await act(async()=>{document.querySelector('#test-likers button').click();await tick()});assert(!document.querySelector('#test-likers'))
  
@@ -76,6 +85,8 @@ try{
  
  await act(async()=>{document.querySelector('button[aria-label="إعجاب"]').click();await tick()});assert.equal(document.querySelector('button[aria-label="إعجاب"]').getAttribute('aria-pressed'),'true')
  await act(async()=>{ios.at(-1).cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="2"]')}]);await tick()});await act(tick)
+ assert.deepEqual([...document.querySelectorAll('video')].map(v=>v.src),['https://ik.imagekit.io/test/reel2.mp4'])
+ await act(async()=>{document.querySelector('video').dispatchEvent(new dom.window.Event('playing',{bubbles:true}));await tick()});await act(tick)
  assert.deepEqual([...document.querySelectorAll('video')].map(v=>v.src),['https://ik.imagekit.io/test/reel2.mp4','https://ik.imagekit.io/test/reel3.mp4'])
  assert(calls.some(x=>x[0]==='abort'&&x[1]==='reel0'))
  await act(async()=>{document.querySelector('button[aria-label="المزيد"]').click();await tick()})
@@ -100,5 +111,37 @@ try{
  await act(async()=>{document.querySelector('.er-upload form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await tick()})
  assert(calls.some(x=>x[0]==='upload'&&x[1]==='ريل تعليمي'));assert(!document.querySelector('.er-upload'))
  
- console.log('PASS: reel paging/current+next media only, visibility threshold, like, detach and upload screen')
+ // Reopen with unknown connection info: no prefetch even after playback.
+ Object.defineProperty(navigator,'connection',{value:undefined,configurable:true})
+ const props={uid:'me',notice,onQueueUpload:()=>true,commentsEnabled:true,allowMessages:true,nudityReportEnabled:true,smartOrder:true}
+ await act(async()=>{root.render(h(App,{...props,key:'unknown'}));await tick()});await act(tick)
+ assert.equal(document.querySelectorAll('video').length,1)
+ const unknownBefore=calls.filter(c=>c[0]==='view').length
+ await act(async()=>{ios.at(-1).cb([{isIntersecting:true,intersectionRatio:.8,target:document.querySelector('[data-index="0"]')}]);document.querySelector('video').dispatchEvent(new dom.window.Event('playing',{bubbles:true}));await tick()});await act(tick)
+ assert.equal(document.querySelectorAll('video').length,1)
+ assert.equal(calls.filter(c=>c[0]==='view').length,unknownBefore)
+ // Data-saver on 4G also prevents next signed request, then remove IO and use geometry fallback.
+ conn.effectiveType='4g';conn.downlink=10;conn.saveData=true
+ Object.defineProperty(navigator,'connection',{value:conn,configurable:true})
+ const Observer=globalThis.IntersectionObserver;delete globalThis.IntersectionObserver
+ const bounds={x:0,y:0,top:0,left:0,right:360,bottom:640,width:360,height:640,toJSON(){return this}}
+ const oldRect=dom.window.HTMLElement.prototype.getBoundingClientRect
+ dom.window.HTMLElement.prototype.getBoundingClientRect=function(){return this.matches('.er-feed,[data-index="0"]')?bounds:{...bounds,y:640,top:640,bottom:1280}}
+ const fallbackPlays=plays
+ await act(async()=>{root.render(h(App,{...props,key:'save-data'}));await tick()});await act(tick)
+ assert(plays>fallbackPlays,'geometry fallback must start playback with no IntersectionObserver')
+ await act(async()=>{document.querySelector('video').dispatchEvent(new dom.window.Event('playing',{bubbles:true}));await tick()});await act(tick)
+ assert.equal(document.querySelectorAll('video').length,1)
+ globalThis.IntersectionObserver=Observer
+ dom.window.HTMLElement.prototype.getBoundingClientRect=oldRect
+ // A shared/direct reel must render without waiting for the normal feed.
+ delayFeed();conn.saveData=false;const deepBefore=calls.length
+ await act(async()=>{root.render(h(App,{...props,key:'deep',initialId:'deep'}));await tick()});await act(tick)
+ assert(calls.slice(deepBefore).some(c=>c[0]==='get'&&c[1]==='deep'))
+ assert(calls.slice(deepBefore).some(c=>c[0]==='smart_feed'))
+ assert.deepEqual([...document.querySelectorAll('video')].map(v=>v.src),['https://ik.imagekit.io/test/deep.mp4'])
+ resumeFeed();await act(tick);await act(tick)
+ assert.equal(document.querySelectorAll('.er-slot').length,5)
+ assert.equal(document.querySelector('video').src,'https://ik.imagekit.io/test/deep.mp4')
+ console.log('PASS: startup current-first, first-frame gating, good/weak/unknown/data-saver network, no-IO geometry playback, direct reel before delayed feed, reactions, moderation, cleanup, upload')
 }finally{await act(async()=>root.unmount());for(const f of files)unlinkSync(f);dom.window.close()}
