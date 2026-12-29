@@ -44,3 +44,5 @@
   :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>svg{width:25px;height:25px;padding:8px}
   :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature]>span{font-size:14px}
 }
+
+:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=private_grades]{--shortcut-top:#195b74;--shortcut-bottom:#173855;--shortcut-edge:#4595a8;--shortcut-ink:#c0f3ff}

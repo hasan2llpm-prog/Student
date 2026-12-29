@@ -11,11 +11,8 @@ const {JSDOM}=await import(process.env.STUDENT_JSDOM?pathToFileURL(process.env.S
 const dom=new JSDOM('<html data-student-jewel="on" data-theme="light"><body><div id="root"></div></body></html>')
 Object.defineProperty(globalThis,'window',{value:dom.window,configurable:true});Object.defineProperty(globalThis,'document',{value:dom.window.document,configurable:true});Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true});globalThis.IS_REACT_ACT_ENVIRONMENT=true
 const code=fs.readFileSync(path.join(root,'src/StudentChrome.tsx'),'utf8')
-const old='<button key={i.id} onClick={()=>selection.go(i.id)}><i.icon size={compactHome?20:24}/>'
-const newMarkup='<button type="button" key={i.id} data-feature={i.id} onClick={()=>selection.go(i.id)}><i.icon size={compactHome?20:24} aria-hidden="true"/>'
-// Allow testing a draft before the exact reversible one-line merge.
-const source=code.includes(newMarkup)?code:code.replace(old,newMarkup)
-assert.ok(source.includes(newMarkup),'expected home-only markup change')
+const source=code
+assert.ok(source.includes('data-feature={i.id}'),'home tiles retain feature identity')
 const compiled=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText
 const mod={exports:{}}
 const stub=id=>{
@@ -25,6 +22,7 @@ const stub=id=>{
  if(id==='./mobileBack')return {dispatchMobileBack:()=>false}
  if(id==='./HomeNewsTicker')return {__esModule:true,default:()=>null,homeNewsItems:()=>[]}
  if(id==='./InviteNewsTicker')return {__esModule:true,default:()=>null}
+ if(id==='./sectionBadges')return {badgeFor:()=>0}
  if(id==='./gameActivity')return {useRecentGameWins:()=>[]}
  return require(id)
 }
@@ -34,7 +32,7 @@ const routes=[],render=createRoot(document.getElementById('root'))
 const props={go:r=>routes.push(r),shown:()=>true,displayName:i=>i.title}
 React.act(()=>render.render(React.createElement(StudentHome,props)))
 const all=[...document.querySelectorAll('.nl-grid>button')]
-assert.equal(all.length,10)
+assert.equal(all.length,features.length);assert.equal(all.length,11);assert(document.querySelector('button[data-feature=private_grades]'))
 assert.deepEqual(all.map(b=>b.dataset.feature),features.map(f=>f.id))
 assert.ok(all.every(b=>b.type==='button'&&b.querySelector('svg').getAttribute('aria-hidden')==='true'&&b.textContent.trim()))
 for(const b of all){React.act(()=>b.click())}
@@ -50,4 +48,4 @@ let themes=0
 ast.walkRules(rule=>{if(/data-feature=[a-z_]+\]/.test(rule.selector)){themes++;let props={};rule.walkDecls(d=>props[d.prop]=d.value);assert.match(props['--shortcut-top'],/^#[0-9a-f]{6}$/);assert.match(props['--shortcut-bottom'],/^#[0-9a-f]{6}$/)}})
 assert.equal(themes,features.length)
 assert.ok(css.includes('max-width:295px')&&css.includes(':focus-visible'))
-console.log('PASS: actual StudentHome all 10 unique buttons route correctly; filtered features keep route palette; narrow CSS and accessibility cues parsed.')
+console.log('PASS: actual StudentHome all 11 unique buttons route correctly; filtered features keep route palette; narrow CSS and accessibility cues parsed.')

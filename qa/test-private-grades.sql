@@ -1,0 +1,51 @@
+-- All changes rolled back; no real marks or PINs are persisted.
+do $$
+declare a uuid;b uuid;t uuid; sid text:='00000000-0000-4000-8000-000000000001'; rid uuid:=gen_random_uuid(); tid uuid:=gen_random_uuid(); token text; r jsonb; x int;
+begin
+ select id into a from public.profiles where username='jrbn2';
+ select p.id into b from public.profiles p join auth.users u on u.id=p.id where p.role='student' and (u.banned_until is null or u.banned_until<=now()) order by p.id limit 1;
+ select p.id into t from public.profiles p join auth.users u on u.id=p.id where p.role='teacher' and (u.banned_until is null or u.banned_until<=now()) limit 1;
+ if a is null or b is null or t is null then raise exception 'fixture accounts absent';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'role','authenticated','session_id',sid)::text,true);
+ r:=public.student_private_grades_v1('status');if r->'modes'<> '["student","teacher"]'::jsonb then raise exception 'admin modes %',r;end if;
+ r:=public.student_private_grades_v1('save',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',0,'label','QA private subject','grades',jsonb_build_object('exam1',0,'exam2',85.5,'daily',null)));
+ if not (r->>'ok')::boolean or r->'row'->'grades'->>'exam1'<>'0' or r->'row'->'grades'?'daily' then raise exception 'save/blank wrong';end if;
+ r:=public.student_private_grades_v1('save',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',1,'label','QA private subject','grades',jsonb_build_object('exam3',95)));
+ if r->'row'->>'version'<>'2' then raise exception 'edit failed';end if;
+ r:=public.student_private_grades_v1('delete',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',1));if r->>'error'<>'conflict' then raise exception 'stale deletion accepted';end if;
+ r:=public.student_private_grades_v1('set_maxima',p_mode=>'student',p_row=>jsonb_build_object('exam3',80));if r->>'error'<>'max_below_existing' then raise exception 'max below existing allowed';end if;
+ r:=public.student_private_grades_v1('set_maxima',p_mode=>'student',p_row=>jsonb_build_object('exam1',20,'exam3',120));if r->'maxima'->>'exam1'<>'20' then raise exception 'maxima failed';end if;
+ r:=public.student_private_grades_v1('set_pin',p_new_pin=>'318426');token:=r->>'token';if token is null then raise exception 'PIN set failed';end if;
+ r:=public.student_private_grades_v1('list',p_mode=>'student');if r->>'error'<>'locked' then raise exception 'pin bypass';end if;
+ r:=public.student_private_grades_v1('list',p_mode=>'student',p_token=>token);if not (r->'rows' @> jsonb_build_array(jsonb_build_object('id',rid))) then raise exception 'PIN own read';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'role','authenticated','session_id','00000000-0000-4000-8000-000000000002')::text,true);
+ r:=public.student_private_grades_v1('list',p_mode=>'student',p_token=>token);if r->>'error'<>'locked' then raise exception 'different session token accepted';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b,'role','authenticated','session_id',sid)::text,true);
+ r:=public.student_private_grades_v1('list',p_mode=>'student',p_token=>token);if r->'rows' @> jsonb_build_array(jsonb_build_object('id',rid)) then raise exception 'cross-account leak';end if;
+ r:=public.student_private_grades_v1('delete',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',2));if r->>'error'<>'conflict' then raise exception 'cross-account delete';end if;
+ begin perform public.student_private_grades_v1('list',p_mode=>'teacher');raise exception 'student accessed teacher mode';exception when insufficient_privilege then null;end;
+ begin perform public.student_private_grades_v1('save',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',0,'label','invalid','grades',jsonb_build_object('exam1',101)));raise exception 'invalid number allowed';exception when raise_exception then if sqlerrm<>'grades_invalid' then raise;end if;end;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',t,'role','authenticated','session_id',sid)::text,true);
+ r:=public.student_private_grades_v1('status');if r->'modes'<>'["teacher"]'::jsonb then raise exception 'teacher modes';end if;
+ r:=public.student_private_grades_v1('save',p_mode=>'teacher',p_row=>jsonb_build_object('id',tid,'version',0,'label','QA pupil','section','QA class','grades',jsonb_build_object('first1',74,'first1_daily',18,'first2',90,'first2_daily',20,'midyear',82,'second1',77,'second1_daily',19,'second2',88,'second2_daily',20,'final',90,'absences',3)));
+ if r->'row'->'grades'->>'absences'<>'3' then raise exception 'teacher absences';end if;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',a,'role','authenticated','session_id',sid)::text,true);
+ r:=public.student_private_grades_v1('list',p_mode=>'teacher',p_token=>token);if r->'rows' @> jsonb_build_array(jsonb_build_object('id',tid)) then raise exception 'admin sees teacher others';end if;
+ perform public.student_private_grades_v1('lock',p_token=>token);
+ r:=public.student_private_grades_v1('list',p_mode=>'student',p_token=>token);if r->>'error'<>'locked' then raise exception 'revoked session accepted';end if;
+ for x in 1..5 loop r:=public.student_private_grades_v1('unlock',p_pin=>'123456');end loop;
+ if r->>'error'<>'rate_limited' then raise exception 'rate limit not reached';end if;
+ r:=public.student_private_grades_v1('unlock',p_pin=>'318426');if r->>'error'<>'rate_limited' then raise exception 'rate limit bypass';end if;
+ update student_grades_private.locks set blocked_until=now()-interval '1 sec' where user_id=a;
+ r:=public.student_private_grades_v1('unlock',p_pin=>'318426');token:=r->>'token';if token is null then raise exception 'valid unlock failed';end if;
+ r:=public.student_private_grades_v1('remove_pin',p_pin=>'318426',p_token=>token);if r->>'pin_enabled'<>'false' then raise exception 'remove PIN';end if;
+ r:=public.student_private_grades_v1('delete',p_mode=>'student',p_row=>jsonb_build_object('id',rid,'version',2));if not (r->>'ok')::boolean then raise exception 'own delete';end if;
+ if has_table_privilege('authenticated','student_grades_private.rows','select') or has_table_privilege('service_role','student_grades_private.rows','select') or has_function_privilege('anon','public.student_private_grades_v1(text,text,text,text,text,jsonb)','execute') then raise exception 'ACL leak';end if;
+ raise notice 'PASS: own CRUD, zero vs blank, stale conflict, student/teacher role, other-account isolation including admin, session-bound and revocable PIN, rate limit, ACL';
+end $$;
+set local role authenticated;
+do $$ begin
+ if public.student_private_grades_v1('status')->'modes' is null then raise exception 'authenticated wrapper unreachable';end if;
+ begin perform count(*) from student_grades_private.rows;raise exception 'direct table readable';exception when insufficient_privilege then null;end;
+end $$;
+reset role;
