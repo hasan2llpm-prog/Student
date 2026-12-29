@@ -57,12 +57,13 @@ export const getVerifiedBot=async()=>round,cancelVerifiedBot=async id=>{calls.pu
 export const setRoomBackground=async()=>{};
 export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
 export const answerVerifiedBot=async()=>round
-export class Room{constructor(){voiceInstances.push(this);this.handlers={};this.remoteParticipants=new Map();this.state='disconnected';this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,getTrackPublication:()=>this.pub,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);if(enabled&&!this.localParticipant.permissions.canPublish)throw Error('not allowed');this.localParticipant.isMicrophoneEnabled=enabled;this.pub=enabled?{isMuted:false,track:{mediaStreamTrack:{readyState:'live',enabled:true}}}:undefined;return this.pub}};this.canPlaybackAudio=false;this.audioAttempts=0}on(event,cb){this.handlers[event]=cb;return this}async connect(url,token,options){calls.push(['connect',options?.rtcConfig?.iceTransportPolicy]);if(failAutoPath&&options?.rtcConfig?.iceTransportPolicy==='all')throw Error('primary failed');this.state='connected';this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect']);this.state='disconnected';this.localParticipant.isMicrophoneEnabled=false;this.pub=undefined}async startAudio(){if(this.audioAttempts++<2)throw Error('autoplay blocked');this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
+export class Room{constructor(){voiceInstances.push(this);this.handlers={};this.remoteParticipants=new Map();this.state='disconnected';this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,getTrackPublication:()=>this.pub,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);if(enabled&&!this.localParticipant.permissions.canPublish)throw Error('not allowed');this.localParticipant.isMicrophoneEnabled=enabled;this.pub=enabled?{isMuted:false,track:{mediaStreamTrack:{readyState:'live',enabled:true}}}:undefined;return this.pub}};this.canPlaybackAudio=false;this.audioAttempts=0}on(event,cb){this.handlers[event]=cb;return this}async connect(url,token,options){calls.push(['connect',options?.rtcConfig?.iceTransportPolicy]);if(failAutoPath&&options?.rtcConfig?.iceTransportPolicy==='all')throw Error('primary failed');this.state='connected';this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect']);this.state='disconnected';this.localParticipant.isMicrophoneEnabled=false;this.pub=undefined}async startAudio(){if(this.audioAttempts++<1)throw Error('autoplay blocked');this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
 `)
 const stripCss=s=>s.replace(/import ['"][^'"]+\.css['"];?/g,'')
 const rewrite=(code,links={})=>stripCss(code).replace(/from ['"](?:\/|\.\/)([^'"]+)['"]/g,(_m,path)=>"from './"+name(links[path]||'stub')+"'").replace(/from ['"]livekit-client['"]/g,"from './"+name('stub')+"'")
 save(name('stable'),compile('StableField.tsx'))
 save(name('audio'),rewrite(compile('roomAudioTransport.ts')))
+save(name('receiver'),rewrite(compile('roomAudioReceiver.ts')))
 save(name('refresh'),compile('stableRefresh.ts'))
 save(name('search'),compile('searchText.ts'))
 save(name('verified'),stripCss(compile('VerifiedBadge.tsx')))
@@ -73,7 +74,7 @@ save(name('back'),compile('mobileBack.ts'))
 save(name('feedback'),rewrite(compile('AnswerPronunciation.tsx')))
 save(name('game'),rewrite(compile('StageGameHubs.tsx'),{StableField:'stable',StudentCosmetics:'cosmetics',AnswerPronunciation:'feedback',mobileBack:'back'}))
 save(name('controls'),rewrite(compile('RoomGameControls.tsx'),{StageGameHubs:'game',mobileBack:'back'}))
-const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',roomAudioTransport:'audio',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search',RoomGameControls:'controls',mobileBack:'back'}))
+const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',roomAudioTransport:'audio',roomAudioReceiver:'receiver',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search',RoomGameControls:'controls',mobileBack:'back'}))
 let root
 try{
  const Screen=(await import(component.href)).default,svc=await import(stub.href),{dispatchMobileBack}=await import('./'+name('back'))

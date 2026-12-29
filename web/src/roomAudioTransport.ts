@@ -2,7 +2,7 @@ import {Track,DisconnectReason,AudioPresets,type Room,type RoomConnectOptions} f
 
 export type VoicePath='auto'|'relay'
 export const roomAudioCapture={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}
-export const roomAudioPublish={audioPreset:AudioPresets.speech,dtx:true,red:true}
+export const roomAudioPublish={audioPreset:AudioPresets.speech,dtx:true,red:false}
 export function nextVoicePath(path:VoicePath):VoicePath{return path==='auto'?'relay':'auto'}
 // Server-provided ICE servers remain intact; alternate path requests TURN relay,
 // while the primary path negotiates UDP/TCP/TURN normally.

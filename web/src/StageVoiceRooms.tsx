@@ -5,6 +5,7 @@ import {production,imageUrl,rpc} from './productionClient'
 import {registerMobileBack} from './mobileBack'
 import {StableInput,StableTextarea} from './StableField'
 import {actualRoomMic,ensureRoomMicPermission,nextVoicePath,roomAudioCapture,roomAudioPublish,terminalVoiceDisconnect,voiceConnectionOptions,waitVoice,type VoicePath} from './roomAudioTransport'
+import {RoomAudioReceiver} from './roomAudioReceiver'
 import {ChromeAvatar} from './StudentChrome'
 import {AccountName,CosmeticFrame,useCosmeticNames} from './StudentCosmetics'
 import {VerificationLevel,type XpProfileState} from './VerificationXpProfile'
@@ -91,7 +92,7 @@ export default function StageVoiceRooms({uid,notice,giftsEnabled=false,invitatio
 function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnabled,games}:{entered:Entered;uid:string;notice:Props['notice'];onExit:()=>void;giftsEnabled:boolean;invitationsEnabled:boolean;games?:RoomGamesConfig}){
  const [room,setRoom]=useState(entered.room),[members,setMembers]=useState<VoiceMember[]>([entered.member]),[requests,setRequests]=useState<MicRequest[]>([]),[chat,setChat]=useState<RoomMessage[]>([]),[present,setPresent]=useState<Set<string>|null>(null),[liveMics,setLiveMics]=useState<Set<string>>(new Set()),[draft,setDraft]=useState(''),[speakers,setSpeakers]=useState<Set<string>>(new Set()),[audioBlocked,setAudioBlocked]=useState(false),[listenMuted,setListenMuted]=useState(false),[connected,setConnected]=useState(false),[textReady,setTextReady]=useState(false),[mic,setMic]=useState(false),[busy,setBusy]=useState(false),[voiceError,setVoiceError]=useState(''),[retry,setRetry]=useState(0),[settings,setSettings]=useState(false),[peopleOpen,setPeopleOpen]=useState(false),[target,setTarget]=useState<VoiceMember|null>(null),[newName,setNewName]=useState(room.name),[newPassword,setNewPassword]=useState(''),[newPrivate,setNewPrivate]=useState(room.is_private),[mods,setMods]=useState<VoiceModerator[]>([]),[modsError,setModsError]=useState(false),[moderatorsOpen,setModeratorsOpen]=useState(false)
  const lk=useRef<Room|null>(null),audioHost=useRef<HTMLDivElement|null>(null),chatHost=useRef<HTMLDivElement|null>(null),closing=useRef(false),mounted=useRef(true),sending=useRef(false),locked=useRef(false),unmountTimer=useRef<number|undefined>(undefined),previousPresence=useRef<Set<string>|null>(null),previousMembers=useRef(new Set([entered.member.user_id]))
- const listenMutedRef=useRef(false)
+ const listenMutedRef=useRef(false),receiverRef=useRef<RoomAudioReceiver|null>(null),[audioRoute,setAudioRoute]=useState<'media'|'webAudio'>('media')
  const composeRef=useRef<HTMLTextAreaElement|null>(null),[textSending,setTextSending]=useState(false),[unsent,setUnsent]=useState('')
  const [voicePhase,setVoicePhase]=useState<'connecting'|'reconnecting'|'connected'|'offline'|'error'>('connecting'),[voicePath,setVoicePath]=useState<VoicePath>('auto'),[micPending,setMicPending]=useState(false)
  const rosterEdit=useRef(0),previousSeat=useRef(entered.member.seat),transport=useRef<VoicePath>('auto'),attempts=useRef(0),disconnecting=useRef<Promise<unknown>>(Promise.resolve()),micWanted=useRef(false),micOp=useRef<Promise<void>|null>(null),micEpoch=useRef(0),seatSyncPending=useRef<{voice:Room;key:string;promise:Promise<{applied:boolean;can_publish:boolean}>}|null>(null)
@@ -137,7 +138,8 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
  function retryVoice(){attempts.current=0;transport.current=nextVoicePath(transport.current);setVoiceError('');setRetry(x=>x+1)}
  useEffect(()=>{
   let live=true,failed=false,initial=true,terminal=false;let timer:number|undefined,watchdog:number|undefined,stableTimer:number|undefined
-  const abort=new AbortController(),path=transport.current,voice=new Room({adaptiveStream:false,dynacast:false,audioCaptureDefaults:roomAudioCapture,publishDefaults:roomAudioPublish}),els=new Map<string,HTMLMediaElement>()
+  const abort=new AbortController(),path=transport.current,voice=new Room({adaptiveStream:false,dynacast:false,audioCaptureDefaults:roomAudioCapture,publishDefaults:roomAudioPublish}),receiver=new RoomAudioReceiver(()=>audioHost.current,blocked=>{if(valid()&&!listenMutedRef.current)setAudioBlocked(blocked)},()=>{if(valid()&&voice.state===ConnectionState.Connected)recover()})
+  receiverRef.current=receiver;receiver.setMuted(listenMutedRef.current);setAudioRoute('media')
   lk.current=voice;setVoicePath(path);setConnected(false);setVoiceError('');setMic(false);setMicPending(false);setVoicePhase(navigator.onLine?(attempts.current?'reconnecting':'connecting'):'offline')
   function clearWatch(){clearTimeout(watchdog);watchdog=undefined}
   function valid(){return live&&!closing.current&&lk.current===voice}
@@ -151,26 +153,26 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
   function armWatch(ms:number){if(watchdog!==undefined)return;watchdog=window.setTimeout(()=>{watchdog=undefined;if(valid()&&voice.state!==ConnectionState.Connected)recover()},ms)}
   function mics(){if(valid())setLiveMics(new Set([...voice.remoteParticipants.values()].filter(p=>p.isMicrophoneEnabled).map(p=>p.identity)))}
   function micStatus(){if(valid())setMic(actualRoomMic(voice))}
-  function attach(track:RemoteTrack,_publication:RemoteTrackPublication,p:RemoteParticipant){
-   if(track.kind!==Track.Kind.Audio||!valid()||!audioHost.current)return
-   const key=track.sid||p.identity;const previous=els.get(key);if(previous)previous.remove()
-   const el=track.attach();el.autoplay=true;el.setAttribute('playsinline','');el.muted=listenMutedRef.current;audioHost.current.append(el);els.set(key,el)
-   try{const play=el.play();void play?.catch(()=>{if(valid()&&!listenMutedRef.current)setAudioBlocked(true)})}catch{if(valid()&&!listenMutedRef.current)setAudioBlocked(true)}
-   mics()
-  }
-  function detach(track:RemoteTrack){for(const el of track.detach()){el.remove();for(const [k,v] of els)if(v===el)els.delete(k)}mics()}
+  function reconcile(){if(valid()&&voice.state===ConnectionState.Connected){receiver.reconcile(voice);mics()}}
+  function attach(track:RemoteTrack,publication:RemoteTrackPublication,_p:RemoteParticipant){if(valid()){receiver.attach(track,publication);mics()}}
+  function detach(track:RemoteTrack){receiver.detach(track);mics()}
+  function playback(){if(!valid())return;void voice.startAudio().then(()=>{if(valid()){receiver.afterStart();setAudioBlocked(receiver.route==='media'&&!voice.canPlaybackAudio)}}).catch(()=>{if(valid()){receiver.afterStart();if(!listenMutedRef.current&&receiver.route==='media')setAudioBlocked(true)}})}
+  const audioWatch=window.setInterval(()=>{reconcile();if(valid()&&voice.state===ConnectionState.Connected&&!failed)void receiver.checkInbound(voice)},2000)
+  const visible=()=>{if(document.visibilityState==='visible'){reconcile();if(!listenMutedRef.current){if(receiver.route==='media')playback();else receiver.afterStart()}}}
+  document.addEventListener('visibilitychange',visible)
   function settled(){
    if(!valid()||failed)return;initial=false;clearWatch();setConnected(true);setVoicePhase('connected');setVoiceError('');setAudioBlocked(!voice.canPlaybackAudio);mics();micStatus()
    clearTimeout(stableTimer);stableTimer=window.setTimeout(()=>{if(valid()&&voice.state===ConnectionState.Connected)attempts.current=0},30000)
    // Try listening independently. Never wait for autoplay before opening a mic.
-   void voice.startAudio().then(()=>{if(valid())setAudioBlocked(!voice.canPlaybackAudio)}).catch(()=>{if(valid())setAudioBlocked(true)})
+   reconcile();playback()
    if(micWanted.current&&micAllowed()&&!actualRoomMic(voice))void openMicrophone(voice)
   }
   voice.on(RoomEvent.TrackSubscribed,attach).on(RoomEvent.TrackUnsubscribed,detach)
-   .on(RoomEvent.TrackMuted,()=>{mics();micStatus()}).on(RoomEvent.TrackUnmuted,()=>{mics();micStatus()})
-   .on(RoomEvent.ParticipantConnected,mics).on(RoomEvent.ParticipantDisconnected,mics)
+   .on(RoomEvent.TrackPublished,reconcile).on(RoomEvent.TrackUnpublished,reconcile).on(RoomEvent.TrackSubscriptionFailed,reconcile).on(RoomEvent.TrackSubscriptionPermissionChanged,reconcile)
+   .on(RoomEvent.TrackMuted,()=>{reconcile();micStatus()}).on(RoomEvent.TrackUnmuted,()=>{reconcile();micStatus()})
+   .on(RoomEvent.ParticipantConnected,reconcile).on(RoomEvent.ParticipantDisconnected,reconcile)
    .on(RoomEvent.ActiveSpeakersChanged,(p:Participant[])=>{if(valid())setSpeakers(new Set(p.map(x=>x.identity)))})
-   .on(RoomEvent.AudioPlaybackStatusChanged,()=>{if(valid())setAudioBlocked(!voice.canPlaybackAudio)})
+   .on(RoomEvent.AudioPlaybackStatusChanged,()=>{if(valid()){receiver.afterStart();if(receiver.route==='media'&&!listenMutedRef.current)setAudioBlocked(!voice.canPlaybackAudio)}})
    .on(RoomEvent.ConnectionStateChanged,state=>{if(!valid()||failed)return;if(state===ConnectionState.Connected){settled()}else if(state===ConnectionState.Reconnecting){setConnected(false);setVoicePhase('reconnecting');setMic(false);armWatch(12000)}else if(state===ConnectionState.SignalReconnecting){setVoicePhase('reconnecting');armWatch(12000)}})
    .on(RoomEvent.Reconnected,settled)
    .on(RoomEvent.Disconnected,reason=>{if(!valid()||failed)return;if(terminalVoiceDisconnect(reason)){terminal=true;clearWatch();setConnected(false);setMic(false);setVoicePhase('error');micWanted.current=false;setVoiceError(reason===DisconnectReason.DUPLICATE_IDENTITY?'الغرفة مفتوحة من جهاز آخر.':'انقطع الاتصال بالغرفة. أعد الدخول إذا كنت مخولاً.');return}if(!initial)recover()})
@@ -188,7 +190,7 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
     const data=await voiceAction<VoiceToken>('token',room.id,undefined,abort.signal);if(!valid()||failed)return
     await voice.connect(data.url,data.token,voiceConnectionOptions(path))
     if(!valid()||failed){void voice.disconnect();return}
-    settled()
+    if(initial)settled()
    }catch(e){
     if(!valid()||failed)return
     const msg=String((e as Error)?.message||'');if(msg.includes('audio_capacity_reached')){terminal=true;notice(roomError(e));leaveRef.current()}
@@ -196,7 +198,7 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
     else recover()
    }
   })()
-  return()=>{live=false;abort.abort();clearTimeout(timer);clearWatch();clearTimeout(stableTimer);window.removeEventListener('online',online);window.removeEventListener('offline',offline);micEpoch.current++;seatSyncPending.current=null;if(lk.current===voice)lk.current=null;disconnecting.current=Promise.race([voice.disconnect().catch(()=>{}),waitVoice(2500)]);els.forEach(el=>el.remove());els.clear()}
+  return()=>{live=false;abort.abort();clearTimeout(timer);clearWatch();clearTimeout(stableTimer);window.removeEventListener('online',online);window.removeEventListener('offline',offline);micEpoch.current++;seatSyncPending.current=null;if(lk.current===voice)lk.current=null;disconnecting.current=Promise.race([voice.disconnect().catch(()=>{}),waitVoice(2500)]);clearInterval(audioWatch);document.removeEventListener('visibilitychange',visible);receiver.close();if(receiverRef.current===receiver)receiverRef.current=null}
  },[room.id,retry])
  useEffect(()=>{
   const voice=lk.current
@@ -209,13 +211,16 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
  useEffect(()=>registerMobileBack(()=>{if(target){setTarget(null);return true}if(moderatorsOpen){setModeratorsOpen(false);return true}if(settings){setSettings(false);return true}if(peopleOpen){setPeopleOpen(false);return true}leaveRef.current();return true},80),[target,settings,peopleOpen,moderatorsOpen])
  async function action(fn:()=>Promise<unknown>){if(locked.current)return;locked.current=true;setBusy(true);try{await fn()}catch(e){notice(roomError(e))}finally{locked.current=false;if(mounted.current)setBusy(false)}}
  async function claim(seat:number|null){await action(async()=>{if(!me)return;if(seat===null){micWanted.current=false;micEpoch.current++;setMicPending(false);if(lk.current?.localParticipant.isMicrophoneEnabled)await lk.current.localParticipant.setMicrophoneEnabled(false);setMic(false)}const updated=await seatVoiceRoom(room.id,seat);if('pending' in updated){setRequests(old=>[...old.filter(x=>x.user_id!==uid),{room_id:room.id,user_id:uid,seat:updated.seat,created_at:new Date().toISOString()}]);notice('تم إرسال طلب الصعود إلى مالك الغرفة.');return}rosterEdit.current++;setMembers(old=>old.map(x=>x.user_id===uid?updated:x));setRequests(old=>old.filter(x=>x.user_id!==uid))})}
- async function toggleMic(){const voice=lk.current;if(!voice||!connected||!micAllowed()||micPending)return;void voice.startAudio().catch(()=>{});if(micWanted.current||actualRoomMic(voice)){micWanted.current=false;micEpoch.current++;setMicPending(false);setMic(false);await voice.localParticipant.setMicrophoneEnabled(false).catch(e=>notice(roomError(e)));return}micWanted.current=true;await openMicrophone(voice)}
- async function enableAudio(){try{await lk.current?.startAudio();setAudioBlocked(!(lk.current?.canPlaybackAudio??false))}catch{notice('اضغط مجدداً لتفعيل الصوت.')}}
+ async function toggleMic(){const voice=lk.current;if(!voice||!connected||!micAllowed()||micPending)return;if(!listenMutedRef.current&&receiverRef.current?.route==='media')void voice.startAudio().catch(()=>{}).finally(()=>receiverRef.current?.afterStart());if(micWanted.current||actualRoomMic(voice)){micWanted.current=false;micEpoch.current++;setMicPending(false);setMic(false);await voice.localParticipant.setMicrophoneEnabled(false).catch(e=>notice(roomError(e)));return}micWanted.current=true;await openMicrophone(voice)}
+ async function enableAudio(){const voice=lk.current,receiver=receiverRef.current;if(!voice||!receiver)return;try{receiver.reconcile(voice);if(receiver.route==='media')await voice.startAudio();receiver.afterStart();setAudioBlocked(receiver.route==='media'&&!voice.canPlaybackAudio)}catch{if(receiver===receiverRef.current){receiver.afterStart();notice('اضغط مجدداً لتفعيل الصوت.')}}}
  async function toggleListening(){
-   if(audioBlocked){listenMutedRef.current=false;setListenMuted(false);audioHost.current?.querySelectorAll('audio').forEach(el=>{el.muted=false});await enableAudio();return}
-   const next=!listenMutedRef.current;listenMutedRef.current=next;setListenMuted(next)
-   audioHost.current?.querySelectorAll('audio').forEach(el=>{el.muted=next})
+   const next=audioBlocked?false:!listenMutedRef.current;listenMutedRef.current=next;setListenMuted(next);receiverRef.current?.setMuted(next)
    if(!next)await enableAudio()
+ }
+ async function repairListening(){
+   const receiver=receiverRef.current,voice=lk.current;if(!receiver||!voice)return
+   receiver.reconcile(voice);const ok=await receiver.alternate();if(receiverRef.current!==receiver)return
+   setAudioRoute(receiver.route);if(ok){setAudioBlocked(false);if(receiver.route==='media'&&!listenMutedRef.current)await enableAudio();notice(receiver.route==='webAudio'?'تم تفعيل المسار البديل للسماع.':'تم تفعيل مسار السماع الأساسي.')}else{notice('تعذر تفعيل المسار البديل. أعد اتصال الصوت إذا استمرت المشكلة.');await enableAudio()}
  }
  async function send(e:FormEvent){e.preventDefault();const field=composeRef.current,body=(field?.value??draft).trim();if(!body||sending.current||unsent)return;if(body.length>500){notice('الرسالة طويلة؛ الحد 500 حرف.');return}sending.current=true;setTextSending(true);if(field)field.value='';setDraft('');try{const sent=await sendRoomText(room.id,body);if(!sent?.id)throw Error('تعذر تأكيد الرسالة');if(mounted.current)setChat(old=>old.some(m=>m.id===sent.id)?old:[...old.slice(-99),sent])}catch(e){if(mounted.current){setUnsent(body);notice(roomError(e))}}finally{sending.current=false;if(mounted.current)setTextSending(false)}}
  function recoverText(){const field=composeRef.current;if(!unsent)return;const current=field?.value??draft;const next=current?unsent+'\n'+current:unsent;if(next.length>500){notice('احفظ النص الحالي أو اختصره أولاً لاستعادة الرسالة السابقة.');return}setDraft(next);if(field){field.value=next;field.focus()}setUnsent('')}
@@ -244,6 +249,7 @@ function VoiceRoomScreen({entered,uid,notice,onExit,giftsEnabled,invitationsEnab
     {myRequest&&<button type="button" className="vr-seat-leave" disabled={busy} onClick={()=>void claim(null)}><X size={18}/><span>إلغاء طلب الصعود</span></button>}
     {staff&&requests.some(r=>{const p=members.find(m=>m.user_id===r.user_id);return !!p&&canControl(p)})&&<button type="button" className="vr-mic-requests" onClick={()=>setPeopleOpen(true)}><Clock3 size={19}/><span>طلبات الصعود ({requests.length})</span></button>}
     <button type="button" className={'vr-audio-control '+(audioBlocked?'vr-audio-needed':'')} disabled={!connected} aria-label={audioBlocked?'تفعيل السماع':listenMuted?'تفعيل سماع الغرفة':'كتم سماع الغرفة'} aria-pressed={connected&&!audioBlocked&&!listenMuted} onClick={()=>void toggleListening()}>{audioBlocked||listenMuted?<VolumeX size={20}/>:<Volume2 size={20}/>}<span>{audioBlocked?'تفعيل السماع':listenMuted?'السماع مكتوم':'السماع'}</span></button>
+    <button type="button" className="vr-audio-control" disabled={!connected} onClick={()=>void repairListening()} aria-label="تبديل مسار السماع"><AudioLines size={20}/><span>{audioRoute==='webAudio'?'السماع البديل':'إصلاح السماع'}</span></button>
     </div>{giftsEnabled&&<RoomGifts roomId={room.id} me={uid} members={onlineMembers.map(m=>({id:m.user_id,name:m.display_name}))} notice={notice}/>}
  </div><div className="vr-chat" ref={chatHost} role="log" aria-live="polite">{chat.map(m=><div key={m.id} className={'vr-bubble '+(m.user_id===uid?'vr-own-bubble':'')}>{avatar(m.user_id,m.display_name,members.find(x=>x.user_id===m.user_id)?.avatar_url)}<div className="vr-bubble-text"><div className="vr-bubble-name">{named(m.user_id,m.display_name)}</div><div className="vr-bubble-body" dir="auto">{m.body}</div></div></div>)}{!chat.length&&<p>ابدأ المحادثة مع المتواجدين.</p>}</div></div>
  {micPending&&<div className="vr-mic-pending" role="status">جارٍ تفعيل الميكروفون…</div>}
