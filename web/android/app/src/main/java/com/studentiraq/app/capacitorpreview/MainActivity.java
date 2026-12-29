@@ -15,6 +15,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StudentRecognitionPlugin.class);
         registerPlugin(StudentVoiceRecorderPlugin.class);
         registerPlugin(StudentApkPlugin.class);
+        registerPlugin(StudentPdfExportPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(bridge!=null&&bridge.getWebView()!=null){
