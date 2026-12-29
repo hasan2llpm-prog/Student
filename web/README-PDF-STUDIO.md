@@ -20,3 +20,5 @@ For IndexedDB tests, install fake-indexeddb@6.2.4 into a dedicated test environm
 
 ## Limits
 Current native APK lacks file export bridge. In-app save and reopen use IndexedDB and do not need native code. Web Share or external browser Blob downloading is offered if supported; Android WebView OS download/share success cannot be assured. Optional future StudentPdfExport.saveAndShare({base64,filename}) bridge provides device-level save/share. No APK build required for local studio. Physical Android testing remains needed. The current workspace Chromium wrapper resolves to a missing binary; browser UI automation was not run successfully. Renderer tests use actual Poppler and direct layout tests, not screenshot mocks.
+
+Mounted React/JSDOM integration test: node tests/ui-mocked-studio.mjs (uses the existing local JSDOM test dependency). Tests add blocks, page style, vector preview, PDF generation, local-only font requests and save/open/delete controls with a storage adapter mock. Real IndexedDB semantics tested separately as above.
