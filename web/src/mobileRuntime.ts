@@ -3,7 +3,7 @@ import {App} from '@capacitor/app'
 import {Keyboard} from '@capacitor/keyboard'
 import {PushNotifications} from '@capacitor/push-notifications'
 import {dispatchMobileBack} from './mobileBack'
-export type UpdateProgress={phase?:'checking'|'preparing'|'downloading'|'verifying'|'ready'|'idle';downloadedBytes?:number;totalBytes?:number}
+export type UpdateProgress={phase?:'checking'|'preparing'|'downloading'|'verifying'|'ready'|'idle'|'network-error'|'error';downloadedBytes?:number;totalBytes?:number}
 type OtaInfo=UpdateProgress&{sequence:number;pending:number;nativeVersionName?:string}
 type Ota={ready(o:{sequence:number}):Promise<{ok:boolean}>;check():Promise<{status:string}>;info():Promise<OtaInfo>}
 type Translation={translate(o:{text:string;source:string;target:string;allowMobile:boolean}):Promise<{text:string}>}
@@ -28,7 +28,7 @@ export async function initializeMobile(){if(!isNative)return;
  try{await Keyboard.addListener('keyboardDidShow',({keyboardHeight:h})=>{keyboardHeight=h;keyboardOpen=true;root.style.setProperty('--keyboard-height',h+'px');root.classList.add('keyboard-open');settle()});await Keyboard.addListener('keyboardDidHide',()=>{keyboardHeight=0;keyboardOpen=false;root.style.setProperty('--keyboard-height','0px');root.classList.remove('keyboard-open');settle()})}catch{}
  // Capacitor's default ignores Android back when the single-page app has no browser history.
  try{await App.addListener('backButton',()=>{if(root.classList.contains('keyboard-open')){void Keyboard.hide().catch(()=>{}).finally(()=>{keyboardOpen=false;keyboardHeight=0;root.classList.remove('keyboard-open');root.style.setProperty('--keyboard-height','0px');requestAnimationFrame(syncViewport)});return}if(!dispatchMobileBack())void App.minimizeApp().catch(()=>{})})}catch{}
- const check=()=>{if(document.visibilityState==='visible'&&navigator.onLine)void checkMobileUpdate().catch(()=>{})};void App.addListener('appStateChange',({isActive})=>{if(isActive){syncViewport();check()}});window.addEventListener('online',check);document.addEventListener('visibilitychange',check);window.setTimeout(check,2000);window.setInterval(check,75000)}
+ const check=()=>{if(!isStudentRelease&&document.visibilityState==='visible'&&navigator.onLine)void checkMobileUpdate().catch(()=>{})};void App.addListener('appStateChange',({isActive})=>{if(isActive){syncViewport();check()}});if(!isStudentRelease){window.addEventListener('online',check);document.addEventListener('visibilitychange',check);window.setTimeout(check,2000);window.setInterval(check,75000)}}
 // A Firebase config is intentionally not shipped until its matching project has been verified.
 export async function prepareNativePush(){if(!isNative)throw Error('هذه الميزة تحتاج تطبيق Android');const p=await PushNotifications.requestPermissions();if(p.receive!=='granted')throw Error('تم رفض إذن الإشعارات');await PushNotifications.register()}
 
