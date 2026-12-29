@@ -66,7 +66,7 @@ export default function StagingApp(){
  const flag=(k:string)=>{const f=flags.find(f=>f.feature_key===k);const state=featureState(f,now);return state?state==='active':f?.enabled??false}
  const routeKey=(r:Route)=>r==='messages'?'chats':r==='community'?'posts':r
  const config=(r:Route)=>flags.find(f=>f.feature_key===routeKey(r))
- const shown=(r:Route)=>r!=='rooms'&&r!=='reels'&&r!=='private_grades'&&featureState(config(r),now)!=='hidden'
+ const shown=(r:Route)=>r!=='rooms'&&r!=='reels'&&r!=='private_grades'&&r!=='pdf_studio'&&featureState(config(r),now)!=='hidden'
  const displayName=(i:Nav)=>config(i.id)?.lab_state?config(i.id)!.name:i.title
  
  async function refreshNoticeBadge(){try{setNoticeCount(await unreadCount())}catch{setNoticeCount(0)}}
