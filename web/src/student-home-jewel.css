@@ -47,4 +47,3 @@
 
 :root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=private_grades]{--shortcut-top:#195b74;--shortcut-bottom:#173855;--shortcut-edge:#4595a8;--shortcut-ink:#c0f3ff}
 
-:root[data-student-jewel][data-theme] :is(.nl-home,.nl-home-basic) .nl-grid>button[data-feature=pdf_studio]{--shortcut-top:#7a4053;--shortcut-bottom:#502c48;--shortcut-edge:#c17c8f;--shortcut-ink:#ffe0e8}

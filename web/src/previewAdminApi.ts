@@ -20,7 +20,7 @@ export function usePreviewAccess(uid?:string){
  },[uid])
  return snapshot&&snapshot.uid===uid?snapshot.access:denied
 }
-export const getFlags=async()=>{const r=await production.from('student_preview_flags_v1').select('*').order('feature_key');if(r.error)throw r.error;return r.data as PreviewFlag[]}
+export const getFlags=async()=>{const r=await production.from('student_preview_flags_v1').select('*').order('feature_key');if(r.error)throw r.error;return (r.data as PreviewFlag[]).filter(f=>f.feature_key!=='pdf_studio')}
 export const getSettings=async()=>{const r=await production.from('student_preview_settings_v1').select('*').eq('id',1).single();if(r.error)throw r.error;return r.data as Settings}
 // Flags are public presentation settings and cached locally. Guests read only
 // the last confirmed cache; only an authenticated session polls the server.

@@ -32,7 +32,7 @@ const routes=[],render=createRoot(document.getElementById('root'))
 const props={go:r=>routes.push(r),shown:()=>true,displayName:i=>i.title}
 React.act(()=>render.render(React.createElement(StudentHome,props)))
 const all=[...document.querySelectorAll('.nl-grid>button')]
-assert.equal(all.length,features.length);assert.equal(all.length,12);assert(document.querySelector('button[data-feature=private_grades]'));assert(document.querySelector('button[data-feature=pdf_studio]'))
+assert.equal(all.length,features.length);assert.equal(all.length,11);assert(document.querySelector('button[data-feature=private_grades]'));assert(!document.querySelector('button[data-feature=pdf_studio]'));assert(document.querySelector('button[data-feature=file_reader]'))
 assert.deepEqual(all.map(b=>b.dataset.feature),features.map(f=>f.id))
 assert.ok(all.every(b=>b.type==='button'&&b.querySelector('svg').getAttribute('aria-hidden')==='true'&&b.textContent.trim()))
 for(const b of all){React.act(()=>b.click())}
@@ -48,4 +48,4 @@ let themes=0
 ast.walkRules(rule=>{if(/data-feature=[a-z_]+\]/.test(rule.selector)){themes++;let props={};rule.walkDecls(d=>props[d.prop]=d.value);assert.match(props['--shortcut-top'],/^#[0-9a-f]{6}$/);assert.match(props['--shortcut-bottom'],/^#[0-9a-f]{6}$/)}})
 assert.equal(themes,features.length)
 assert.ok(css.includes('max-width:295px')&&css.includes(':focus-visible'))
-console.log('PASS: actual StudentHome all 12 unique buttons route correctly; filtered features keep route palette; narrow CSS and accessibility cues parsed.')
+console.log('PASS: actual StudentHome all 11 unique buttons route correctly; filtered features keep route palette; narrow CSS and accessibility cues parsed.')
