@@ -38,10 +38,13 @@ try{
  await act(async()=>root.render(h(Screen,props)))
  const input=()=>document.querySelector('input[aria-label="بحث"]'),wait=ms=>new Promise(r=>setTimeout(r,ms))
  function type(v,composing=false){const t=input();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(t,v);t.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',isComposing:composing,data:v}))}
- await act(async()=>{input().focus();input().dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));type('ا',true)})
+ // Android Arabic IME regression: first candidate visible in DOM only
+ // after compositionupdate; there is NO input / change / compositionend.
+ await act(async()=>{input().focus();input().dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));input().dispatchEvent(new CompositionEvent('compositionupdate',{bubbles:true,data:'ا'}));Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input(),'ا');await wait(100)})
+ 
  await act(async()=>wait(250))
  assert.equal(service.calls.at(-1).args.p_term,'ا','first Arabic letter reaches RPC without compositionend')
- assert.equal(document.querySelectorAll('.os-person-result').length,2)
+ assert.equal(document.querySelectorAll('.os-person-result').length,2);assert.equal(service.calls.length,1,'fallback must not duplicate the first query')
  assert.equal(document.querySelector('.os-person-result img')?.getAttribute('src')?.startsWith('https://example.test/avatar'),true)
  await act(async()=>type('اح',true)); await act(async()=>wait(180))
  assert.equal(document.querySelectorAll('.os-person-result').length,1)

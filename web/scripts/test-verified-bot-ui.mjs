@@ -12,6 +12,8 @@ const prefix='.verified-bot-'+process.pid+'-',name=x=>prefix+x+'.mjs',files=[]
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
 const stub=save(name('stub'),`
 export default ()=>null;
+export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
+export const groupLobby=async()=>[],subscribeGroupGames=()=>()=>{};
 export const AccountName=()=>null,useCosmeticNames=()=>({}),StableInput=()=>null,baselineVocabulary=async()=>[],getStored=async()=>[],previewVocabulary=async()=>[],actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null,
 matchLobby=async()=>[],inviteMatch=async()=>{},respondMatch=async()=>{},getMatch=async()=>{},answerMatch=async()=>{},subscribeGames=()=>()=>{},gameError=()=>'',searchGamePeers=async()=>[],playStudentSpeech=()=>{},disposeStudentSpeech=()=>{},stopStudentSpeech=()=>{},registerMobileBack=()=>()=>{},imageUrl=()=>null;
 export const logs=[];let failStart=false;

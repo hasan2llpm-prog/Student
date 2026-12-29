@@ -42,9 +42,10 @@ export function useActiveNow(uid:string|undefined,section:ActiveNowSection,enabl
  },[uid,section,enabled])
  return {rows:owner===uid+':'+section?rows:[],loading,error}
 }
-type Props={uid:string|undefined;section:ActiveNowSection;enabled:boolean;busy?:boolean;onSelect:(p:ActiveNowPeer)=>void|Promise<void>}
-export default function ActiveNowStrip({uid,section,enabled,busy=false,onSelect}:Props){
- const {rows,loading,error}=useActiveNow(uid,section,enabled)
+type Props={uid:string|undefined;section:ActiveNowSection;enabled:boolean;busy?:boolean;excludeIds?:ReadonlySet<string>;onSelect:(p:ActiveNowPeer)=>void|Promise<void>}
+export default function ActiveNowStrip({uid,section,enabled,busy=false,excludeIds,onSelect}:Props){
+ const {rows:allRows,loading,error}=useActiveNow(uid,section,enabled)
+ const rows=excludeIds?allRows.filter(p=>!excludeIds.has(p.id)):allRows
  const decorations=useCosmeticNames(rows.map(p=>p.id),enabled&&!!uid)
  if(!enabled||!uid)return null
  return <section className="student-active-now" dir="rtl" aria-label="نشط الآن">

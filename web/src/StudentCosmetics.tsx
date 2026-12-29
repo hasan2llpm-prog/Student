@@ -33,7 +33,16 @@ const ownership=(i:{owned:boolean;permanent?:boolean;acquired_at?:string|null})=
 function DailyUseStatus({catalog}:{catalog:Catalog}){return Number.isSafeInteger(catalog.daily_use_xp)&&Number(catalog.daily_use_xp)>0?<small className="scos-daily-use">{catalog.use_xp_earned_today?'تم احتساب مكافأة استخدام الزينة اليوم':'مكافأة الاستخدام اليومية '+number(catalog.daily_use_xp!)+' XP'}</small>:null}
 
 function cosmeticTint(d?:Decoration){const first=color(d?.color1),second=color(d?.color2);return first?(second?'linear-gradient(120deg,'+first+','+second+')':first):undefined}
-export function ProfileAccent({decoration,children}:{decoration?:CosmeticDecoration;children:React.ReactNode}){const d=decoration?.profile,tint=cosmeticTint(d);return tint?<div className="scos-profile-accent" style={{'--scos-profile-accent':tint} as CSSProperties}>{children}</div>:<>{children}</>}
+// Profile appearances use a translucent gradient over the current theme surface.
+// Keep the saturated renderer for avatar frames/name decorations; the profile tint
+// never dims text, icons or buttons and even a single-colour appearance graduates.
+function profileAccentStyle(d?:Decoration):CSSProperties|null{
+ const first=color(d?.color1),second=color(d?.color2)||first;if(!first||!second)return null
+ const rgba=(hex:string,alpha:number)=>{const n=parseInt(hex.slice(1),16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${alpha})`}
+ const gradient=(a:number,b:number)=>`linear-gradient(135deg,${rgba(first,a)} 0%,${rgba(first,(a+b)/4)} 46%,${rgba(second,b)} 100%)`
+ return {'--scos-profile-accent':gradient(.14,.095),'--scos-profile-accent-dark':gradient(.24,.19),'--scos-profile-border':rgba(first,.28)} as CSSProperties
+}
+export function ProfileAccent({decoration,children}:{decoration?:CosmeticDecoration;children:React.ReactNode}){const tint=profileAccentStyle(decoration?.profile);return tint?<div className="scos-profile-accent" style={tint}>{children}</div>:<>{children}</>}
 export function CosmeticFrame({decoration,children}:{decoration?:CosmeticDecoration;children:React.ReactNode}){const tint=cosmeticTint(decoration?.frame);return tint?<span className="scos-avatar-frame" style={{background:tint}}>{children}</span>:<>{children}</>}
 
 // Share one renderer between all account-name surfaces and the real picker preview.

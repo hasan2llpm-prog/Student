@@ -13,6 +13,8 @@ function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);f
 function compile(filename){return ts.transpileModule(readFileSync(new URL('../src/'+filename,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/import ['"]\.\/[^'"]+\.css['"];?\n/g,'')}
 const stub=save(name('stub'),`
 export default ()=>null;
+export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
+export const groupLobby=async()=>[],subscribeGroupGames=()=>()=>{};
 export const AccountName=()=>null,useCosmeticNames=()=>({}),StableInput=()=>null,baselineVocabulary=async()=>[],getStored=async()=>[],previewVocabulary=async()=>[],actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null,
 matchLobby=async()=>[],inviteMatch=async()=>{},respondMatch=async()=>{},subscribeGames=()=>()=>{},gameError=()=>'',searchGamePeers=async()=>[],registerMobileBack=()=>()=>{},imageUrl=()=>null;
 export const speechCalls=[];export function playStudentSpeech(word,accent,rate,end,error){speechCalls.push({word,end,error})}export const stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{};

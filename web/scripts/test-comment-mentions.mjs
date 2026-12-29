@@ -10,7 +10,7 @@ assert.equal(replaceMention('مرحبا @jo نهاية',mentionAt('مرحبا @j
 assert.equal(commentParts('hi @jreo @bob. user@mail.com').filter(p=>p.mention).length,2)
 const {JSDOM}=await import(process.env.STUDENT_JSDOM?pathToFileURL(process.env.STUDENT_JSDOM).href:'jsdom')
 const dom=new JSDOM('<div id="root"></div>',{url:'https://localhost',pretendToBeVisual:true})
-for(const k of ['window','document','navigator','HTMLElement','Event','MouseEvent','InputEvent'])Object.defineProperty(globalThis,k,{value:k==='window'?dom.window:dom.window[k],configurable:true})
+for(const k of ['window','document','navigator','HTMLElement','Event','MouseEvent','InputEvent','CompositionEvent'])Object.defineProperty(globalThis,k,{value:k==='window'?dom.window:dom.window[k],configurable:true})
 globalThis.IS_REACT_ACT_ENVIRONMENT=true
 const React=await import('react'),{createRoot}=await import('react-dom/client');const {act,createElement:h,StrictMode,useState}=React
 const prefix='.mention-test-'+process.pid+'-',name=x=>prefix+x+'.mjs',files=[]
@@ -30,8 +30,8 @@ try{
  root=createRoot(document.getElementById('root'));await act(async()=>root.render(h(StrictMode,null,h(Screen))))
  const input=()=>document.querySelector('textarea')
  async function type(value,caret=value.length){await act(async()=>{input().value=value;input().setSelectionRange(caret,caret);input().dispatchEvent(new InputEvent('input',{bubbles:true,data:value}))});await act(async()=>new Promise(r=>setTimeout(r,180)))}
- await type('مرحبا @ج');assert.deepEqual(svc.calls,['ج']);assert.match(document.body.textContent,/جواد/);assert(!document.body.textContent.includes('@self'))
- await act(async()=>document.querySelector('[role=option]').click());assert.equal(input().value,'مرحبا @jreo ');assert.equal(input().selectionStart,input().value.length);assert(!document.querySelector('[role=listbox]'))
+ await act(async()=>{input().focus();input().dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));input().dispatchEvent(new CompositionEvent('compositionupdate',{bubbles:true,data:'ج'}));input().value='مرحبا @ج';input().setSelectionRange(8,8);await new Promise(r=>setTimeout(r,80))});await act(async()=>new Promise(r=>setTimeout(r,180)));assert.deepEqual(svc.calls,['ج']);assert.match(document.body.textContent,/جواد/);assert(!document.body.textContent.includes('@self'))
+ await act(async()=>{input().dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'ج'}));document.querySelector('[role=option]').click()});assert.equal(input().value,'مرحبا @jreo ');assert.equal(input().selectionStart,input().value.length);assert(!document.querySelector('[role=listbox]'))
  await type('hi @j next',5);assert.equal(svc.calls.at(-1),'j');await act(async()=>document.querySelector('[role=option]').click());assert.equal(input().value,'hi @jreo next')
  await type('test@example');assert(!document.querySelector('[role=listbox]'))
  await act(async()=>root.render(h(Screen,{enabled:false})));await type('@ج');assert(!document.querySelector('[role=listbox]'))

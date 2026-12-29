@@ -32,6 +32,7 @@ function compile(file){return ts.transpileModule(readFileSync(new URL('../src/'+
 const fakeBank=[{rank:1,word:'apple',meaning_ar:'تفاحة',level:'A1'},{rank:2,word:'chair',meaning_ar:'كرسي',level:'A1'},{rank:3,word:'school',meaning_ar:'مدرسة',level:'A1'},{rank:4,word:'bird',meaning_ar:'طائر',level:'A1'}]
 const stub=save(name('stub'),`
 export default ()=>null;
+export const groupLobby=async()=>[],subscribeGroupGames=()=>()=>{};
 export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
 const words=${JSON.stringify(fakeBank)};export const AccountName=()=>null,useCosmeticNames=()=>({}),StableInput=()=>null,baselineVocabulary=async()=>words,getStored=async()=>[],previewVocabulary=async()=>words,actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null,
 matchLobby=async()=>[],inviteMatch=async()=>{},respondMatch=async()=>{},getMatch=async()=>{},answerMatch=async()=>{},subscribeGames=()=>()=>{},gameError=()=>'',searchGamePeers=async()=>[],registerMobileBack=()=>()=>{},imageUrl=()=>null,

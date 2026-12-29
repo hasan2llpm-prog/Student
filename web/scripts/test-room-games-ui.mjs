@@ -46,6 +46,7 @@ export const voiceAction=async(action)=>{calls.push([action]);return action==='t
 export const RoomEvent=new Proxy({}, {get:(_,k)=>k}), ConnectionState={Connected:'connected'},Track={Kind:{Audio:'audio'}}
 export default ()=>null
 export const baselineVocabulary=async()=>[],getStored=async()=>[],previewVocabulary=async()=>[],actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null
+export const groupLobby=async()=>[],subscribeGroupGames=()=>()=>{}
 export const matchLobby=async()=>[],inviteMatch=async()=>{},respondMatch=async()=>{},getMatch=async id=>({id,mode:'odd',status:'active',inviter_id:'me',invitee_id:'owner',invitee_name:'friend',inviter_score:0,invitee_score:0,ends_at:new Date(Date.now()+60000).toISOString(),my_answers:[],questions:[{prompt:'Friend question',options:['Wrong','Right'],position:0,kind:'choice',seconds:20}]}),answerMatch=async()=>{},subscribeGames=()=>()=>{},gameError=()=>'',searchGamePeers=async()=>[],playStudentSpeech=()=>{},disposeStudentSpeech=()=>{},stopStudentSpeech=()=>{}
 const question={prompt:'Room question',options:['Wrong','Right'],kind:'choice',seconds:20,position:0}
 export const generateLevelQuestions=()=>[{...question,word:'local',meaning:'local',correct:0}],generateQuestions=generateLevelQuestions
