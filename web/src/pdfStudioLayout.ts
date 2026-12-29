@@ -1,12 +1,12 @@
 import fontkit,{type Font,type Glyph} from './vendor/pdfstudio/fontkit.mjs'
 import makeBidi from './vendor/pdfstudio/bidi.mjs'
-import {A4,studioFonts,validateStudioDoc,type StudioDoc,type StudioFont,type StudioBlock,type StudioPaint,type StudioDirection} from './pdfStudioModel'
+import {A4,studioFonts,validateStudioDoc,type StudioDoc,type StudioFont,type StudioBlock,type StudioPaint,type StudioDirection,type StudioAlign,type StudioTextStyle} from './pdfStudioModel'
 
 type Point=[number,number]
 export type PathCommand=['M',number,number]|['L',number,number]|['C',number,number,number,number,number,number]|['Z']
 export type Shape={kind:'shape';path:PathCommand[];paint?:StudioPaint;stroke?:StudioPaint;width?:number;dash?:number[];bounds:{x:number;y:number;w:number;h:number}}
 export type DrawGlyph={font:'arabic'|'latin';glyph:Glyph;x:number;y:number;size:number}
-export type DrawText={kind:'text';glyphs:DrawGlyph[];text:string;color:string}
+export type DrawText={kind:'text';glyphs:DrawGlyph[];text:string;color:string;bold?:boolean;italic?:boolean}
 export type Draw=Shape|DrawText
 export type FontAsset={font:Font;bytes:Uint8Array}
 export type StudioFontSet={arabic:FontAsset;latin:FontAsset}
@@ -70,8 +70,11 @@ export function buildStudioLayout(input:StudioDoc,fonts:StudioFontSet):Layout{
    }out.push(line)
   }return out
  }
- function textLine(text:string,x:number,t:number,width:number,size:number,color:string,align:'auto'|'center'='auto'){if(!text)return;const sh=shape(text,size),start=align==='center'?x+(width-sh.width)/2:rtl(text,doc.direction)?x+width-sh.width:x
-  page.push({kind:'text',text,glyphs:sh.glyphs.map(g=>({...g,x:g.x+start,y:g.y+t+size*1.08})),color})
+ function textLine(text:string,x:number,t:number,width:number,size:number,color:string,align:StudioAlign='auto',style?:StudioTextStyle){if(!text)return;const sh=shape(text,size),start=align==='center'?x+(width-sh.width)/2:align==='right'||align==='auto'&&rtl(text,doc.direction)?x+width-sh.width:x
+  const baseline=t+size*1.08
+  if(style?.highlight)page.push(box(start,t+size*.14,Math.max(1,sh.width),size*1.16,0,solid(style.highlight)))
+  page.push({kind:'text',text,glyphs:sh.glyphs.map(g=>({...g,x:g.x+start,y:g.y+baseline})),color,bold:style?.bold,italic:style?.italic})
+  if(style?.underline&&sh.width>0)page.push(box(start,baseline+size*.12,sh.width,Math.max(.6,size*.045),0,solid(color)))
  }
  function lineHeight(size:number){return Math.max(size*doc.leading,size*1.55)}
  function pageBase(){page=[box(0,0,W,H,0,doc.background)];pages.push(page);if(pages.length>60)throw Error('المستند طويل جداً (60 صفحة). قسّمه إلى ملفات أصغر.');y=top
@@ -83,7 +86,7 @@ export function buildStudioLayout(input:StudioDoc,fonts:StudioFontSet):Layout{
  }
  function ensure(h:number){if(h>bottom-top+1)throw Error('عنصر كبير جداً؛ خفّض حجمه أو قسّم محتواه.');if(y+h>bottom)pageBase()}
  function frame(x:number,t:number,w:number,h:number,b:StudioBlock,r:number){if(b.shadow)page.push(box(x+2,t+3,w,h,r,solid('#d7e0e8')));page.push(box(x,t,w,h,r,b.fill,b.edge,1.1))}
- function drawParagraph(text:string,size:number,color:string){for(const line of lines(text,size,contentW)){ensure(lineHeight(size));textLine(line,m,y,contentW,size,color);y+=lineHeight(size)}y+=8}
+ function drawParagraph(text:string,size:number,color:string,style?:StudioTextStyle){for(const line of lines(text,size,contentW)){ensure(lineHeight(size));textLine(line,m,y,contentW,size,color,style?.align,style);y+=lineHeight(size)}y+=8}
  function drawBox(b:StudioBlock,size:number){const p=12,inside=contentW-p*2
   const title=b.title?lines(b.title,Math.min(30,size+3),inside).map(v=>({v,sz:Math.min(30,size+3)})):[]
   const body=b.text?lines(b.text,size,inside).map(v=>({v,sz:size})):[],all=[...title,...body]
@@ -92,7 +95,7 @@ export function buildStudioLayout(input:StudioDoc,fonts:StudioFontSet):Layout{
    while(j<all.length&&h+lineHeight(all[j].sz)<=bottom-y-4){h+=lineHeight(all[j].sz);j++}
    if(j===i){ensure(h+lineHeight(all[i].sz)+5);h+=lineHeight(all[i].sz);j++}
    frame(m,y,contentW,h,b,b.shape==='rectangle'?0:b.radius);let t=y+p
-   for(const l of all.slice(i,j)){textLine(l.v,m+p,t,inside,l.sz,b.color);t+=lineHeight(l.sz)}
+   for(const l of all.slice(i,j)){textLine(l.v,m+p,t,inside,l.sz,b.color,b.style.align,b.style);t+=lineHeight(l.sz)}
    y+=h+12;i=j
   }
  }
@@ -101,14 +104,14 @@ export function buildStudioLayout(input:StudioDoc,fonts:StudioFontSet):Layout{
   // For long label content, preserve all text in a card rather than clip inside a circle.
   if(h>diameter*.64){drawBox({...b,shape:'card'},size);return}
   ensure(diameter+14);const x=(W-diameter)/2;if(b.shadow)page.push(circle(W/2+2,y+diameter/2+3,diameter/2,solid('#d7e0e8')));page.push(circle(W/2,y+diameter/2,diameter/2,b.fill,b.edge,1.1))
-  all.forEach((v,i)=>textLine(v,x+diameter*.135,y+(diameter-h)/2+i*lineHeight(size),diameter*.73,size,b.color,'center'));y+=diameter+12
+  all.forEach((v,i)=>textLine(v,x+diameter*.135,y+(diameter-h)/2+i*lineHeight(size),diameter*.73,size,b.color,'center',b.style));y+=diameter+12
  }
- function drawIcon(b:StudioBlock,size:number){const dim=52;ensure(dim+10);const x=rtl(b.title||b.text,doc.direction)?W-m-dim:m;page.push(...icon(b,x,y,dim));y+=dim+6;if(b.title)drawParagraph(b.title,size+2,b.color);if(b.text)drawParagraph(b.text,size,b.color)}
+ function drawIcon(b:StudioBlock,size:number){const dim=52;ensure(dim+10);const x=rtl(b.title||b.text,doc.direction)?W-m-dim:m;page.push(...icon(b,x,y,dim));y+=dim+6;if(b.title)drawParagraph(b.title,size+2,b.color,b.style);if(b.text)drawParagraph(b.text,size,b.color,b.style)}
  function drawMap(b:StudioBlock,size:number){const fs=Math.max(10,Math.min(size,22)),children=b.text.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean)
   const gap=36,pad=10,flow=b.layout==='flow',cw=flow?contentW*.78:(contentW-gap)/2,cx=flow?(W-cw)/2:m
   const rootW=contentW*.74,rootX=(W-rootW)/2,rootLines=lines(b.title||'الفكرة الرئيسية',fs+1,rootW-2*pad),rootH=pad*2+rootLines.length*lineHeight(fs+1)
   if(rootH>bottom-top-60){drawBox({...b,shape:'card'},size);return}
-  function drawNode(x:number,t:number,w:number,nodeLines:string[],nodeSize:number,h:number){frame(x,t,w,h,b,b.radius);nodeLines.forEach((v,i)=>textLine(v,x+pad,t+pad+i*lineHeight(nodeSize),w-2*pad,nodeSize,b.color,'center'))}
+  function drawNode(x:number,t:number,w:number,nodeLines:string[],nodeSize:number,h:number){frame(x,t,w,h,b,b.radius);nodeLines.forEach((v,i)=>textLine(v,x+pad,t+pad+i*lineHeight(nodeSize),w-2*pad,nodeSize,b.color,'center',b.style))}
   const nodes=children.map(c=>{const l=lines(c,fs,cw-2*pad);return {lines:l,h:pad*2+l.length*lineHeight(fs)}})
   if(nodes.some(n=>n.h>bottom-top-rootH-45)){drawBox({...b,shape:'card'},size);return}
   ensure(rootH+(nodes.length?Math.max(nodes[0].h,nodes[1]?.h||0)+28:0));drawNode(rootX,y,rootW,rootLines,fs+1,rootH);let rootBottom=y+rootH;y=rootBottom+26
@@ -132,7 +135,7 @@ export function buildStudioLayout(input:StudioDoc,fonts:StudioFontSet):Layout{
  if(doc.title.trim())drawParagraph(doc.title.trim(),Math.min(36,doc.size+8),doc.color)
  for(const block of doc.blocks){const size=block.size>=9?block.size:doc.size
   if(!block.title.trim()&&!block.text.trim()&&block.kind==='text')continue
-  if(block.kind==='text'){if(block.title)drawParagraph(block.title,Math.min(34,size+3),block.color);if(block.text)drawParagraph(block.text,size,block.color)}
+  if(block.kind==='text'){if(block.title)drawParagraph(block.title,Math.min(34,size+3),block.color,block.style);if(block.text)drawParagraph(block.text,size,block.color,block.style)}
   else if(block.kind==='box')drawBox(block,size)
   else if(block.kind==='shape')drawShape(block,size)
   else if(block.kind==='icon')drawIcon(block,size)

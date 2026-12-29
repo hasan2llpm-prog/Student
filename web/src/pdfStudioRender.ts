@@ -10,7 +10,7 @@ export function renderStudioSvg(layout:Layout,pageIndex:number):string{
  let seq=0;const defs:string[]=[],body:string[]=[]
  function paint(p:StudioPaint|undefined){if(!p)return 'none';if(!p.gradient)return hexColor(p.from);const id='p'+seq++;defs.push('<linearGradient id="'+id+'" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="'+hexColor(p.from)+'"/><stop offset="1" stop-color="'+hexColor(p.to)+'"/></linearGradient>');return 'url(#'+id+')'}
  for(const d of layout.pages[pageIndex]??[]){if(d.kind==='shape'){body.push('<path d="'+svgPath(d.path)+'" fill="'+paint(d.paint)+'" stroke="'+paint(d.stroke)+'" stroke-width="'+n(d.width||1)+'" stroke-linecap="round" stroke-linejoin="round"'+(d.dash?' stroke-dasharray="'+d.dash.map(n).join(' ')+'"':'')+'/>')}
- else{body.push('<g fill="'+hexColor(d.color)+'" aria-label="'+xml(d.text)+'"><title>'+xml(d.text)+'</title>'+d.glyphs.map(g=>{const font=layout.fonts[g.font].font;return '<path d="'+g.glyph.path.toSVG()+'" transform="translate('+n(g.x)+' '+n(g.y)+') scale('+n(g.size/font.unitsPerEm)+' '+n(-g.size/font.unitsPerEm)+')"/>'}).join('')+'</g>')}
+ else{body.push('<g fill="'+hexColor(d.color)+'" aria-label="'+xml(d.text)+'"><title>'+xml(d.text)+'</title>'+d.glyphs.map(g=>{const font=layout.fonts[g.font].font;return '<path d="'+g.glyph.path.toSVG()+'" transform="translate('+n(g.x)+' '+n(g.y)+') '+(d.italic?'skewX(-11) ':'')+'scale('+n(g.size/font.unitsPerEm)+' '+n(-g.size/font.unitsPerEm)+')"'+(d.bold?' stroke="'+hexColor(d.color)+'" stroke-width="'+n(font.unitsPerEm*.027)+'" stroke-linejoin="round"':'')+'/>'}).join('')+'</g>')}
  }
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+A4.width+'" height="'+A4.height+'" viewBox="0 0 '+A4.width+' '+A4.height+'"><defs>'+defs.join('')+'</defs>'+body.join('')+'</svg>'
 }
@@ -60,9 +60,9 @@ export function renderStudioPdf(layout:Layout):Uint8Array{
     const a=['q','1 J 1 j'];if(d.paint)a.push(paintCommand(d.paint,false,d));if(d.stroke){a.push(paintCommand(d.stroke,true,d),n(d.width||1)+' w');if(d.dash)a.push('['+d.dash.map(n).join(' ')+'] 0 d')}
     a.push(pdfPath(d.path),d.paint&&d.stroke?'B':d.paint?'f':d.stroke?'S':'n','Q');commands.push(a.join('\n'))
    }else if(d.glyphs.length){
-    const a=['/Span << /ActualText <'+utf16(d.text,true)+'> >> BDC',color(d.color)+' rg','BT']
-    let prev='';for(const g of d.glyphs){const selected=(g.font==='arabic'?'FA':'FL')+' '+n(g.size);if(prev!==selected){a.push('/'+selected+' Tf');prev=selected}a.push('1 0 0 1 '+n(g.x)+' '+n(A4.height-g.y)+' Tm <'+cidHex(glyphCid(g))+'> Tj')}
-    a.push('ET','EMC');commands.push(a.join('\n'))
+    const a=['q','/Span << /ActualText <'+utf16(d.text,true)+'> >> BDC',color(d.color)+' rg',...(d.bold?[color(d.color)+' RG','1 j',n(d.glyphs[0].size*.027)+' w']:[]),'BT',d.bold?'2 Tr':'0 Tr']
+    let prev='';for(const g of d.glyphs){const selected=(g.font==='arabic'?'FA':'FL')+' '+n(g.size);if(prev!==selected){a.push('/'+selected+' Tf');prev=selected}a.push('1 0 '+(d.italic?'0.194':'0')+' 1 '+n(g.x)+' '+n(A4.height-g.y)+' Tm <'+cidHex(glyphCid(g))+'> Tj')}
+    a.push('ET','EMC','Q');commands.push(a.join('\n'))
    }
   }
   const content=w.stream(commands.join('\n')),fontResources=[fontRefs.arabic?'/FA '+fontRefs.arabic+' 0 R':'',fontRefs.latin?'/FL '+fontRefs.latin+' 0 R':''].join(' '),resources='<< /Font << '+fontResources+' >> /Pattern << '+patterns.join(' ')+' >> >>'
