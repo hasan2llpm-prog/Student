@@ -9,13 +9,14 @@ export function validConfiguration(c:ImageKitConfig){return endpointPattern.test
 function checkedPath(p:string){if(!pathPattern.test(p))throw Error('invalid_media_path');return p}
 function base64url(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 async function hmac(secret:string,value:string,hash:'SHA-1'|'SHA-256'){const k=await crypto.subtle.importKey('raw',utf8.encode(secret),{name:'HMAC',hash},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,utf8.encode(value)))}
-export async function signedRead(c:ImageKitConfig,path:string,now=Date.now(),seconds=300){
+export async function signedRead(c:ImageKitConfig,path:string,now=Date.now(),seconds=300,original=false){
  if(!validConfiguration(c))throw Error('storage_unavailable');
  path=checkedPath(path);
  if(!Number.isInteger(seconds)||seconds<1||seconds>600)throw Error('invalid_expiry');
  const expires=Math.floor(now/1000)+seconds;
- const sig=Array.from(await hmac(c.privateKey,path+expires,'SHA-1'),b=>b.toString(16).padStart(2,'0')).join('');
- return c.endpoint+'/'+path+'?ik-t='+expires+'&ik-s='+sig;
+ const deliveryPath=original?'tr:orig-true/'+path:path;
+ const sig=Array.from(await hmac(c.privateKey,deliveryPath+expires,'SHA-1'),b=>b.toString(16).padStart(2,'0')).join('');
+ return c.endpoint+'/'+deliveryPath+'?ik-t='+expires+'&ik-s='+sig;
 }
 // A one-use V2 JWT must be issued only after the server's atomic reservation and rate checks.
 export async function signedUpload(c:ImageKitConfig,path:string,mime:string,size:number,now=Date.now()){
@@ -47,7 +48,7 @@ export async function verifiedDetails(c:ImageKitConfig,fileId:string,path:string
 export async function verifiedBytes(c:ImageKitConfig,path:string,expected:number,fetcher=fetch){
  const cap=path.endsWith('.mp4')?MAX_VIDEO_BYTES:MAX_IMAGE_BYTES;
  if(!Number.isSafeInteger(expected)||expected<1||expected>cap)throw Error('invalid_media');
- const r=await fetcher(await signedRead(c,path),{redirect:'error',signal:AbortSignal.timeout(12000)});
+ const r=await fetcher(await signedRead(c,path,Date.now(),300,true),{redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!r.ok||!r.body)throw Error('storage_unavailable');
  const reader=r.body.getReader(),a=new Uint8Array(expected);let n=0;
  try{while(true){const x=await reader.read();if(x.done)break;if(n+x.value.length>expected)throw Error('invalid_uploaded_media');a.set(x.value,n);n+=x.value.length}
@@ -80,10 +81,10 @@ export async function eraseAssetFolder(c:ImageKitConfig,path:string,fetcher=fetc
 }
 
 // The provider confirms original byte count and private path through verifiedDetails.
-// CDN JPEG optimization can change encoded bytes; validate the delivered JPEG separately.
+// Request the byte-preserving original for review; normal playback URLs are unchanged.
 export async function verifiedThumbnail(c:ImageKitConfig,path:string,fetcher=fetch){
  if(!checkedPath(path).endsWith('/thumb.jpg'))throw Error('invalid_media');
- const r=await fetcher(await signedRead(c,path),{headers:{Accept:'image/jpeg'},redirect:'error',signal:AbortSignal.timeout(12000)});
+ const r=await fetcher(await signedRead(c,path,Date.now(),300,true),{headers:{Accept:'image/jpeg'},redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!r.ok||!r.body||!(r.headers.get('content-type')||'').toLowerCase().startsWith('image/jpeg'))throw Error('invalid_uploaded_media');
  const reader=r.body.getReader(),a=new Uint8Array(MAX_THUMB_BYTES);let n=0;
  try{while(true){const x=await reader.read();if(x.done)break;if(n+x.value.length>MAX_THUMB_BYTES)throw Error('invalid_uploaded_media');a.set(x.value,n);n+=x.value.length}if(!n)throw Error('invalid_uploaded_media');return a.slice(0,n)}finally{await reader.cancel().catch(()=>{})}

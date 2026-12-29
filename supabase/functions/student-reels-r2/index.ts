@@ -57,13 +57,21 @@ Deno.serve(async(req)=>{
     thumbId??=assets.find((x:any)=>x.filePath==="/"+f+"/thumb.jpg")?.fileId;
    }
    if(!videoId||!thumbId)throw Error("upload_incomplete");
+   let verificationStage='video_details';
+   try{
    await verifiedDetails(config,videoId,f+"/video.mp4",Number(row.video_bytes));
+   verificationStage='thumbnail_details';
    await verifiedDetails(config,thumbId,f+"/thumb.jpg",Number(row.thumbnail_bytes));
+   verificationStage='video_original';
    const video=await verifiedBytes(config,f+"/video.mp4",Number(row.video_bytes));
+   verificationStage='thumbnail_original';
    const thumbnail=await verifiedThumbnail(config,f+"/thumb.jpg");
-   const info=inspectMP4(video);inspectJPEG(thumbnail);if(info.duration>60)throw Error("invalid_media");
+   verificationStage='mp4_validation';
+   const info=inspectMP4(video);verificationStage='jpeg_validation';inspectJPEG(thumbnail);if(thumbnail.length!==Number(row.thumbnail_bytes))throw Error('invalid_uploaded_media');if(info.duration>60)throw Error("invalid_media");
+   verificationStage='finalize';
    const result=await rpc("student_reel_v2_ik_finalize",{...base,p_width:info.width,p_height:info.height,p_duration_seconds:info.duration,p_video_bytes:video.length,p_thumbnail_bytes:Number(row.thumbnail_bytes)});
    return response({id:result.id,state:"ready"})
+   }catch(e){console.warn('reel_finish_failure',verificationStage,allowedError(e instanceof Error?e.message:''));throw e}
   }
   if(body.action==="view"||body.action==="admin_view"){
    // The review RPC checks the authenticated actor and only exposes a held reel to authorized moderators.
