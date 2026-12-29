@@ -5,7 +5,7 @@ import ts from 'typescript'
 const {JSDOM}=await import(process.env.STUDENT_JSDOM?pathToFileURL(process.env.STUDENT_JSDOM).href:'jsdom')
 const dom=new JSDOM('<div id="root"></div>',{url:'https://localhost',pretendToBeVisual:true})
 for(const k of ['window','document','navigator','HTMLElement','Event','MouseEvent','InputEvent','CustomEvent'])Object.defineProperty(globalThis,k,{value:k==='window'?dom.window:dom.window[k],configurable:true})
-globalThis.IS_REACT_ACT_ENVIRONMENT=true
+globalThis.requestAnimationFrame=dom.window.requestAnimationFrame.bind(dom.window);globalThis.cancelAnimationFrame=dom.window.cancelAnimationFrame.bind(dom.window);globalThis.IS_REACT_ACT_ENVIRONMENT=true
 const {act,createElement:h,StrictMode}=await import('react'),{createRoot}=await import('react-dom/client')
 const prefix='.room-ui-test-'+process.pid+'-',name=x=>prefix+x+'.mjs',files=[]
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
@@ -43,20 +43,24 @@ export async function removeRoomCover(){rooms[0].cover_path=null;return {...room
 
 export async function seatVoiceRoom(id,seat){calls.push(['seat',seat]);if(seat===null){req=[];return members[1]}req=[{room_id:id,user_id:'me',seat,created_at:'now'}];return {pending:true,room_id:id,user_id:'me',seat}}
 export const roomError=e=>e.message
-export async function sendRoomText(id,body){calls.push(['send',body]);for(const c of channels)for(const x of c.events)if(x.filter.event==='chat'&&!c.removed)x.cb({payload:{id:'m1',body,user_id:'me',display_name:'طالب',created_at:'now'}});return {id:'m1',body,user_id:'me',display_name:'طالب',created_at:'now'}}
-export const voiceAction=async(action)=>{calls.push([action]);return action==='token'?{url:'wss://test',token:'test',can_publish:false}: {applied:true}}
-export const RoomEvent=new Proxy({}, {get:(_,k)=>k}), ConnectionState={Connected:'connected'},Track={Kind:{Audio:'audio'}}
-export class Room{constructor(){this.handlers={};this.remoteParticipants=new Map();this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,setMicrophoneEnabled:async enabled=>{this.localParticipant.isMicrophoneEnabled=enabled}};this.canPlaybackAudio=false}on(event,cb){this.handlers[event]=cb;return this}async connect(){this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect'])}async startAudio(){this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
+export async function sendRoomText(id,body){calls.push(['send',body]);if(failSend)throw Error('network');const mid='m'+calls.filter(c=>c[0]==='send').length;for(const c of channels)for(const x of c.events)if(x.filter.event==='chat'&&!c.removed)x.cb({payload:{id:mid,body,user_id:'me',display_name:'طالب',created_at:'now'}});return {id:mid,body,user_id:'me',display_name:'طالب',created_at:'now'}}
+export const voiceInstances=[];export let failAutoPath=false;export const failPrimary=v=>{failAutoPath=v};export let failSend=false;export const setFailSend=v=>{failSend=v}
+export const voiceAction=async(action)=>{calls.push([action]);if(action==='token')return {url:'wss://test',token:'test',can_publish:false};if(action==='seat_sync'){const v=voiceInstances.at(-1);const allowed=members.find(m=>m.user_id==='me')?.seat!=null&&!members.find(m=>m.user_id==='me')?.muted;if(v)setTimeout(()=>{v.localParticipant.permissions.canPublish=allowed;v.handlers.ParticipantPermissionsChanged?.({},v.localParticipant)},40);return {applied:true,can_publish:allowed}}return {applied:true}}
+export const RoomEvent=new Proxy({}, {get:(_,k)=>k}), ConnectionState={Connected:'connected',Reconnecting:'reconnecting',SignalReconnecting:'signalReconnecting'},Track={Kind:{Audio:'audio'},Source:{Microphone:'microphone'}},DisconnectReason={CLIENT_INITIATED:1,DUPLICATE_IDENTITY:2,PARTICIPANT_REMOVED:3,ROOM_DELETED:4},AudioPresets={speech:{maxBitrate:20000}}
+export class Room{constructor(){voiceInstances.push(this);this.handlers={};this.remoteParticipants=new Map();this.state='disconnected';this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,getTrackPublication:()=>this.pub,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);if(enabled&&!this.localParticipant.permissions.canPublish)throw Error('not allowed');this.localParticipant.isMicrophoneEnabled=enabled;this.pub=enabled?{isMuted:false,track:{mediaStreamTrack:{readyState:'live',enabled:true}}}:undefined;return this.pub}};this.canPlaybackAudio=false;this.audioAttempts=0}on(event,cb){this.handlers[event]=cb;return this}async connect(url,token,options){calls.push(['connect',options?.rtcConfig?.iceTransportPolicy]);if(failAutoPath&&options?.rtcConfig?.iceTransportPolicy==='all')throw Error('primary failed');this.state='connected';this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect']);this.state='disconnected';this.localParticipant.isMicrophoneEnabled=false;this.pub=undefined}async startAudio(){if(this.audioAttempts++<2)throw Error('autoplay blocked');this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
 `)
 const stripCss=s=>s.replace(/import ['"][^'"]+\.css['"];?/g,'')
 const rewrite=(code,links={})=>stripCss(code).replace(/from ['"](?:\/|\.\/)([^'"]+)['"]/g,(_m,path)=>"from './"+name(links[path]||'stub')+"'").replace(/from ['"]livekit-client['"]/g,"from './"+name('stub')+"'")
 save(name('stable'),compile('StableField.tsx'))
+save(name('audio'),rewrite(compile('roomAudioTransport.ts')))
 save(name('refresh'),compile('stableRefresh.ts'))
 save(name('search'),compile('searchText.ts'))
 save(name('verified'),stripCss(compile('VerifiedBadge.tsx')))
 save(name('xp'),rewrite(compile('VerificationXpProfile.tsx')))
-save(name('cosmetics'),rewrite(compile('StudentCosmetics.tsx'),{StableField:'stable',VerifiedBadge:'verified',stableRefresh:'refresh'}))
-const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search'}))
+save(name('nameDecor'),compile('nameDecorationStyles.ts'))
+save(name('back'),compile('mobileBack.ts'))
+save(name('cosmetics'),rewrite(compile('StudentCosmetics.tsx'),{StableField:'stable',VerifiedBadge:'verified',stableRefresh:'refresh',mobileBack:'back',nameDecorationStyles:'nameDecor'}))
+const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',roomAudioTransport:'audio',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search',mobileBack:'back'}))
 let root
 try{
  const Screen=(await import(component.href)).default,svc=await import(stub.href)
@@ -102,6 +106,14 @@ try{
  input=document.querySelector('[aria-label="رسالة للغرفة"]');await type(input,'رسالة تعليمية');await act(async()=>input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));assert.match(document.querySelector('.vr-chat').textContent,/رسالة تعليمية/);assert.equal(input.value,'');assert.equal(document.querySelectorAll('.vr-bubble').length,1)
  assert(document.querySelector('.vr-bubble .scos-font-heavy'));assert(document.querySelector('.vr-bubble>.scos-avatar-frame'));assert(document.querySelector('.vr-bubble .vc-level-number'));assert(!document.querySelector('.vr-bubble .verified-badge'))
  assert.equal(svc.calls.filter(c=>c[0]==='student_cosmetic_names_v1').length,before)
+ // A transient Realtime reconnect must not block authenticated chat RPC.
+ const chatChannel=svc.channels.find(c=>!c.removed&&c.topic.startsWith('room_v3_'))
+ await act(async()=>{chatChannel.subscribeCallback?.('CHANNEL_ERROR');input.value='أ';input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))})
+ assert(svc.calls.some(c=>c[0]==='send'&&c[1]==='أ'));assert(document.querySelector('.vr-bubble-body[dir="auto"]'));assert.equal(input.value,'')
+ // A failed send is retained separately, and recovering it cannot overwrite new typing.
+ svc.setFailSend(true);await act(async()=>{input.value='قديم';input.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))});svc.setFailSend(false)
+ assert(find('استعادة النص'));await type(input,'جديد');await click(find('استعادة النص'));assert.equal(input.value,'قديم\nجديد')
+
  await act(async()=>{svc.setDecorationVisibility(false);window.dispatchEvent(new Event('student-cosmetic-changed'))})
  assert(!document.querySelector('.vr-seat .verified-badge'));assert(document.querySelector('.vr-seat .scos-name-gradient'))
 

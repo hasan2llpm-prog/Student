@@ -98,3 +98,14 @@
 @media(max-height:560px){.vr-premium-stage .vr-seats{max-height:145px;overflow-y:auto}.vr-premium-stage .vr-audience{max-height:100%}.vr-premium-stage .vr-seat .vr-seat-circle{width:42px}.vr-premium-stage .vr-audience>button,.vr-premium-stage .vr-tools-scroll>button{width:43px;min-height:43px}.vr-premium-stage .vr-stage-head{min-height:48px}}
 .vr-premium-stage:has(.vr-compose:focus-within) .vr-seats{max-height:145px;flex-shrink:1;overflow-y:auto}
 .vr-premium-stage:has(.vr-compose:focus-within) .vr-seat .vr-seat-circle{width:44px}
+/* Keep each chat message independent of long decorative names and Arabic IME. */
+.vr-premium-stage .vr-bubble{align-items:flex-start;max-width:100%;min-width:0;overflow:hidden}
+.vr-premium-stage .vr-bubble-text{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0;max-width:100%;flex:1}
+.vr-premium-stage .vr-bubble-name{min-width:0;max-width:100%;line-height:1.25;overflow:hidden;color:var(--vr-accent-bright)}
+.vr-premium-stage .vr-bubble-name .vr-account-name{max-width:100%;min-width:0}
+.vr-premium-stage .vr-bubble-body{unicode-bidi:plaintext;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;line-height:1.55;color:#fff9f1;font-size:13px;max-width:100%;min-width:0}
+.vr-premium-stage .vr-compose textarea{display:block;flex:1;min-width:0;box-sizing:border-box;background:transparent!important;color:#fff9f1!important;caret-color:var(--vr-accent-bright);font:inherit;font-size:16px!important;line-height:1.4;padding:8px 6px!important;min-height:40px;max-height:92px;field-sizing:content;resize:none;border:0!important;outline:none;overflow-y:auto;opacity:1;box-shadow:none!important}
+.vr-premium-stage .vr-compose textarea::placeholder{color:var(--vr-muted)!important;opacity:1}
+.vr-premium-stage .vr-chat-unsent,.vr-premium-stage .vr-mic-pending{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;font-size:12px;color:var(--vr-muted)}
+.vr-premium-stage .vr-chat-unsent button{min-height:28px;font-size:11px;padding:3px 8px}
+.vr-audio-media{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}

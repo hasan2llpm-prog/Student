@@ -41,9 +41,10 @@ export async function removeRoomCover(){rooms[0].cover_path=null;return {...room
 
 export async function seatVoiceRoom(id,seat){calls.push(['seat',seat]);if(seat===null){req=[];return members[1]}req=[{room_id:id,user_id:'me',seat,created_at:'now'}];return {pending:true,room_id:id,user_id:'me',seat}}
 export const roomError=e=>e.message
-export async function sendRoomText(id,body){calls.push(['send',body]);for(const c of channels)for(const x of c.events)if(x.filter.event==='chat'&&!c.removed)x.cb({payload:{id:'m1',body,user_id:'me',display_name:'طالب',created_at:'now'}});return {id:'m1',body,user_id:'me',display_name:'طالب',created_at:'now'}}
-export const voiceAction=async(action)=>{calls.push([action]);return action==='token'?{url:'wss://test',token:'test',can_publish:false}: {applied:true}}
-export const RoomEvent=new Proxy({}, {get:(_,k)=>k}), ConnectionState={Connected:'connected'},Track={Kind:{Audio:'audio'}}
+export async function sendRoomText(id,body){calls.push(['send',body]);if(failSend)throw Error('network');const mid='m'+calls.filter(c=>c[0]==='send').length;for(const c of channels)for(const x of c.events)if(x.filter.event==='chat'&&!c.removed)x.cb({payload:{id:mid,body,user_id:'me',display_name:'طالب',created_at:'now'}});return {id:mid,body,user_id:'me',display_name:'طالب',created_at:'now'}}
+export const voiceInstances=[];export let failAutoPath=false;export const failPrimary=v=>{failAutoPath=v};export let failSend=false;export const setFailSend=v=>{failSend=v}
+export const voiceAction=async(action)=>{calls.push([action]);if(action==='token')return {url:'wss://test',token:'test',can_publish:false};if(action==='seat_sync'){const v=voiceInstances.at(-1);const allowed=members.find(m=>m.user_id==='me')?.seat!=null&&!members.find(m=>m.user_id==='me')?.muted;if(v)setTimeout(()=>{v.localParticipant.permissions.canPublish=allowed;v.handlers.ParticipantPermissionsChanged?.({},v.localParticipant)},40);return {applied:true,can_publish:allowed}}return {applied:true}}
+export const RoomEvent=new Proxy({}, {get:(_,k)=>k}), ConnectionState={Connected:'connected',Reconnecting:'reconnecting',SignalReconnecting:'signalReconnecting'},Track={Kind:{Audio:'audio'},Source:{Microphone:'microphone'}},DisconnectReason={CLIENT_INITIATED:1,DUPLICATE_IDENTITY:2,PARTICIPANT_REMOVED:3,ROOM_DELETED:4},AudioPresets={speech:{maxBitrate:20000}}
 export default ()=>null
 export const baselineVocabulary=async()=>[],getStored=async()=>[],previewVocabulary=async()=>[],actualState=f=>f?.state||'active',countdown=()=>'',visualImages={},lookupGameImage=async()=>null
 export const groupLobby=async()=>[],subscribeGroupGames=()=>()=>{}
@@ -56,11 +57,12 @@ export const getVerifiedBot=async()=>round,cancelVerifiedBot=async id=>{calls.pu
 export const setRoomBackground=async()=>{};
 export {readGameHistory,rememberGameWords,spacedGameHistory} from "../src/gameHistory.ts";
 export const answerVerifiedBot=async()=>round
-export class Room{constructor(){this.handlers={};this.remoteParticipants=new Map();this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);this.localParticipant.isMicrophoneEnabled=enabled}};this.canPlaybackAudio=false}on(event,cb){this.handlers[event]=cb;return this}async connect(){calls.push(['connect']);this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect'])}async startAudio(){this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
+export class Room{constructor(){voiceInstances.push(this);this.handlers={};this.remoteParticipants=new Map();this.state='disconnected';this.localParticipant={permissions:{canPublish:false},isMicrophoneEnabled:false,getTrackPublication:()=>this.pub,setMicrophoneEnabled:async enabled=>{calls.push(['microphone',enabled]);if(enabled&&!this.localParticipant.permissions.canPublish)throw Error('not allowed');this.localParticipant.isMicrophoneEnabled=enabled;this.pub=enabled?{isMuted:false,track:{mediaStreamTrack:{readyState:'live',enabled:true}}}:undefined;return this.pub}};this.canPlaybackAudio=false;this.audioAttempts=0}on(event,cb){this.handlers[event]=cb;return this}async connect(url,token,options){calls.push(['connect',options?.rtcConfig?.iceTransportPolicy]);if(failAutoPath&&options?.rtcConfig?.iceTransportPolicy==='all')throw Error('primary failed');this.state='connected';this.handlers.ConnectionStateChanged?.('connected')}async disconnect(){calls.push(['disconnect']);this.state='disconnected';this.localParticipant.isMicrophoneEnabled=false;this.pub=undefined}async startAudio(){if(this.audioAttempts++<2)throw Error('autoplay blocked');this.canPlaybackAudio=true;this.handlers.AudioPlaybackStatusChanged?.()}}
 `)
 const stripCss=s=>s.replace(/import ['"][^'"]+\.css['"];?/g,'')
 const rewrite=(code,links={})=>stripCss(code).replace(/from ['"](?:\/|\.\/)([^'"]+)['"]/g,(_m,path)=>"from './"+name(links[path]||'stub')+"'").replace(/from ['"]livekit-client['"]/g,"from './"+name('stub')+"'")
 save(name('stable'),compile('StableField.tsx'))
+save(name('audio'),rewrite(compile('roomAudioTransport.ts')))
 save(name('refresh'),compile('stableRefresh.ts'))
 save(name('search'),compile('searchText.ts'))
 save(name('verified'),stripCss(compile('VerifiedBadge.tsx')))
@@ -71,7 +73,7 @@ save(name('back'),compile('mobileBack.ts'))
 save(name('feedback'),rewrite(compile('AnswerPronunciation.tsx')))
 save(name('game'),rewrite(compile('StageGameHubs.tsx'),{StableField:'stable',StudentCosmetics:'cosmetics',AnswerPronunciation:'feedback',mobileBack:'back'}))
 save(name('controls'),rewrite(compile('RoomGameControls.tsx'),{StageGameHubs:'game',mobileBack:'back'}))
-const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search',RoomGameControls:'controls',mobileBack:'back'}))
+const component=save(name('component'),rewrite(compile('StageVoiceRooms.tsx'),{StableField:'stable',roomAudioTransport:'audio',StudentCosmetics:'cosmetics',VerificationXpProfile:'xp',stableRefresh:'refresh',searchText:'search',RoomGameControls:'controls',mobileBack:'back'}))
 let root
 try{
  const Screen=(await import(component.href)).default,svc=await import(stub.href),{dispatchMobileBack}=await import('./'+name('back'))
@@ -89,6 +91,7 @@ try{
  await act(async()=>new Promise(r=>setTimeout(r,40)))
  const room=document.querySelector('.vr-stage');assert(room);assert(events.includes(true))
  await click(document.querySelector('[aria-label="فتح الميكروفون"]'))
+ await act(async()=>new Promise(r=>setTimeout(r,200)))
  assert(svc.calls.some(c=>c[0]==='microphone'&&c[1]===true))
  const counts=()=>[svc.calls.filter(c=>c[0]==='connect').length,svc.calls.filter(c=>c[0]==='disconnect').length,svc.calls.filter(c=>c[0]==='leave').length]
  const before=counts(),roomChannels=svc.channels.filter(c=>c.topic.startsWith('room_v3_')&&!c.removed)
@@ -97,7 +100,7 @@ try{
  assert.match(document.querySelector('.vr-games-head').textContent,/الصوت متصل/)
  assert(document.querySelector('.gh-page .gh-list'));assert.equal(document.querySelector('[aria-label="كتم ميكروفون الغرفة"]').getAttribute('aria-pressed'),'true')
  await click(document.querySelector('[aria-label="كتم ميكروفون الغرفة"]'));assert(svc.calls.some(c=>c[0]==='microphone'&&c[1]===false))
- await click(document.querySelector('[aria-label="فتح ميكروفون الغرفة"]'))
+ await click(document.querySelector('[aria-label="فتح ميكروفون الغرفة"]'));await act(async()=>new Promise(r=>setTimeout(r,160)))
  await click(textBtn('ضد بوت'));assert.match(document.querySelector('.vr-games-body').textContent,/Room question/)
  assert(svc.calls.some(c=>c[0]==='game-start'))
  assert.deepEqual(counts(),before);assert(roomChannels.every(c=>!c.removed))
@@ -121,5 +124,10 @@ try{
  await render({...props,games:{...props.games,flags:[...props.games.flags,{feature_key:'room_games',state:'hidden'}]}})
  assert(!document.querySelector('.vr-games-sheet'));assert(!document.querySelector('[aria-label="ألعاب الغرفة"]'));assert.equal(document.querySelector('.vr-stage'),room);assert.deepEqual(counts(),before)
  await click(document.querySelector('[aria-label="مغادرة الغرفة"]'));assert(!document.querySelector('.vr-stage'));assert(svc.calls.some(c=>c[0]==='leave'))
+ // Initial primary failure switches to a fresh token and actual relay ICE options.
+ svc.failPrimary(true)
+ await click(textBtn('غرفة الاختبار'));const pwd=document.querySelector('input[type=password]');await act(async()=>{pwd.value='good';pwd.dispatchEvent(new InputEvent('input',{bubbles:true,data:'good'}))});await act(async()=>pwd.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})))
+ await act(async()=>new Promise(r=>setTimeout(r,450)));await act(async()=>new Promise(r=>setTimeout(r,250)));assert(svc.calls.some(c=>c[0]==='connect'&&c[1]==='relay'));assert.match(document.querySelector('.vr-connection').textContent,/مسار احتياطي/)
+ await click(document.querySelector('[aria-label="مغادرة الغرفة"]'))
  console.log('PASS: actual voice room and existing game hub render; bot round startup, accepted online friend match, category tabs, microphone toggle while playing, native back game hub -> room, flag off; voice stays connected/room presence not removed until explicit leave')
 }finally{if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(f);dom.window.close()}

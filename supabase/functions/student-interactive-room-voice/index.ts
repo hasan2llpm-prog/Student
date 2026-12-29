@@ -55,7 +55,7 @@ Deno.serve(async(req)=>{
     if(action==="seat_sync") {
       const ctx=await readContext();
       let applied=false;
-      try {await syncPermission(provider().service,name,ctx.audio_identity,ctx.can_publish);applied=true;}catch{}
+      try {applied=await syncPermission(provider().service,name,ctx.audio_identity,ctx.can_publish,true);}catch{}
       return reply({ok:true,applied,can_publish:ctx.can_publish});
     }
     if(action==="leave") {
@@ -94,3 +94,4 @@ Deno.serve(async(req)=>{
     return reply({error:["backend_unavailable","audio_unavailable","access_denied"].includes(code)?code:"request_failed"},code==="access_denied"?403:503);
   }
 });
+

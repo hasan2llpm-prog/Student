@@ -53,10 +53,12 @@ export async function remove(service:RoomServiceClient,room:string,identity:stri
 export async function close(service:RoomServiceClient,room:string) {
   try {await service.deleteRoom(room);}catch(e){if(!isMissing(e))throw e;}
 }
-export async function syncPermission(service:RoomServiceClient,room:string,identity:string,canPublish:boolean) {
+export async function syncPermission(service:RoomServiceClient,room:string,identity:string,canPublish:boolean,requirePresent=false):Promise<boolean> {
   try {
     const current=await service.getParticipant(room,identity);
     // Never remotely open a mic; permission changes only, users still opt in.
     if(!permissionMatches(current,canPublish)) await service.updateParticipant(room,identity,{permission:permission(canPublish)});
-  }catch(e){if(!isMissing(e))throw e;}
+    return true;
+  }catch(e){if(!isMissing(e))throw e;return !requirePresent;}
 }
+
