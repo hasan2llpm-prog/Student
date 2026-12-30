@@ -82,8 +82,8 @@ export async function onlineText(text:string,mode:'ask'='ask',signal?:AbortSigna
 async function cachedTranslationStates(){try{const rows=await bounded(getStored('preview-flags'),350);return Array.isArray(rows)?rows:[]}catch{return []}}
 function flagState(rows:any[],feature:string):boolean|undefined{const flag=rows.find(x=>x?.feature_key===feature);return flag?flag.state==='active'||(flag.state==='scheduled'&&Number.isFinite(Date.parse(flag.launch_at))&&Date.parse(flag.launch_at)<=Date.now()):undefined}
 export async function cachedTranslationFlag(feature:string){return !!flagState(await cachedTranslationStates(),feature)}
-export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback,signal,geminiEnabled,myMemoryEnabled}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:(reason:string)=>void;signal?:AbortSignal;geminiEnabled?:boolean;myMemoryEnabled?:boolean}):Promise<TranslationResult>{
- const clean=normalizeTranslationText(text),target=opposite(source);abortCheck(signal);if(!clean||text.length>20000)throw Error('أدخل نصاً بين حرف واحد و20 ألف حرف.')
+export async function translateOriginal({uid,text,source,mode,allowMobile,onProgress,onFallback,signal,geminiEnabled,myMemoryEnabled,onlineDeadlineMs=ONLINE_DEADLINE_MS}:{uid:string;text:string;source:Language;mode:TranslationMode;allowMobile:boolean;onProgress?:(part:number,total:number)=>void;onFallback?:(reason:string)=>void;signal?:AbortSignal;geminiEnabled?:boolean;myMemoryEnabled?:boolean;onlineDeadlineMs?:number}):Promise<TranslationResult>{
+ const deadline=Math.max(ONLINE_DEADLINE_MS,Math.min(8000,Number.isFinite(onlineDeadlineMs)?onlineDeadlineMs:ONLINE_DEADLINE_MS));const clean=normalizeTranslationText(text),target=opposite(source);abortCheck(signal);if(!clean||text.length>20000)throw Error('أدخل نصاً بين حرف واحد و20 ألف حرف.')
  const newCached=await bounded(findMyMemory(uid,clean,source,target),250).catch(()=>undefined);abortCheck(signal);if(newCached)return {answer:newCached,engine:'Online',cached:true}
  // Retain original cache entries, including keys made before whitespace normalization.
  const [localKey,onlineKey,oldLocalKey,oldOnlineKey,cache]=await Promise.all([keyFor(source,'offline',clean),keyFor(source,'online',clean),keyFor(source,'offline',text.trim()),keyFor(source,'online',text.trim()),entries(uid)])
@@ -116,7 +116,7 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
    const preferred=enabled&&geminiTextFits(clean)
    const primary=async(s?:AbortSignal):Promise<TranslationResult>=>{
      onProgress?.(1,1)
-     const answer=await withinOnlineDeadline(x=>providerText(clean,source,'Gemini',x),ONLINE_DEADLINE_MS,s)
+     const answer=await withinOnlineDeadline(x=>providerText(clean,source,'Gemini',x),deadline,s)
      abortCheck(s)
      return {answer,engine:'Online',provider:'Gemini',cached:false}
    }
@@ -124,7 +124,7 @@ export async function translateOriginal({uid,text,source,mode,allowMobile,onProg
     const parts=splitMyMemory(clean),start=Date.now();let answer=''
     for(let i=0;i<parts.length;i++){
      abortCheck(s);onProgress?.(i+1,parts.length);const part=parts[i];let result=await bounded(findMyMemory(uid,part.text,source,target),250).catch(()=>undefined)
-     abortCheck(s);if(!result){if(Date.now()-start>=30000)throw Error('استغرقت الترجمة وقتاً طويلاً.');result=await withinOnlineDeadline(x=>providerText(part.text,source,'MyMemory',x),ONLINE_DEADLINE_MS,s);abortCheck(s);if(parts.length>1)void saveMyMemory(uid,part.text,result,source,target)}
+     abortCheck(s);if(!result){if(Date.now()-start>=30000)throw Error('استغرقت الترجمة وقتاً طويلاً.');result=await withinOnlineDeadline(x=>providerText(part.text,source,'MyMemory',x),deadline,s);abortCheck(s);if(parts.length>1)void saveMyMemory(uid,part.text,result,source,target)}
      answer+=result+part.separator
     }
     abortCheck(s);if(!validMemoryAnswer(answer))throw Error(remoteMessages.TRANSLATION_PROVIDER_UNAVAILABLE)

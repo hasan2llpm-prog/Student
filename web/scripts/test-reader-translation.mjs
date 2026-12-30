@@ -21,22 +21,23 @@ function save(key,code){const u=new URL(name(key),import.meta.url);writeFileSync
 function compile(file,key,patch=s=>s){return save(key,patch(ts.transpileModule(readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText))}
 const path=k=>'./'+name(k)
 const stub=save('stub',`
-export const calls=[],captures=[],memory=new Map(),held=new Map()
+export const calls=[],captures=[],speechCalls=[],memory=new Map(),held=new Map()
 export let fail=false,hold=false,flags=[{feature_key:'translation_gemini',state:'active'},{feature_key:'translation_mymemory',state:'active'},{feature_key:'personal_translation_words',state:'active'},{feature_key:'reader_ocr',state:'active'}]
 export const setFail=v=>fail=v,setHold=v=>hold=v,setFlags=v=>flags=v
 export const baselineVocabulary=async()=>[{rank:1,word:'bank',meaning_ar:'dictionary wrong sense',part_of_speech:'noun',level:'A1'}]
 export const getStored=async k=>k==='preview-flags'?flags:memory.get(k)
 export const putStored=async(k,v)=>{memory.set(k,v)}
 export const previewVocabulary=baselineVocabulary,usePreviewFlags=()=>({flags,now:Date.now()}),actualState=f=>f?.state||'active'
-export const isNative=false,nativeTranslate=async()=>{throw Error('not_native')},personalAccount=u=>u.startsWith('0000'),capturePersonalWord=async(u,t,a,s)=>{if(!s?.aborted)captures.push({u,t,a});return false},playStudentSpeech=()=>{},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{},registerMobileBack=()=>()=>{}
+export const isNative=false,nativeTranslate=async()=>{throw Error('not_native')},personalAccount=u=>u.startsWith('0000'),capturePersonalWord=async(u,t,a,s)=>{if(!s?.aborted)captures.push({u,t,a});return false},prepareStudentSpeech=()=>{},playStudentSpeech=(text,accent,rate,onEnd)=>{speechCalls.push({text,accent,rate});queueMicrotask(onEnd)},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{},registerMobileBack=()=>()=>{}
 export const translateChatText=async()=>{throw Error('OLD TRANSLATOR SHOULD NEVER BE CALLED')}
-export const GlobalWorkerOptions={},getDocument=()=>{throw Error('not PDF')},imageDimensions=()=>({width:4,height:4}),ReaderOcr=class{async recognize(){return ['ocr example']}async dispose(){}},splitOcrSections=lines=>[{title:'OCR',lines}]
+export const pdfReads=[];export const GlobalWorkerOptions={},getDocument=()=>({promise:Promise.resolve({numPages:3,async getPage(n){pdfReads.push(n);return {getViewport:()=>({width:600,height:800}),async getTextContent(){return {items:[{str:'Full page '+n+' reading',hasEOL:true}]}},cleanup(){}}}}),async destroy(){}}),imageDimensions=()=>({width:4,height:4}),ReaderOcr=class{async recognize(){return ['ocr example']}async dispose(){}},splitOcrSections=lines=>[{title:'OCR',lines}]
 export const production={functions:{async invoke(provider,{body,signal}){calls.push({provider,body,signal});if(hold&&body.text==='pending')return new Promise(r=>held.set(body.text,r));if(fail)return{data:{ok:false,error:'TRANSLATION_PROVIDER_UNAVAILABLE'}};return{data:{ok:true,engine:provider.includes('gemini')?'Gemini':'MyMemory',answer:'answer '+body.text}}}}}
 `)
 compile('myMemoryTranslation.ts','memorytranslation')
 const cache=compile('myMemoryCache.ts','cache',s=>s.replace(/from ['"]\.\/vocabularyCache['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/myMemoryTranslation['"]/g,`from '${path('memorytranslation')}'`))
 const engine=compile('originalTranslation.ts','engine',s=>s.replace(/from ['"]\.\/(productionClient|mobileRuntime|vocabularyCache)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/myMemoryTranslation['"]/g,`from '${path('memorytranslation')}'`).replace(/from ['"]\.\/myMemoryCache['"]/g,`from '${path('cache')}'`))
-const reader=compile('StageFileReader.tsx','reader',s=>s.replace(/import pdfWorker from ['"][^'"]+['"];?/,'const pdfWorker=""').replace(/import ['"]\.\/reader\.css['"];?/,'').replace(/from ['"]pdfjs-dist\/legacy\/build\/pdf\.mjs['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/(vocabularyCache|previewAdminApi|chatTranslation|personalVocabulary|studentSpeech|mobileBack|readerOcr)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/originalTranslation['"]/g,`from '${path('engine')}'`))
+compile('readerNarration.ts','narration')
+const reader=compile('StageFileReader.tsx','reader',s=>s.replace(/import pdfWorker from ['"][^'"]+['"];?/,'const pdfWorker=""').replace(/import ['"]\.\/reader\.css['"];?/,'').replace(/from ['"]pdfjs-dist\/legacy\/build\/pdf\.mjs['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/(vocabularyCache|previewAdminApi|chatTranslation|personalVocabulary|studentSpeech|mobileBack|readerOcr)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/originalTranslation['"]/g,`from '${path('engine')}'`).replace(/from ['"]\.\/readerNarration['"]/g,`from '${path('narration')}'`))
 let root
 try {
  const service=await import(stub.href),shared=await import(engine.href),{saveMyMemory}=await import(cache.href),Reader=(await import(reader.href)).default
@@ -81,5 +82,11 @@ try {
  await render({...props,uid:fresh,url:'https://localhost/photo.png',name:'photo.png',initialImageOcr:true})
  await act(async()=>await new Promise(r=>setTimeout(r,70)))
  await clickWord('ocr');assert.equal(service.calls.at(-1).body.text,'ocr');assert.match(popup().textContent,/answer ocr/)
- console.log('PASS actual reader + shared translator: cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words')
+ // Entire text, both British speeds, not only the currently visible page or word.
+ await render({...props,speechEnabled:true,uid:fresh});await act(async()=>await new Promise(r=>setTimeout(r,30)));
+ for(const [label,rate] of [['طبيعي',1],['بطيء',.72]]){service.speechCalls.length=0;await act(async()=>{[...document.querySelectorAll('.sr-read-aloud button')].find(b=>b.textContent.includes(label)).click();await new Promise(r=>setTimeout(r,50))});assert.ok(service.speechCalls.length>3);assert.ok(service.speechCalls.every(c=>c.accent==='british'&&c.rate===rate));assert.match(service.speechCalls.map(c=>c.text).join(' '),/bank keeps savings/);assert.match(service.speechCalls.map(c=>c.text).join(' '),/lastword/)}
+ await render({...props,speechEnabled:true,uid:fresh,url:'https://localhost/document.pdf',name:'document.pdf'});await act(async()=>await new Promise(r=>setTimeout(r,30)));service.speechCalls.length=0;await act(async()=>{[...document.querySelectorAll('.sr-read-aloud button')].find(b=>b.textContent.includes('طبيعي')).click();await new Promise(r=>setTimeout(r,30))});assert.deepEqual(service.speechCalls.map(c=>c.text),['Full page 1 reading','Full page 2 reading','Full page 3 reading']);
+ const {readDocumentAloud}=await import(path('narration'));let seen=[],pages=[];const ctl=new AbortController();const result=await readDocumentAloud({count:3,load:async i=>{pages.push(i);return ['first page','second page','third page'][i]},speak:async t=>seen.push(t),signal:ctl.signal,onProgress(){},onUnreadable(){}});assert.deepEqual(pages,[0,1,2]);assert.deepEqual(seen,['first page','second page','third page']);assert.equal(result.spoken,3);
+ const cancel=new AbortController();await assert.rejects(readDocumentAloud({count:3,load:async i=>'text '+i,speak:async()=>cancel.abort(),signal:cancel.signal,onProgress(){},onUnreadable(){}}),{name:'AbortError'});
+ console.log('PASS actual reader + shared translator: cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words, full multipage narration at two speeds, cancellation')
 } finally {if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}
