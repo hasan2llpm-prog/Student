@@ -51,6 +51,16 @@ try{
  for(const id of ['direct','channel']){
   const row=[...document.querySelectorAll('.sc-row')].find(e=>e.textContent.includes(id==='direct'?'Other user':'Room channel'));assert.ok(row)
   await act(async()=>row.click());assert.ok(document.querySelector('.sc-chat-active'))
+  const pill=document.querySelector('.dm-compose-pill')
+  assert.equal(pill.firstElementChild.getAttribute('aria-label'),'إرسال')
+  assert.equal(pill.firstElementChild.disabled,true)
+  assert.equal(pill.lastElementChild.getAttribute('aria-label'),'الكاميرا')
+  const picker=document.querySelector('input[type=file]')
+  let pickerOpened=0
+  picker.click=()=>pickerOpened++
+  await click('الكاميرا');assert.equal(pickerOpened,1);assert.equal(picker.accept,'image/*');assert.equal(picker.getAttribute('capture'),'environment')
+  await click('الصور والفيديو والصوت');assert.equal(pickerOpened,2);assert.equal(picker.hasAttribute('capture'),false)
+  await click('رفع ملف');assert.equal(pickerOpened,3);assert.equal(picker.hasAttribute('capture'),false)
   const file=new File(['photo'],'lesson.jpg',{type:'image/jpeg'})
   await pick(file);assert.ok(document.querySelector('.student-image-draft'))
   await click('إلغاء إرفاق الصورة');assert.equal(document.querySelector('.student-image-draft'),null)
