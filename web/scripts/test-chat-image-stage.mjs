@@ -6,6 +6,7 @@ const {JSDOM}=await import(process.env.STUDENT_JSDOM?pathToFileURL(process.env.S
 const dom=new JSDOM('<div id="root"></div>',{url:'https://localhost',pretendToBeVisual:true})
 for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLTextAreaElement','HTMLButtonElement','Event','MouseEvent','KeyboardEvent'])Object.defineProperty(globalThis,key,{value:key==='window'?dom.window:dom.window[key],configurable:true})
 globalThis.IS_REACT_ACT_ENVIRONMENT=true
+globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.requestAnimationFrame=window.requestAnimationFrame.bind(window);globalThis.cancelAnimationFrame=window.cancelAnimationFrame.bind(window)
 const React=await import('react'),{createRoot}=await import('react-dom/client'),{act,createElement:h}=React
 const temp=[]
 const filename=name=>'.stage-image-'+process.pid+'-'+name+'.mjs'
@@ -14,6 +15,7 @@ function compile(name,type='ts'){const raw=readFileSync(new URL('../src/'+name+'
 for(const n of ['searchText','chatScroll','stableRefresh','chatPresenceText','chatMedia','mobileBack','reelShareLink'])compile(n)
 for(const n of ['StableField','ChatMediaPreview','ChatImageUI'])compile(n,'tsx')
 save('chatVoice','export async function startVoiceCapture(){throw Error()}')
+save('StudentPopupHeading','export default ()=>null')
 save('StageOwnerSettings','export const OwnerSettings=()=>null')
 save('StageMembersPage','export default ()=>null')
 save('StageFileReader','export default ()=>null')

@@ -3,7 +3,7 @@ import * as lab from './stageChatApi'
 import * as original from './productionChatApi'
 import {staging} from './stagingClient'
 import {production,imageUrl} from './productionClient'
-type Backend={api:typeof lab;client:typeof staging;originalMode:boolean;avatar:(path:string)=>Promise<string>;channels:{cleared:string;activity:string;options:string;reactions:string}}
+type Backend={api:typeof lab & {clearMine?:(thread:string)=>Promise<unknown>};client:typeof staging;originalMode:boolean;avatar:(path:string)=>Promise<string>;channels:{cleared:string;activity:string;options:string;reactions:string}}
 const labBackend:Backend={api:lab,client:staging,originalMode:false,avatar:async path=>(await staging.storage.from('student-lab-avatars').createSignedUrl(path,600)).data?.signedUrl??'',channels:{cleared:'lab_chat_cleared',activity:'lab_chat_activity',options:'lab_chat_options',reactions:'lab_chat_reactions'}}
 const originalBackend:Backend={api:original,client:production,originalMode:true,avatar:async path=>imageUrl(path)||(/^[0-9a-f-]{36}\/[a-zA-Z0-9_.-]+$/.test(path)?production.storage.from('avatars').getPublicUrl(path).data.publicUrl:''),channels:{cleared:'student_preview_chat_cleared',activity:'student_preview_chat_presence',options:'student_preview_chat_options',reactions:'student_message_reactions'}}
 const Context=createContext<Backend>(labBackend)

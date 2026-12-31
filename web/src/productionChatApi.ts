@@ -35,6 +35,7 @@ export const moderateMember=(thread:string,member:string,operation:'promote'|'de
 export const manageThread=(thread:string,operation:'rename'|'leave'|'remove',title?:string,member?:string)=>operation==='leave'?rpc('student_leave_conversation',{p_conversation:thread}):operation==='remove'?rpc(NEW+'member',{p_thread:thread,p_target:member,p_operation:'remove'}):rpc(NEW+'rename',{p_thread:thread,p_title:title})
 export const finishThread=(thread:string,operation:'delete'|'transfer',newOwner?:string)=>rpc(NEW+'finish',{p_thread:thread,p_operation:operation,p_target:newOwner??null})
 export const clearBoth=(thread:string)=>rpc(NEW+'clear_both',{p_thread:thread})
+export const clearMine=(thread:string)=>rpc(NEW+'clear_mine_v1',{p_thread:thread})
 export const discoverChats=(query:string)=>rpc<PublicChat[]>(NEW+'discover',{p_query:query})
 export const joinPublic=(thread:string)=>rpc<string>(NEW+'join',{p_thread:thread})
 export const reportMessage=(id:string,why:'spam'|'harassment'|'inappropriate'|'other')=>rpc('student_report_content_v1',{p_kind:'direct_message',p_target_id:id,p_reason:why})

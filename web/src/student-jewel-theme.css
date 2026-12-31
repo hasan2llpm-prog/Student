@@ -237,3 +237,9 @@
   .nl-app .pf-page .pf-social-controls>button{font-size:11px;padding-inline:4px;gap:3px}
   .pf-account-layout .referral-personal .referral-original-code{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
+
+/* Keep the sender and recipient visually distinct in both themes. */
+:root[data-student-jewel][data-theme=light] .dm-line.mine .dm-bubble{background:linear-gradient(135deg,#c9eaff,#a8d8f4);border-color:#93c9e9;color:#15334a}
+:root[data-student-jewel][data-theme=light] .dm-line.received .dm-bubble{background:linear-gradient(135deg,#fff,#e5ebf0);border-color:#d4dfe6;color:#263746}
+:root[data-student-jewel][data-theme=dark] .dm-line.mine .dm-bubble{background:linear-gradient(135deg,#214d75,#326886);border-color:#386d8f;color:#f0f8ff}
+:root[data-student-jewel][data-theme=dark] .dm-line.received .dm-bubble{background:linear-gradient(135deg,#273741,#3a4853);border-color:#485965;color:#f1f5f9}

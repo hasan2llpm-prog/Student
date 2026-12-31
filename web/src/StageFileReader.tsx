@@ -37,7 +37,7 @@ function PdfPage({document,pageNumber,mode,onWord,selected,recognize,onScan,lang
     if(text.length){setLines(text);setLimited(cut);setReady(true);return}setScanned(true)
    }
    const node=canvas.current;if(!node)return
-   const width=Math.max(120,Math.min(root.current?.clientWidth??650,850)),dpr=Math.min(window.devicePixelRatio||1,1.5)
+   const width=Math.max(120,Math.min(root.current?.clientWidth??650,850)),dpr=Math.min(window.devicePixelRatio||1,3)
    const desired=mode==='ocr'?2.8:width/base.width*dpr;const scale=Math.min(desired,2400/Math.max(base.width,base.height),Math.sqrt(3_000_000/(base.width*base.height)))
    const viewport=p.getViewport({scale});node.width=Math.max(1,Math.floor(viewport.width));node.height=Math.max(1,Math.floor(viewport.height))
    task=p.render({canvas:node,viewport});await task.promise;if(!live)return
