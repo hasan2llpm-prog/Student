@@ -11,6 +11,25 @@ let registering:Promise<void>|null=null
 let settle:((error?:Error)=>void)|null=null
 let onAction:((id:string)=>void)|null=null
 let onReceived:(()=>void)|null=null
+const MAIN_CHANNEL='student_main'
+/** The installed Firebase service and server already route to student_main.
+ * Create it before registration so Firebase never has to use its fallback.
+ * Android owns existing channel settings; do not recreate/delete or override them. */
+export async function prepareOriginalHeadsUp():Promise<'ready'|'system-settings'|'unknown'>{
+ if(!isNative)return 'unknown'
+ try{
+  const permission=await PushNotifications.checkPermissions()
+  if(permission.receive!=='granted')return 'system-settings'
+  let channel=(await PushNotifications.listChannels()).channels.find(c=>c.id===MAIN_CHANNEL)
+  if(!channel){
+   await PushNotifications.createChannel({id:MAIN_CHANNEL,name:'إشعارات Student',description:'الرسائل والدعوات والإشعارات',importance:4,visibility:0,vibration:true})
+   channel=(await PushNotifications.listChannels()).channels.find(c=>c.id===MAIN_CHANNEL)
+  }
+  if(!channel)return 'unknown'
+  return (channel.importance??0)>=4?'ready':'system-settings'
+ }catch{return 'unknown'} // Unsupported Android or unavailable plugin must not block push registration.
+}
+
 // Native FCM already uses the original Student Firebase project; only the
 // authenticated original account may claim this device token in Supabase.
 export async function startOriginalPush(uid:string,action:(id:string)=>void,received:()=>void){
@@ -37,6 +56,7 @@ export async function enableOriginalPush(uid:string){if(!isNative||active!==uid)
  if(registering)return registering
  registering=(async()=>{const p=await PushNotifications.requestPermissions();if(p.receive!=='granted'){localStorage.setItem(opted(uid),'off');throw Error('اسمح بالإشعارات من إعدادات الهاتف')}
  localStorage.setItem(opted(uid),'on')
+ await prepareOriginalHeadsUp()
  await new Promise<void>((resolve,reject)=>{const timer=window.setTimeout(()=>finish(Error('لم يصل تسجيل Firebase، حاول لاحقاً')),15000);function finish(e?:Error){clearTimeout(timer);if(settle===finish)settle=null;e?reject(e):resolve()}settle=finish;void PushNotifications.register().catch(()=>finish(Error('تعذر تسجيل Firebase')))})
  })()
  try{await registering}finally{registering=null}
