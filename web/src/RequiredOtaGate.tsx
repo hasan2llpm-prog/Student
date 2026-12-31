@@ -72,8 +72,9 @@ export default function RequiredOtaGate({children}:{children:ReactNode}){
  const mounted=useRef(false),busy=useRef(false),modeRef=useRef<GateMode>('checking'),lastRun=useRef(0),blockRun=useRef(true)
  const change=(next:GateMode)=>{modeRef.current=next;setMode(next)}
  async function run(block=true){
+  if(busy.current)return;
   if(block){blockRun.current=true;if(modeRef.current!=='ready')change('checking')}
-  if(busy.current)return;busy.current=true;lastRun.current=Date.now();blockRun.current=block||modeRef.current!=='open';setStarted(Date.now())
+  busy.current=true;lastRun.current=Date.now();blockRun.current=block||modeRef.current!=='open';setStarted(Date.now())
   try{
    const result=await startupCheck()
    if(!mounted.current)return
@@ -86,9 +87,9 @@ export default function RequiredOtaGate({children}:{children:ReactNode}){
  }
  useEffect(()=>{
   mounted.current=true;void run(true)
-  const active=()=>{if(document.visibilityState==='visible'&&modeRef.current!=='ready'&&(modeRef.current==='retry'||Date.now()-lastRun.current>=COOLDOWN_MS))void run(true)}
+  const active=()=>{if(document.visibilityState==='visible'&&modeRef.current!=='ready'&&(modeRef.current==='retry'||Date.now()-lastRun.current>=COOLDOWN_MS))void run(modeRef.current!=='open')}
   const listener=App.addListener('appStateChange',({isActive})=>{if(isActive)active()})
-  const online=()=>{if(modeRef.current!=='ready')void run(true)}
+  const online=()=>{if(modeRef.current!=='ready')void run(modeRef.current!=='open')}
   window.addEventListener('online',online);document.addEventListener('visibilitychange',active)
   const timer=window.setInterval(()=>{if(document.visibilityState==='visible'&&modeRef.current==='open'&&navigator.onLine&&Date.now()-lastRun.current>=COOLDOWN_MS)void run(false)},75000)
   return()=>{mounted.current=false;window.removeEventListener('online',online);document.removeEventListener('visibilitychange',active);clearInterval(timer);void listener.then(l=>l.remove()).catch(()=>{})}

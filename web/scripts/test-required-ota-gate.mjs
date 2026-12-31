@@ -10,7 +10,7 @@ const {act,createElement:h,StrictMode}=await import('react'),{createRoot}=await 
 const files=[],name=x=>'.ota-gate-'+process.pid+'-'+x+'.mjs'
 function save(n,code){const u=new URL(n,import.meta.url);writeFileSync(u,code);files.push(u);return u}
 const transpile=p=>ts.transpileModule(readFileSync(new URL('../src/'+p,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText.replace(/^import ['"][^'"]+\.css['"];?\s*$/gm,'')
-save(name('service'),`export const App={exitApp:async()=>globalThis.mock.exit++,addListener:async()=>({remove:async()=>{}})};export const markMobileReady=async()=>globalThis.mock.ack++;export const getOtaProgress=async()=>globalThis.mock.info;export const checkMobileUpdate=async(force)=>{if(!force)throw Error('expected forced check');globalThis.mock.checks++;return globalThis.mock.promise};`)
+save(name('service'),`export const App={exitApp:async()=>globalThis.mock.exit++,addListener:async(event,fn)=>{globalThis.mock.appState=fn;return {remove:async()=>{}}}};export const markMobileReady=async()=>globalThis.mock.ack++;export const getOtaProgress=async()=>globalThis.mock.info;export const checkMobileUpdate=async(force)=>{if(!force)throw Error('expected forced check');globalThis.mock.checks++;return globalThis.mock.promise};`)
 save(name('progress'),transpile('UpdateProgressBar.tsx'))
 const gate=save(name('gate'),transpile('RequiredOtaGate.tsx').replace(/from ['"](?:@capacitor\/app|\.\/mobileRuntime)['"]/g,"from './"+name('service')+"'").replace(/from ['"]\.\/UpdateProgressBar['"]/g,"from './"+name('progress')+"'"))
 let root
@@ -30,6 +30,15 @@ try{
  await mount('installed-offline',{sequence:nextSeq,pending:0,running:false,nativeVersionName:'3.0.1'},false);assert.equal(mock.checks,0);assert.ok(document.querySelector('#student'));assert.equal(localStorage.getItem('student-ota-required-verified-v2'),null);await unmount()
  const failed=await mount('failed-online',{sequence:nextSeq,pending:0,running:true});mock.info.running=false;await failed('retained');assert.equal(document.querySelector('#student'),null);assert.match(document.body.textContent,/تعذر إكمال التحديث/);await unmount()
  const hung=await mount('hung',{sequence:nextSeq,pending:0,running:true,phase:'checking'});await act(async()=>new Promise(r=>setTimeout(r,100)));assert.equal(document.querySelector('#student'),null);mock.info.running=false;await hung('current');assert.ok(document.querySelector('#student'));await unmount()
+ // Android's file chooser temporarily backgrounds the WebView. A routine
+ // foreground check must not unmount the already-open app or lose the chosen file.
+ const resumed=await mount('resume',{sequence:nextSeq,pending:0,running:true});mock.info.running=false;await resumed('current');
+ const beforeResume=document.querySelector('#student');assert.ok(beforeResume);let completeResume;mock.promise=new Promise(r=>completeResume=r);
+ const realNow=Date.now;Date.now=()=>realNow()+70000;
+ try{await act(async()=>{mock.appState({isActive:false});mock.appState({isActive:true});await new Promise(r=>setTimeout(r,20))});assert.equal(mock.checks,2);assert.equal(document.querySelector('#student'),beforeResume,'resume must preserve the mounted file chooser and account');
+ await act(async()=>completeResume({status:'retained',...mock.info}));assert.equal(document.querySelector('#student'),beforeResume,'failed routine check without a signed requirement must not reset the screen');
+ }finally{Date.now=realNow}
+ await unmount()
  // If an actual verified download begins while the current app is open,
  // observe native progress and hide the old interface rather than letting it run.
  const background=await mount('background',{sequence:nextSeq,pending:0,running:true});mock.info.running=false;await background('current');assert.ok(document.querySelector('#student'))
