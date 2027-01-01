@@ -5,6 +5,7 @@ import UpdateProgressBar from './UpdateProgressBar'
 import './required-ota-gate.css'
 type Required={version:string;newVersion:string}
 type Info={available:boolean;version:string;newVersion?:string}
+type GateMode='checking'|'open'|'required'|'retry'
 // Only a native check of the signed APK metadata may establish a requirement.
 // Persist it across a dropped connection, scoped to the exact installed version.
 const CACHE='student-required-signed-apk-v1'
@@ -25,18 +26,22 @@ async function installedVersion(){try{const m=await getOtaProgress() as {nativeV
 let inFlight:Promise<Info>|null=null
 function signedCheck(){if(!inFlight)inFlight=checkApkUpdate().finally(()=>{inFlight=null});return inFlight}
 export default function RequiredApkGate({children}:{children:ReactNode}){
- const [mode,setMode]=useState<'checking'|'open'|'required'|'retry'>('checking'),[required,setRequired]=useState<Required|null>(null),[busy,setBusy]=useState(false),[progress,setProgress]=useState<UpdateProgress|null>(null),[status,setStatus]=useState('')
- const mounted=useRef(false),checking=useRef(false),verifiedAt=useRef(0)
+ const [mode,setMode]=useState<GateMode>('checking'),[required,setRequired]=useState<Required|null>(null),[busy,setBusy]=useState(false),[progress,setProgress]=useState<UpdateProgress|null>(null),[status,setStatus]=useState('')
+ const mounted=useRef(false),checking=useRef(false),verifiedAt=useRef(0),modeRef=useRef<GateMode>('checking')
+ const change=(next:GateMode)=>{modeRef.current=next;setMode(next)}
  async function check(){
   if(checking.current)return;checking.current=true
+  // A foreground recheck must not unmount the open app (chat, reader, games).
+  // Only a verified required release or a cold startup can block the screen.
+  const alreadyOpen=modeRef.current==='open'
   let retained:Required|null=readRequirement()
   try{
    const native=await Promise.race([installedVersion(),new Promise<null>(r=>setTimeout(()=>r(null),1000))])
    if(retained&&native&&retained.version!==native){saveRequirement(null);retained=null}
-   if(!navigator.onLine){if(mounted.current){setRequired(retained);setMode(retained?'required':'open')}return}
-   if(retained&&mounted.current){setRequired(retained);setMode('required')}
-   else if(Date.now()-verifiedAt.current<APK_CHECK_COOLDOWN)return
-   else if(mounted.current)setMode('checking')
+   if(!navigator.onLine){if(mounted.current){setRequired(retained);change(retained?'required':'open')}return}
+   if(retained&&mounted.current){setRequired(retained);change('required')}
+   else if(alreadyOpen&&Date.now()-verifiedAt.current<APK_CHECK_COOLDOWN)return
+   else if(mounted.current&&!alreadyOpen)change('checking')
    // Wait for the signed native result. An arbitrary eight-second timeout must
    // not reveal the main interface while required APK metadata is still loading.
    const info=await signedCheck()
@@ -44,8 +49,8 @@ export default function RequiredApkGate({children}:{children:ReactNode}){
    if(info.available&&info.newVersion){retained={version:info.version,newVersion:info.newVersion};saveRequirement(retained)}
    else if(retained&&retained.version!==info.version){retained=null;saveRequirement(null)}
    verifiedAt.current=Date.now()
-   if(mounted.current){setRequired(retained);setMode(retained?'required':'open')}
-  }catch{if(mounted.current){setRequired(retained);setMode(retained?'required':navigator.onLine?'retry':'open')}}
+   if(mounted.current){setRequired(retained);change(retained?'required':'open')}
+  }catch{if(mounted.current){setRequired(retained);change(retained?'required':alreadyOpen||!navigator.onLine?'open':'retry')}}
   finally{checking.current=false}
  }
  useEffect(()=>{mounted.current=true;void check();const listener=App.addListener('appStateChange',({isActive})=>{if(isActive)void check()});const online=()=>void check();window.addEventListener('online',online);return()=>{mounted.current=false;window.removeEventListener('online',online);void listener.then(l=>l.remove()).catch(()=>{})}},[])

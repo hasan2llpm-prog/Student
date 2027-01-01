@@ -15,13 +15,14 @@ function save(name,code){const u=new URL(name,import.meta.url);writeFileSync(u,c
 function compile(code){return ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText}
 const stub=save(name('stub'),`
 export const calls=[];let resolve;
+export const captureSharedWord=async()=>false,SharedVocabularyConsent=()=>null;
 export const isNative=false, personalAutoSave=()=>true,personalAccount=()=>true,setPersonalAutoSave=()=>{},capturePersonalWord=async()=>false,registerMobileBack=()=>()=>{},baselineVocabulary=async()=>[],suggestions=()=>[],acceptSuggestion=(a,b)=>a+b,dictionaryWord=()=>null,detectLanguage=t=>/[؀-ۿ]/.test(t)?'ar':'en',opposite=l=>l==='ar'?'en':'ar',prepareOfflineModels=async()=>false,offlineModelReady=()=>false,onModelState=()=>()=>{},translationMobileData=()=>true,setTranslationMobileData=()=>{},contextCard=async()=>({text:'',online:false}),playStudentSpeech=()=>{},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{};
 let hold=false;export function setHold(v){hold=v}
 export async function translateOriginal(o){calls.push(o);if(hold)return new Promise(r=>{resolve=r});return {answer:'translated '+o.text,engine:'Online',cached:false}}
 export const release=answer=>resolve?.({answer,engine:'Online',cached:false})
 `)
 save(name('field'),compile(readFileSync(new URL('../src/StableField.tsx',import.meta.url),'utf8')))
-let src=compile(readFileSync(new URL('../src/OriginalTranslationScreen.tsx',import.meta.url),'utf8')).replace(/import '\.\/original-translation\.css';?\n/g,'').replace(/from ['"]\.\/StableField['"]/g,"from './"+name('field')+"'").replace(/from ['"]\.\/(?:personalVocabulary|mobileRuntime|mobileBack|vocabularyCache|originalTranslation|studentSpeech)['"]/g,"from './"+name('stub')+"'")
+let src=compile(readFileSync(new URL('../src/OriginalTranslationScreen.tsx',import.meta.url),'utf8')).replace(/import '\.\/original-translation\.css';?\n/g,'').replace(/from ['"]\.\/StableField['"]/g,"from './"+name('field')+"'").replace(/from ['"]\.\/(?:personalVocabulary|mobileRuntime|mobileBack|vocabularyCache|originalTranslation|studentSpeech|sharedVocabulary|SharedVocabularyScreen)['"]/g,"from './"+name('stub')+"'")
 const component=save(name('component'),src)
 let root
 try{
