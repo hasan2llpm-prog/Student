@@ -13,7 +13,7 @@ class IO {constructor(fn){this.fn=fn}observe(){queueMicrotask(()=>this.fn([{isIn
 globalThis.IntersectionObserver=IO;globalThis.ResizeObserver=class{observe(){}disconnect(){}}
 globalThis.fetch=async()=>new Response('file contents')
 const longLine='alpha '.repeat(120)+'lastword '+'omega '.repeat(120)
-class Worker {postMessage(){queueMicrotask(()=>this.onmessage({data:{sections:[{title:'text',lines:['bank keeps savings','serendipity matters','مرحبا بالعالم','pending stable',longLine]}]}}))}terminate(){}}
+class Worker {postMessage(){queueMicrotask(()=>this.onmessage({data:{sections:[{title:'text',lines:['bank keeps savings','serendipity matters','مرحبا بالعالم','pending stable',longLine,'name@example.com abc123 secret_word https://site.test (paucity), ordinary']}]}}))}terminate(){}}
 globalThis.Worker=Worker
 const React=await import('react'),{createRoot}=await import('react-dom/client'),{act,createElement:h}=React
 const suffix=String(process.pid),name=x=>'.reader-test-'+suffix+'-'+x+'.mjs',files=[]
@@ -21,14 +21,15 @@ function save(key,code){const u=new URL(name(key),import.meta.url);writeFileSync
 function compile(file,key,patch=s=>s){return save(key,patch(ts.transpileModule(readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText))}
 const path=k=>'./'+name(k)
 const stub=save('stub',`
-export const calls=[],captures=[],speechCalls=[],memory=new Map(),held=new Map()
-export let fail=false,hold=false,flags=[{feature_key:'translation_gemini',state:'active'},{feature_key:'translation_mymemory',state:'active'},{feature_key:'personal_translation_words',state:'active'},{feature_key:'reader_ocr',state:'active'}]
+export const calls=[],captures=[],sharedCaptures=[],speechCalls=[],memory=new Map(),held=new Map()
+export let fail=false,hold=false,flags=[{feature_key:'translation_gemini',state:'active'},{feature_key:'translation_mymemory',state:'active'},{feature_key:'personal_translation_words',state:'active'},{feature_key:'reader_ocr',state:'active'},{feature_key:'shared_student_vocabulary',state:'active'}]
 export const setFail=v=>fail=v,setHold=v=>hold=v,setFlags=v=>flags=v
 export const baselineVocabulary=async()=>[{rank:1,word:'bank',meaning_ar:'dictionary wrong sense',part_of_speech:'noun',level:'A1'}]
 export const getStored=async k=>k==='preview-flags'?flags:memory.get(k)
 export const putStored=async(k,v)=>{memory.set(k,v)}
 export const previewVocabulary=baselineVocabulary,usePreviewFlags=()=>({flags,now:Date.now()}),actualState=f=>f?.state||'active'
 export const isNative=false,nativeTranslate=async()=>{throw Error('not_native')},personalAccount=u=>u.startsWith('0000'),capturePersonalWord=async(u,t,a,s)=>{if(!s?.aborted)captures.push({u,t,a});return false},prepareStudentSpeech=()=>{},playStudentSpeech=(text,accent,rate,onEnd)=>{speechCalls.push({text,accent,rate});queueMicrotask(onEnd)},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{},registerMobileBack=()=>()=>{}
+export const captureSharedWord=async(u,t,s)=>{if(!s?.aborted)sharedCaptures.push({u,t});return false},SharedVocabularyConsent=()=>null
 export const translateChatText=async()=>{throw Error('OLD TRANSLATOR SHOULD NEVER BE CALLED')}
 export const pdfReads=[],pdfInputs=[];export let realPdf=false;export const useRealPdf=()=>realPdf=true;export const GlobalWorkerOptions={},getDocument=options=>{pdfInputs.push(options.data.byteLength);if(realPdf)return globalThis.testRealPdf(options);return ({promise:Promise.resolve({numPages:3,async getPage(n){pdfReads.push(n);return {getViewport:({scale=1}={})=>({width:600*scale,height:800*scale}),render:()=>({promise:Promise.resolve(),cancel(){}}),async getTextContent(){return {items:[{str:'Full page '+n+' reading',hasEOL:true}]}},cleanup(){}}}}),async destroy(){}})},imageDimensions=()=>({width:4,height:4}),ReaderOcr=class{async recognize(){return ['ocr example']}async dispose(){}},splitOcrSections=lines=>[{title:'OCR',lines}]
 export const production={functions:{async invoke(provider,{body,signal}){calls.push({provider,body,signal});if(hold&&body.text==='pending')return new Promise(r=>held.set(body.text,r));if(fail)return{data:{ok:false,error:'TRANSLATION_PROVIDER_UNAVAILABLE'}};return{data:{ok:true,engine:provider.includes('gemini')?'Gemini':'MyMemory',answer:'answer '+body.text}}}}}
@@ -37,7 +38,7 @@ compile('myMemoryTranslation.ts','memorytranslation')
 const cache=compile('myMemoryCache.ts','cache',s=>s.replace(/from ['"]\.\/vocabularyCache['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/myMemoryTranslation['"]/g,`from '${path('memorytranslation')}'`))
 const engine=compile('originalTranslation.ts','engine',s=>s.replace(/from ['"]\.\/(productionClient|mobileRuntime|vocabularyCache)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/myMemoryTranslation['"]/g,`from '${path('memorytranslation')}'`).replace(/from ['"]\.\/myMemoryCache['"]/g,`from '${path('cache')}'`))
 compile('readerNarration.ts','narration')
-const reader=compile('StageFileReader.tsx','reader',s=>s.replace(/import pdfWorker from ['"][^'"]+['"];?/,'const pdfWorker=""').replace(/import ['"]\.\/reader\.css['"];?/,'').replace(/from ['"]pdfjs-dist\/legacy\/build\/pdf\.mjs['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/(vocabularyCache|previewAdminApi|chatTranslation|personalVocabulary|studentSpeech|mobileBack|readerOcr)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/originalTranslation['"]/g,`from '${path('engine')}'`).replace(/from ['"]\.\/readerNarration['"]/g,`from '${path('narration')}'`))
+const reader=compile('StageFileReader.tsx','reader',s=>s.replace(/import pdfWorker from ['"][^'"]+['"];?/,'const pdfWorker=""').replace(/import ['"]\.\/reader\.css['"];?/,'').replace(/from ['"]pdfjs-dist\/legacy\/build\/pdf\.mjs['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/(vocabularyCache|previewAdminApi|chatTranslation|personalVocabulary|studentSpeech|mobileBack|readerOcr|sharedVocabulary|SharedVocabularyScreen)['"]/g,`from '${path('stub')}'`).replace(/from ['"]\.\/originalTranslation['"]/g,`from '${path('engine')}'`).replace(/from ['"]\.\/readerNarration['"]/g,`from '${path('narration')}'`))
 let root
 try {
  const service=await import(stub.href),shared=await import(engine.href),{saveMyMemory}=await import(cache.href),Reader=(await import(reader.href)).default
@@ -47,7 +48,7 @@ try {
  const main=await shared.translateOriginal({uid,text:'  serendipity ',source:'en',mode:'auto',allowMobile:true,geminiEnabled:true,myMemoryEnabled:true});assert.equal(main.answer,'answer serendipity')
  // Flush the actual cache writes before opening the reader.
  await saveMyMemory(uid,'serendipity',main.answer,'en','ar')
- const props={url:'https://localhost/file.txt',name:'document.txt',uid,productionMode:true,speechEnabled:false,onClose(){}}
+ const props={url:'https://localhost/file.txt',name:'document.txt',uid,productionMode:true,speechEnabled:false,sharedVocabularyEnabled:true,onClose(){}}
  root=createRoot(document.getElementById('root'))
  const render=async p=>await act(async()=>{root.render(h(Reader,p));await new Promise(r=>setTimeout(r,5))})
  await render(props)
@@ -56,20 +57,30 @@ try {
  async function clickWord(s){assert.ok(word(s),'word '+s);await act(async()=>{word(s).click();await new Promise(r=>setTimeout(r,35))})}
  const first=service.calls.length
  await clickWord('bank');assert.match(popup().textContent,/cached bank from shared engine/);assert.doesNotMatch(popup().textContent,/dictionary wrong sense/);assert.equal(service.calls.length,first)
- await clickWord('serendipity');assert.match(popup().textContent,/answer serendipity/);assert.equal(service.calls.length,first)
+ await clickWord('serendipity');assert.match(popup().textContent,/answer serendipity/);assert.equal(service.calls.length,first);assert.deepEqual(service.sharedCaptures.map(c=>c.t),['bank','serendipity']);assert.match(document.body.textContent,/دون اسم أو نص الملف/)
  // Only selected word transmitted. Explicit line action transmits the exact line.
  await clickWord('مرحبا');assert.equal(service.calls.at(-1).body.source,'ar');assert.equal(service.calls.at(-1).body.target,'en');assert.equal(service.calls.at(-1).body.text,'مرحبا')
  await act(async()=>{document.querySelector('.sr-line-button').click();await new Promise(r=>setTimeout(r,35))});assert.equal(service.calls.at(-1).body.text,'مرحبا بالعالم');assert.match(popup().textContent,/answer مرحبا بالعالم/)
+ assert.deepEqual(service.sharedCaptures.map(c=>c.t),['bank','serendipity'])
+ // Reader derives dictionary candidate only from an explicitly tapped standalone token.
+ for(const fragment of ['name','example','com','abc','secret','word','site'])await clickWord(fragment)
+ assert.deepEqual(service.sharedCaptures.map(c=>c.t),['bank','serendipity'])
+ await clickWord('paucity');assert.equal(service.sharedCaptures.at(-1).t,'paucity')
+ await render({...props,sharedVocabularyEnabled:false});await clickWord('ordinary');assert.equal(service.sharedCaptures.at(-1).t,'paucity')
+ await render({...props,sharedVocabularyEnabled:undefined});await clickWord('paucity');assert.equal(service.sharedCaptures.at(-1).t,'paucity')
+ const activeFlags=service.flags;service.setFlags(activeFlags.filter(f=>f.feature_key!=='shared_student_vocabulary'));const beforeHidden=service.sharedCaptures.length
+ await render({...props,sharedVocabularyEnabled:undefined});await clickWord('ordinary');assert.equal(service.sharedCaptures.length,beforeHidden);assert.doesNotMatch(document.body.textContent,/دون اسم أو نص الملف/)
+ service.setFlags(activeFlags);await render(props)
  // A long extracted line is clipped around the selected word and no whole paragraph leaves the app.
  await clickWord('lastword');await act(async()=>{document.querySelector('.sr-line-button').click();await new Promise(r=>setTimeout(r,35))});assert.ok(service.calls.at(-1).body.text.length<=500);assert.match(service.calls.at(-1).body.text,/lastword/);assert.ok(!service.captures.some(c=>c.t.includes(' ')))
  // Stale response cannot replace the next selected word or save the wrong word.
  service.setHold(true);await clickWord('pending');await clickWord('stable')
  const stale=service.calls.find(c=>c.body.text==='pending');assert.equal(stale.signal.aborted,true)
- await act(async()=>service.held.get('pending')?.({data:{ok:true,engine:'Gemini',answer:'late response'}}));assert.match(popup().textContent,/answer stable/);assert.doesNotMatch(popup().textContent,/late response/);assert.ok(!service.captures.some(c=>c.t==='pending'))
+ await act(async()=>service.held.get('pending')?.({data:{ok:true,engine:'Gemini',answer:'late response'}}));assert.match(popup().textContent,/answer stable/);assert.doesNotMatch(popup().textContent,/late response/);assert.ok(!service.captures.some(c=>c.t==='pending'));assert.ok(!service.sharedCaptures.some(c=>c.t==='pending'));assert.equal(service.sharedCaptures.at(-1).t,'stable')
  service.setHold(false)
  // Offline mode uses shared cache and never calls external provider.
- const before=service.calls.length;await render({...props,offlineOnly:true});await clickWord('bank');assert.equal(service.calls.length,before);assert.match(popup().textContent,/cached bank/)
- await clickWord('keeps');assert.equal(service.calls.length,before)
+ const before=service.calls.length,beforeSharing=service.sharedCaptures.length;await render({...props,offlineOnly:true});await clickWord('bank');assert.equal(service.calls.length,before);assert.match(popup().textContent,/cached bank/)
+ await clickWord('keeps');assert.equal(service.calls.length,before);assert.equal(service.sharedCaptures.length,beforeSharing)
  // Server flags: disable both providers, no calls, cached dictionary override remains useful.
  service.setFlags([{feature_key:'translation_gemini',state:'hidden'},{feature_key:'translation_mymemory',state:'hidden'},{feature_key:'personal_translation_words',state:'hidden'}])
  const fresh='00000000-0000-0000-0000-000000000002';service.memory.set('preview-dictionary-overrides',[{rank:1,word:'bank',meaning_ar:'admin dictionary override',level:'A1',part_of_speech:'noun'}])
@@ -104,5 +115,5 @@ try {
  // Optionally verify the reader with an owner-supplied real PDF, never bundled into the release.
  if(process.env.STUDENT_READER_TEST_PDF){const lib=await import('pdfjs-dist/legacy/build/pdf.mjs');globalThis.testRealPdf=options=>lib.getDocument({...options,standardFontDataUrl:undefined,cMapUrl:undefined,wasmUrl:undefined});service.useRealPdf();const file=new File([readFileSync(process.env.STUDENT_READER_TEST_PDF)],'sample.pdf',{type:'application/pdf'});await render({...props,url:'blob:https://localhost/actual-test',localFile:file,name:'sample.pdf'});await act(async()=>await new Promise(r=>setTimeout(r,1500)));assert.ok(document.querySelectorAll('.sr-page').length>0);assert.ok(document.querySelectorAll('.sr-text button').length>0);assert.equal(document.querySelector('.sr-scroll [role=alert]'),null);console.log('PASS owner-supplied real PDF through local reader UI')}
  globalThis.fetch=previousFetch
- console.log('PASS actual reader + shared translator: cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words, full multipage narration at two speeds, cancellation')
+ console.log('PASS actual reader + automatic dictionary sharing and translator: selected standalone word only, rejects identifier fragments, feature/opt-out entry wiring, no line or offline sharing, cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words, full multipage narration at two speeds, cancellation')
 } finally {if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}

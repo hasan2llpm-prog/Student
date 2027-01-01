@@ -8,7 +8,7 @@ type Props={uid:string;notice:(s:string)=>void;saved:ReturnType<typeof useOrigin
 export function SharedVocabularyConsent({uid,enabled=true}:{uid:string;enabled?:boolean}){
  const p=useSharedVocabularyPreference(uid,enabled)
  if(!enabled)return null
- return <div className="sv-consent"><label><input type="checkbox" checked={p.sharing} disabled={p.busy||!navigator.onLine} onChange={e=>void p.change(e.target.checked)}/><span><b>مشاركة الكلمات الجديدة تلقائياً</b><small>اختيارية: الكلمات الإنجليزية المفردة الموجودة في القاموس وغير الموجودة في الـ 5000، بعد ترجمتها يدوياً. تظهر للجميع دون اسم أو حساب أو نص خاص. يمكنك الإيقاف في أي وقت.</small></span></label>{p.error&&<small role="alert">{p.error}</small>}</div>
+ return <div className="sv-consent"><label><input type="checkbox" checked={p.sharing} disabled={p.busy||!navigator.onLine} onChange={e=>void p.change(e.target.checked)}/><span><b>مشاركة الكلمات الجديدة تلقائياً</b><small>الكلمات القاموسية الإنجليزية الجديدة خارج الـ5000 تُضاف تلقائياً من المترجم والقارئ، دون اسم الطالب أو نص الملف. يمكن إيقاف الإضافة من هذا الخيار.</small></span></label>{p.error&&<small role="alert">{p.error}</small>}</div>
 }
 export default function SharedVocabularyScreen({uid,notice,saved,speech,say}:Props){
  const [query,setQuery]=useState(''),[rows,setRows]=useState<SharedWord[]>([]),[loading,setLoading]=useState(true),[more,setMore]=useState(false),[error,setError]=useState(''),[saving,setSaving]=useState('')
