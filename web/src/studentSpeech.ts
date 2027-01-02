@@ -18,11 +18,11 @@ function chunks(text:string){const out:string[]=[];let rest=text.trim();while(re
 function stopNative(){clearTimeout(nativeWatch);nativeWatch=undefined;try{window.speechSynthesis?.cancel()}catch{}utterance=null}
 export function stopStudentSpeech(){playId++;stopNative();if(nativeSpeechAvailable())void androidSpeech.stop().catch(()=>{});if(source){try{source.onended=null;source.stop();source.disconnect()}catch{}source=null}endCurrent?.();endCurrent=null}
 export function disposeStudentSpeech(){stopStudentSpeech();if(nativeSpeechAvailable())void androidSpeech.dispose().catch(()=>{});disposeWorker();if(audio){void audio.close().catch(()=>{});audio=null}}
-export function playStudentSpeech(text:string,accent:SpeechAccent,rate=1,onEnd:()=>void=()=>{},onError:(s:string)=>void=()=>{}){
+export function playStudentSpeech(text:string,accent:SpeechAccent,rate=1,onEnd:()=>void=()=>{},onError:(s:string)=>void=()=>{},onBoundary?:(offset:number)=>void){
  stopStudentSpeech();const id=playId;const clean=text.trim().replace(/^[-\s]+/,'');if(!clean){onEnd();return}
  // Unlock local audio during the tap, before crossing the asynchronous Android bridge.
  // The same signed, bundled offline voice is available if Android TTS is absent or fails.
- const ctx=unlockAudio(),speed=Math.max(90,Math.min(260,Math.round(175*rate)));let browserActive=false,completed=false
+ const ctx=unlockAudio(),speed=Math.max(90,Math.min(260,Math.round(175*rate)));let browserActive=false,completed=false,browserOffset=0
  const end=(error?:string)=>{if(id!==playId||completed)return;completed=true;if(error)onError(error);onEnd()}
  async function offline(remaining=clean){
   browserActive=false;stopNative()
@@ -73,9 +73,10 @@ export function playStudentSpeech(text:string,accent:SpeechAccent,rate=1,onEnd:(
  if(!voice){void offline();return}
  try{
   const u=new SpeechSynthesisUtterance(clean);u.voice=voice;u.lang=accent==='american'?'en-US':'en-GB';u.rate=rate;utterance=u;browserActive=true
-  u.onstart=()=>{clearTimeout(nativeWatch);nativeWatch=window.setTimeout(()=>{if(id===playId&&browserActive)void offline()},Math.min(120000,12000+clean.length*250))}
+  u.onstart=()=>{clearTimeout(nativeWatch);nativeWatch=window.setTimeout(()=>{if(id===playId&&browserActive)void offline(clean.slice(browserOffset))},Math.min(120000,12000+clean.length*250))}
+  u.onboundary=e=>{if(id===playId&&browserActive&&onBoundary&&Number.isInteger(e.charIndex)&&e.charIndex>=0&&e.charIndex<clean.length){browserOffset=Math.max(browserOffset,e.charIndex);onBoundary(Math.max(0,text.indexOf(clean))+browserOffset)}}
   u.onend=()=>{if(id===playId&&browserActive){browserActive=false;clearTimeout(nativeWatch);utterance=null;end()}}
-  u.onerror=()=>{if(id===playId&&browserActive)void offline()}
+  u.onerror=()=>{if(id===playId&&browserActive)void offline(clean.slice(browserOffset))}
   nativeWatch=window.setTimeout(()=>{if(id===playId&&browserActive&&!synth!.speaking)void offline()},1800)
   synth!.speak(u)
  }catch{void offline()}

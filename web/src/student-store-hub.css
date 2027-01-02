@@ -1,9 +1,9 @@
 .student-store-hub,.student-store-market{min-width:0;width:100%;box-sizing:border-box}
 .student-store-head{display:flex;align-items:center;gap:12px;padding:8px 0 12px;font-size:1.05rem}
 .student-store-head button{border:1px solid rgba(128,128,128,.18);border-radius:13px;background:transparent;color:inherit;width:40px;height:40px;display:grid;place-items:center}
-.student-store-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 18px}
-.student-store-tile{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:12px 3px;border:0;border-radius:15px;color:var(--tile-text);background:var(--tile-bg);min-height:85px;cursor:pointer}
-.student-store-tile span{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;color:var(--tile-accent);background:rgba(255,255,255,.65)}
+.student-store-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0 12px}
+.student-store-tile{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 4px;border:0;border-radius:11px;color:var(--tile-text);background:var(--tile-bg);min-height:62px;cursor:pointer}
+.student-store-tile span{display:grid;place-items:center;width:auto;height:auto;color:var(--tile-accent);background:transparent}
 .student-store-tile strong{font-size:12px;text-align:center;line-height:1.4}
 .student-store-tile.gold{--tile-bg:#f9edd8;--tile-accent:#bd780f;--tile-text:#805409}
 .student-store-tile.violet{--tile-bg:#eae2fa;--tile-accent:#8e56bd;--tile-text:#62388b}
@@ -24,5 +24,6 @@
 .student-store-products .mk-row>aside strong{font-size:12px}
 @media(prefers-color-scheme:dark){html:not([data-theme=light]) .student-store-tile{color:#e6eef9;background:color-mix(in srgb,var(--tile-accent) 23%,#16213a)}}
 [data-theme=dark] .student-store-tile{color:#e6eef9;background:color-mix(in srgb,var(--tile-accent) 23%,#16213a)}
-[data-theme=dark] .student-store-tile span{background:rgba(255,255,255,.12);color:#dce8fb}
+[data-theme=dark] .student-store-tile span{background:transparent;color:#dce8fb}
 @media(min-width:600px){.student-store-categories{grid-template-columns:repeat(4,minmax(0,1fr))}.student-store-products{grid-template-columns:repeat(3,minmax(0,1fr))}}
+

@@ -6,3 +6,6 @@
 /* An offline indication overlays instead of pushing the entire page down. */
 .nl-app .off-banner{position:fixed;z-index:25;bottom:calc(max(66px,env(safe-area-inset-bottom)) + 6px);inset-inline:12px;max-width:420px;margin:auto;box-shadow:0 2px 12px #0002}
 .nl-app.ad-page .off-banner{bottom:max(12px,env(safe-area-inset-bottom))}
+
+.off-status{display:grid;justify-items:start;gap:6px;padding:0 4px}
+.off-status p{margin:0;font-size:.82rem;line-height:1.5;color:var(--student-muted,var(--muted,#526b74))}

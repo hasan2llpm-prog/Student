@@ -63,7 +63,7 @@ export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
      <div className="os-card">{blockError?<div className="os-state"><p>تعذر تحميل الحسابات المحظورة.</p><button type="button" onClick={()=>void loadBlocks()}><RefreshCw size={15}/> إعادة المحاولة</button></div>:blocks===null?<p className="os-state">جارٍ تحميل القائمة…</p>:!blocks.length?<p className="os-state">لا توجد حسابات محظورة.</p>:blocks.map(p=><article className="os-block" key={p.id}><BlockAvatar person={p}/><span className="os-row-text"><strong>{p.name}</strong>{p.username&&<small dir="ltr">@{p.username}</small>}<small>{p.social_blocked&&p.chat_blocked?'المتابعات والمراسلات':p.chat_blocked?'المراسلات':'المتابعات'}</small></span><button className="os-small" type="button" disabled={disabled} onClick={()=>setConfirmation({kind:'unblock',person:p})}>إلغاء الحظر</button></article>)}</div>
    </>:<>
      <section className="os-group"><h2>الحساب</h2><div className="os-card">
-       <Row icon={<UserRound size={19}/>} label="الملف الشخصي" subtitle="عرض وتعديل بيانات حسابك" action={onProfile}/>
+       <Row icon={<UserRound size={19}/>} label="الملف الشخصي" action={onProfile}/>
        {prefs?.email&&<Row icon={<Mail size={19}/>} label="بريد الحساب" subtitle={prefs.email}/>}
        <Row icon={<KeyRound size={19}/>} label="استعادة كلمة المرور" subtitle="إرسال رابط إلى بريد الحساب" action={()=>setConfirmation({kind:'reset'})} disabled={disabled||!prefs?.email}/>
      </div></section>
@@ -76,8 +76,8 @@ export default function OriginalSettings({uid,notice,onProfile,onLogout}:Props){
      </div></section>
      <section className="os-group"><h2>الإشعارات</h2><div className="os-card">
        <Row icon={<Bell size={19}/>} label="إشعارات الهاتف" subtitle={!isNative?'متاحة في تطبيق الهاتف فقط':pushError?'تعذر التحقق من الحالة':'استقبال التنبيهات خارج التطبيق'} extra={isNative&&phonePush!==null?<Switch label="إشعارات الهاتف" value={phonePush} disabled={disabled} onChange={savePush}/>:isNative?<button className="os-small" type="button" onClick={()=>void loadPush()} disabled={disabled}>التحقق</button>:undefined}/>
-       <Row icon={<Clock3 size={19}/>} label="تذكير التعلم اليومي" subtitle="تذكيرك بمواصلة الدراسة" extra={prefs?<Switch label="تذكير التعلم اليومي" value={prefs.dailyReminder} disabled={disabled} onChange={saveReminder}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
-       <Row icon={<Bell size={19}/>} label="دعوات الغرف العامة" subtitle="دعوات ممارسة المحادثة بالإنجليزية" extra={prefs?<Switch label="دعوات الغرف العامة" value={prefs.roomInvites} disabled={disabled} onChange={saveRoomInvites}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
+       <Row icon={<Clock3 size={19}/>} label="تذكير التعلم اليومي" extra={prefs?<Switch label="تذكير التعلم اليومي" value={prefs.dailyReminder} disabled={disabled} onChange={saveReminder}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
+       <Row icon={<Bell size={19}/>} label="دعوات الغرف العامة" extra={prefs?<Switch label="دعوات الغرف العامة" value={prefs.roomInvites} disabled={disabled} onChange={saveRoomInvites}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
        <Row icon={<Lock size={19}/>} label="معاينة الرسائل الخاصة" subtitle="عرض اسم المرسل ونص مختصر في إشعارات الهاتف" extra={prefs?<Switch label="معاينة الرسائل الخاصة" value={prefs.privateMessagePreviews} disabled={disabled} onChange={savePreview}/>:<span className="os-label">{prefsError?'غير متاح':'…'}</span>}/>
        {prefsError&&<div className="os-state"><button type="button" onClick={()=>void load()} disabled={disabled}><RefreshCw size={15}/> إعادة تحميل إعدادات الحساب</button></div>}
      </div></section>

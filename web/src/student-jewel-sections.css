@@ -3,7 +3,7 @@
    ordinary cards, popups, or the text of personal accounts. */
 :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile{
   --section-top:#21566a;--section-bottom:#103347;--section-edge:#43829a;--section-ink:#d0f5ff;
-  border:1px solid var(--section-edge);border-radius:14px;min-height:87px;
+  border:1px solid var(--section-edge);border-radius:11px;min-height:62px;padding:8px 4px;gap:4px;
   background:radial-gradient(ellipse at 80% 0%,#fff1 0%,transparent 65%),linear-gradient(155deg,var(--section-top),var(--section-bottom) 88%);
   color:white;box-shadow:0 3px 8px #17374222,inset 0 1px 0 #ffffff20;
 }
@@ -15,8 +15,8 @@
 :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.orange{--section-top:#854332;--section-bottom:#50261f;--section-edge:#b87760;--section-ink:#ffe0cd}
 :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile.teal{--section-top:#155e57;--section-bottom:#123d38;--section-edge:#4b988a;--section-ink:#c6fff0}
 :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>span{
-  box-sizing:border-box;color:var(--section-ink);background:#ffffff13;border:1px solid #ffffff23;box-shadow:inset 0 1px 0 #ffffff19;
-  border-radius:11px;width:36px;height:36px;
+  box-sizing:border-box;color:var(--section-ink);background:transparent;border:0;box-shadow:none;
+  border-radius:0;width:auto;height:auto;
 }
 :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>strong{
   color:white;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.35;font-weight:700;
@@ -47,6 +47,6 @@
 :root[data-student-jewel][data-theme] .student-store-hub .gift-treasury-icon{background:linear-gradient(145deg,#724a20,#4c2d13);color:#ffe8b8;border:1px solid #c38c4b;box-shadow:inset 0 1px 0 #ffffff23}
 :root[data-student-jewel][data-theme] .scos-store .scos-hero-icon{background:linear-gradient(145deg,#52377b,#30204f);color:#eadbff;border:1px solid #8468b9;box-shadow:inset 0 1px 0 #ffffff23}
 @media(max-width:350px){
- :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile{padding:8px 2px;min-height:80px;gap:5px;border-radius:12px}
+ :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile{padding:7px 2px;min-height:62px;gap:4px;border-radius:10px}
  :root[data-student-jewel][data-theme] .student-store-hub .student-store-categories>.student-store-tile>strong{font-size:11.5px}
 }

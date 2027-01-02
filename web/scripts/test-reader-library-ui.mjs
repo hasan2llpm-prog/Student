@@ -33,7 +33,7 @@ try{
  const render=async p=>await act(async()=>{root.render(h(Read,p));await new Promise(r=>setTimeout(r,10))})
  const click=async text=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===text||x.getAttribute('aria-label')===text);assert.ok(b,text);await act(async()=>{b.click();await new Promise(r=>setTimeout(r,10))})}
  const pick=async f=>{const i=document.querySelector('input[type=file]');Object.defineProperty(i,'files',{value:[f],configurable:true});await act(async()=>{i.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,25))})}
- await render(props);assert.match(document.body.textContent,/ملفاتي المحفوظة/)
+ await render(props);assert.match(document.body.textContent,/ملفاتي المحفوظة/);assert.equal(document.querySelectorAll('.sr-open-document').length,1);assert.equal(document.querySelector('.sr-launcher-hero'),null);assert.equal(document.querySelector('.sr-launcher-tips'),null);assert.equal(document.querySelector('progress'),null);assert.equal(document.querySelector('.sr-library-summary').dir,'ltr');assert.match(document.body.textContent,/ملفاتك تبقى على جهازك/)
  const f=new File(['local only'],'test.txt',{type:'text/plain',lastModified:1234})
  await pick(f);assert.equal(m.saves.length,0);assert.equal(reader.lastProps.localFile,f);assert.equal(reader.lastProps.sharedVocabularyEnabled,true)
  await click('حفظ الملف');assert.equal(m.saves.length,1);assert.match(document.body.textContent,/الملف محفوظ/);assert.equal(reader.lastProps.localFile,f)
@@ -45,5 +45,5 @@ try{
  await render({...props,offlineOnly:true});assert.match(document.body.textContent,/test.txt/)
  await click('حذف test.txt');await click('حذف من المكتبة');assert.equal(m.deletes.length,1);assert.doesNotMatch(document.body.textContent,/test.txt/);assert.equal(await f.text(),'local only')
  await render({...props,uid:'offline-guest',offlineOnly:true});assert.match(document.body.textContent,/سجل الدخول/);await pick(f);assert.equal(reader.lastProps.onSaveFile,undefined)
- console.log('PASS real ReaderLauncher UI with mocked device storage: explicit save, no auto upload, local reopen, URL release, confirmation delete, original unchanged, account isolation, offline availability, guest isolation and sharing prop preserved')
+ console.log('PASS compact ReaderLauncher UI, single action, no redundant cards, LTR storage summary; mocked device storage: explicit save, no auto upload, local reopen, URL release, confirmation delete, original unchanged, account isolation, offline availability, guest isolation and sharing prop preserved')
 }finally{if(root)await act(async()=>root.unmount());URL.revokeObjectURL=oldRevoke;for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}

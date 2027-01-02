@@ -21,14 +21,15 @@ function save(key,code){const u=new URL(name(key),import.meta.url);writeFileSync
 function compile(file,key,patch=s=>s){return save(key,patch(ts.transpileModule(readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText))}
 const path=k=>'./'+name(k)
 const stub=save('stub',`
-export const calls=[],captures=[],sharedCaptures=[],speechCalls=[],memory=new Map(),held=new Map()
+export const calls=[],captures=[],sharedCaptures=[],speechCalls=[],speechCallbacks=[],memory=new Map(),held=new Map()
+export let holdSpeech=false;export const setHoldSpeech=value=>holdSpeech=value;export const finishSpeech=index=>speechCallbacks[index]?.end();export const boundarySpeech=(index,offset)=>speechCallbacks[index]?.boundary?.(offset)
 export let fail=false,hold=false,flags=[{feature_key:'translation_gemini',state:'active'},{feature_key:'translation_mymemory',state:'active'},{feature_key:'personal_translation_words',state:'active'},{feature_key:'reader_ocr',state:'active'},{feature_key:'shared_student_vocabulary',state:'active'}]
 export const setFail=v=>fail=v,setHold=v=>hold=v,setFlags=v=>flags=v
 export const baselineVocabulary=async()=>[{rank:1,word:'bank',meaning_ar:'dictionary wrong sense',part_of_speech:'noun',level:'A1'}]
 export const getStored=async k=>k==='preview-flags'?flags:memory.get(k)
 export const putStored=async(k,v)=>{memory.set(k,v)}
 export const previewVocabulary=baselineVocabulary,usePreviewFlags=()=>({flags,now:Date.now()}),actualState=f=>f?.state||'active'
-export const isNative=false,nativeTranslate=async()=>{throw Error('not_native')},personalAccount=u=>u.startsWith('0000'),capturePersonalWord=async(u,t,a,s)=>{if(!s?.aborted)captures.push({u,t,a});return false},prepareStudentSpeech=()=>{},playStudentSpeech=(text,accent,rate,onEnd)=>{speechCalls.push({text,accent,rate});queueMicrotask(onEnd)},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{},registerMobileBack=()=>()=>{}
+export const isNative=false,nativeTranslate=async()=>{throw Error('not_native')},personalAccount=u=>u.startsWith('0000'),capturePersonalWord=async(u,t,a,s)=>{if(!s?.aborted)captures.push({u,t,a});return false},prepareStudentSpeech=()=>{},playStudentSpeech=(text,accent,rate,onEnd,onError,onBoundary)=>{speechCalls.push({text,accent,rate});speechCallbacks.push({end:onEnd,error:onError,boundary:onBoundary});if(!holdSpeech)queueMicrotask(onEnd)},stopStudentSpeech=()=>{},disposeStudentSpeech=()=>{},registerMobileBack=()=>()=>{}
 export const captureSharedWord=async(u,t,s)=>{if(!s?.aborted)sharedCaptures.push({u,t});return false},SharedVocabularyConsent=()=>null
 export const translateChatText=async()=>{throw Error('OLD TRANSLATOR SHOULD NEVER BE CALLED')}
 export const pdfReads=[],pdfInputs=[];export let realPdf=false;export const useRealPdf=()=>realPdf=true;export const GlobalWorkerOptions={},getDocument=options=>{pdfInputs.push(options.data.byteLength);if(realPdf)return globalThis.testRealPdf(options);return ({promise:Promise.resolve({numPages:3,async getPage(n){pdfReads.push(n);return {getViewport:({scale=1}={})=>({width:600*scale,height:800*scale}),render:()=>({promise:Promise.resolve(),cancel(){}}),async getTextContent(){return {items:[{str:'Full page '+n+' reading',hasEOL:true}]}},cleanup(){}}}}),async destroy(){}})},imageDimensions=()=>({width:4,height:4}),ReaderOcr=class{async recognize(){return ['ocr example']}async dispose(){}},splitOcrSections=lines=>[{title:'OCR',lines}]
@@ -97,11 +98,47 @@ try {
  await render({...props,speechEnabled:true,uid:fresh});await act(async()=>await new Promise(r=>setTimeout(r,30)));
  for(const [label,rate] of [['طبيعي',1],['بطيء',.72]]){service.speechCalls.length=0;await act(async()=>{[...document.querySelectorAll('.sr-read-aloud button')].find(b=>b.textContent.includes(label)).click();await new Promise(r=>setTimeout(r,50))});assert.ok(service.speechCalls.length>3);assert.ok(service.speechCalls.every(c=>c.accent==='british'&&c.rate===rate));assert.match(service.speechCalls.map(c=>c.text).join(' '),/bank keeps savings/);assert.match(service.speechCalls.map(c=>c.text).join(' '),/lastword/)}
  await render({...props,speechEnabled:true,uid:fresh,url:'https://localhost/document.pdf',name:'document.pdf'});await act(async()=>await new Promise(r=>setTimeout(r,30)));service.speechCalls.length=0;await act(async()=>{[...document.querySelectorAll('.sr-read-aloud button')].find(b=>b.textContent.includes('طبيعي')).click();await new Promise(r=>setTimeout(r,30))});assert.deepEqual(service.speechCalls.map(c=>c.text),['Full page 1 reading','Full page 2 reading','Full page 3 reading']);
+ // Actual ongoing narration controls: finish pages one and two, switch the
+ // active third page to slow speed, then pause/resume at a reported boundary.
+ service.setHoldSpeech(true);service.speechCalls.length=0;service.speechCallbacks.length=0;
+ const waitReader=()=>new Promise(r=>setTimeout(r,12));
+ const rateButton=label=>[...document.querySelectorAll('.sr-read-aloud button')].find(b=>b.textContent.trim()===label);
+ await act(async()=>{rateButton('طبيعي').click();await waitReader()});
+ assert.deepEqual(service.speechCalls.map(c=>c.text),['Full page 1 reading']);
+ await act(async()=>{service.finishSpeech(0);await waitReader()});await act(async()=>{service.finishSpeech(1);await waitReader()});
+ assert.deepEqual(service.speechCalls.map(c=>c.text),['Full page 1 reading','Full page 2 reading','Full page 3 reading']);
+ await act(async()=>{rateButton('بطيء').click();await waitReader()});
+ assert.equal(service.speechCalls.at(-1).text,'Full page 3 reading');assert.equal(service.speechCalls.at(-1).rate,.72);
+ assert.match(document.querySelector('.sr-read-aloud [role=status]').textContent,/3 \/ 3/);
+ // Late completion/boundary from cancelled speech must not advance the cursor.
+ await act(async()=>{service.finishSpeech(2);service.boundarySpeech(2,12);await waitReader()});assert.equal(service.speechCalls.length,4);
+ await act(async()=>{service.boundarySpeech(3,'Full page 3 '.length);document.querySelector('[aria-label="إيقاف القراءة مؤقتاً"]').click();await waitReader()});
+ assert.match(document.querySelector('.sr-read-aloud [role=status]').textContent,/متوقف مؤقتاً/);
+ // Changing speed while paused retains the cursor and stays silent.
+ await act(async()=>{rateButton('طبيعي').click();await waitReader()});assert.equal(service.speechCalls.length,4);
+ await act(async()=>{document.querySelector('[aria-label="استمرار القراءة"]').click();await waitReader()});
+ assert.deepEqual(service.speechCalls.at(-1),{text:'reading',accent:'british',rate:1});
+ await act(async()=>{rateButton('بطيء').click();await waitReader()});assert.deepEqual(service.speechCalls.at(-1),{text:'reading',accent:'british',rate:.72});
+ await act(async()=>{service.finishSpeech(3);service.finishSpeech(4);await waitReader()});assert.equal(service.speechCalls.length,6);
+ await act(async()=>{service.finishSpeech(5);await waitReader()});assert.equal(document.querySelector('[aria-label="إيقاف القراءة مؤقتاً"]'),null);
+ assert.equal(service.speechCalls.filter(c=>c.text==='Full page 1 reading').length,1);
+ assert.equal(service.speechCalls.filter(c=>c.text==='Full page 2 reading').length,1);
+ service.setHoldSpeech(false);
  // Actual toolbar: search all pages and jump to the exact matching page, settings are live.
  const click=async selector=>{await act(async()=>{const b=document.querySelector(selector);assert.ok(b,selector);b.click();await new Promise(r=>setTimeout(r,10))})}
  await click('[aria-label="بحث داخل الملف"]');const searchInput=document.querySelector('[aria-label="البحث في النص"]');const setter=Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set;await act(async()=>{setter.call(searchInput,'page 3');searchInput.dispatchEvent(new dom.window.Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,5))});await click('.sr-search-panel button[type=submit]');assert.equal(document.querySelectorAll('.sr-search-results button').length,1);assert.match(document.querySelector('.sr-search-results button').textContent,/Full page 3 reading/);await click('.sr-search-results button');assert.equal(document.querySelector('.sr-page-nav select').value,'3');await click('[aria-label="الصفحة السابقة"]');assert.equal(document.querySelector('.sr-page-nav select').value,'2');await click('[aria-label="أدوات القارئ"]');await act(async()=>{[...document.querySelectorAll('.sr-tool-options button')].find(b=>b.textContent.trim()==='ليلي').click()});assert.ok(document.querySelector('.sr-reader.sr-night'));await act(async()=>{[...document.querySelectorAll('.sr-tool-options button')].find(b=>b.textContent==='A+').click()});assert.equal(document.querySelector('.sr-reader').style.getPropertyValue('--reader-font'),'20px');await act(async()=>{[...document.querySelectorAll('.sr-tool-footer button')].find(b=>b.textContent.includes('وضع التركيز')).click()});assert.ok(document.querySelector('.sr-focus'));assert.equal(document.querySelector('.sr-page-nav'),null);
  const {readDocumentAloud}=await import(path('narration'));let seen=[],pages=[];const ctl=new AbortController();const result=await readDocumentAloud({count:3,load:async i=>{pages.push(i);return ['first page','second page','third page'][i]},speak:async t=>seen.push(t),signal:ctl.signal,onProgress(){},onUnreadable(){}});assert.deepEqual(pages,[0,1,2]);assert.deepEqual(seen,['first page','second page','third page']);assert.equal(result.spoken,3);
  const cancel=new AbortController();await assert.rejects(readDocumentAloud({count:3,load:async i=>'text '+i,speak:async()=>cancel.abort(),signal:cancel.signal,onProgress(){},onUnreadable(){}}),{name:'AbortError'});
+ // Pause while extracting page two, keeping the completed first page.
+ const {newNarrationCursor,narrationChunks}=await import(path('narration'));const cursor=newNarrationCursor(),extractAbort=new AbortController();
+ let releaseExtract;const extractReady=new Promise(r=>releaseExtract=r),loaded=[],played=[];
+ const extracting=readDocumentAloud({count:3,cursor,load:async i=>{loaded.push(i);if(i===1)await extractReady;return 'page '+(i+1)},speak:async t=>played.push(t),signal:extractAbort.signal,onProgress(){},onUnreadable(){}});
+ await new Promise(r=>setTimeout(r,0));assert.deepEqual(played,['page 1']);extractAbort.abort();releaseExtract();await assert.rejects(extracting,{name:'AbortError'});
+ await readDocumentAloud({count:3,cursor,load:async i=>{loaded.push(i);return 'page '+(i+1)},speak:async t=>played.push(t),signal:new AbortController().signal,onProgress(){},onUnreadable(){}});
+ assert.deepEqual(loaded,[0,1,1,2]);assert.deepEqual(played,['page 1','page 2','page 3']);assert.equal(cursor.page,3);
+ // Native no-boundary fallback is bounded and loses no words when phrases are joined.
+ const sentence='one two three four five six seven eight nine ten eleven twelve thirteen';
+ const phrases=narrationChunks(sentence);assert.equal(phrases.join(' '),sentence);assert.ok(phrases.every(t=>t.split(' ').length<=6&&t.length<=72));
  // Original mode should use the phone's actual high-density screen, still capped.
  const oldDpr=Object.getOwnPropertyDescriptor(window,'devicePixelRatio'),oldWidth=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'clientWidth');
  Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:3});Object.defineProperty(HTMLElement.prototype,'clientWidth',{configurable:true,get(){return 360}});
@@ -115,5 +152,5 @@ try {
  // Optionally verify the reader with an owner-supplied real PDF, never bundled into the release.
  if(process.env.STUDENT_READER_TEST_PDF){const lib=await import('pdfjs-dist/legacy/build/pdf.mjs');globalThis.testRealPdf=options=>lib.getDocument({...options,standardFontDataUrl:undefined,cMapUrl:undefined,wasmUrl:undefined});service.useRealPdf();const file=new File([readFileSync(process.env.STUDENT_READER_TEST_PDF)],'sample.pdf',{type:'application/pdf'});await render({...props,url:'blob:https://localhost/actual-test',localFile:file,name:'sample.pdf'});await act(async()=>await new Promise(r=>setTimeout(r,1500)));assert.ok(document.querySelectorAll('.sr-page').length>0);assert.ok(document.querySelectorAll('.sr-text button').length>0);assert.equal(document.querySelector('.sr-scroll [role=alert]'),null);console.log('PASS owner-supplied real PDF through local reader UI')}
  globalThis.fetch=previousFetch
- console.log('PASS actual reader + automatic dictionary sharing and translator: selected standalone word only, rejects identifier fragments, feature/opt-out entry wiring, no line or offline sharing, cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words, full multipage narration at two speeds, cancellation')
+ console.log('PASS actual reader + automatic dictionary sharing and translator: selected standalone word only, rejects identifier fragments, feature/opt-out entry wiring, no line or offline sharing, cache-first, word/line privacy, Arabic, explicit context, bounded selection, stale cancel, offline mode, provider flags, dictionary overrides, OCR words, full multipage narration, live speed changes, pause/resume cursor, stale callback cancellation')
 } finally {if(root)await act(async()=>root.unmount());for(const f of files)unlinkSync(fileURLToPath(f));dom.window.close()}
